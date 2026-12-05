@@ -84,7 +84,7 @@ export default function Welcome({ auth }: { auth: any }) {
                                 badge: t('Real-Time', 'Real-Time'),
                             },
                             {
-                                title: t('DAFTAR RANGE LENGKAP', 'MASTER RANGE LIST'),
+                                title: t('LIST PREFIX', 'LIST PREFIX'),
                                 desc: t('Direktori prefix global lengkap yang terus diperbarui secara otomatis.', 'Complete global prefix directory updated automatically in real time.'),
                                 icon: Globe,
                                 badge: t('Rute Aktif', 'Live Routes'),
@@ -154,7 +154,7 @@ export default function Welcome({ auth }: { auth: any }) {
                             },
                             {
                                 icon: Globe,
-                                title: t('Direktori Master Range', 'Master Range Directory'),
+                                title: t('Direktori List Prefix', 'List Prefix Directory'),
                                 desc: t('Katalog rute global lengkap dengan logo aplikasi resmi tanpa daftar statis manual.', 'Full global routing directory with official service logos updated dynamically.'),
                             },
                             {

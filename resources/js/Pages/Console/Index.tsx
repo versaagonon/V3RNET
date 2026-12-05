@@ -1,8 +1,9 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import ServiceLogo from '@/Components/ServiceLogo';
+import CountryFlag from '@/Components/CountryFlag';
 import { useLang } from '@/lib/i18n';
 import {
  Activity,
@@ -26,6 +27,14 @@ interface CarrierDist {
  percent: number;
 }
 
+interface CountryDist {
+ country: string;
+ iso: string;
+ hits: number;
+ routes: number;
+ percent: number;
+}
+
 interface TopHitRange {
  range: string;
  service: string;
@@ -33,6 +42,7 @@ interface TopHitRange {
  hits: number;
  country: string;
  operator: string;
+ iso?: string;
 }
 
 interface FeedEvent {
@@ -42,6 +52,7 @@ interface FeedEvent {
  otp: string;
  service: string;
  country: string;
+ iso?: string;
  operator: string;
  time: number;
  time_formatted: string;
@@ -56,9 +67,11 @@ interface ConsolePayload {
  live_events_count: number;
  rolling_events_count: number;
  unique_carriers: number;
+ unique_countries?: number;
  };
  top_apps: TopApp[];
  carrier_dist: CarrierDist[];
+ country_dist?: CountryDist[];
  top_hit_ranges: TopHitRange[];
  live_feed: FeedEvent[];
 }
@@ -92,22 +105,32 @@ export default function ConsoleIndex() {
  const [filterText, setFilterText] = useState<string>('');
  const [serviceFilter, setServiceFilter] = useState<string>('ALL');
  const [copiedKey, setCopiedKey] = useState<string>('');
+ const inFlightRef = useRef<boolean>(false);
 
  const fetchLiveConsole = async (fresh = false) => {
+ if (inFlightRef.current) return;
+ inFlightRef.current = true;
  try {
- const resp = await axios.get(route('v3rnet.api.console', fresh ? { fresh: 1 } : {}));
+ const resp = await axios.get(route('v3rnet.api.console', fresh ? { fresh: 1 } : {}), {
+ timeout: 8000,
+ });
  if (resp.data?.top_apps) {
  setData(resp.data);
  }
  } catch {
  // Retain existing feed if transient error
+ } finally {
+ inFlightRef.current = false;
  }
  };
 
  useEffect(() => {
- const tick = setInterval(() => {
  fetchLiveConsole(false);
- }, 5000);
+ const tick = setInterval(() => {
+ if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+ fetchLiveConsole(false);
+ }
+ }, 8000);
  return () => clearInterval(tick);
  }, []);
 
@@ -224,19 +247,67 @@ export default function ConsoleIndex() {
  </div>
  </div>
 
- {/* 2. Carrier Dist. */}
+ {/* 2. Carrier Dist. & Top Hit-Rate Countries */}
  <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 flex flex-col">
- <div className="flex items-center justify-between mb-5">
+ <div className="flex items-center justify-between mb-4">
  <div className="flex items-center gap-2.5">
  <Globe size={18} className="text-cyan-400" />
- <h3 className="text-base font-black uppercase tracking-tight">{t('Sebaran Operator', 'Carrier Dist.')}</h3>
+ <h3 className="text-base font-black uppercase tracking-tight">{t('Operator & Negara Teratas', 'Carrier Dist. & Countries')}</h3>
  </div>
  <span className="text-[10px] font-black uppercase tracking-widest text-neutral-400">
- {data?.stats?.unique_carriers ?? 0} {t('Operator', 'Carriers')}
+ {data?.stats?.unique_carriers ?? 0} {t('Op', 'Carriers')} • {data?.stats?.unique_countries ?? (data?.country_dist?.length || 0)} {t('Negara', 'Countries')}
  </span>
  </div>
 
- <div className="space-y-3 flex-1">
+ <div className="space-y-4 flex-1 max-h-[340px] overflow-y-auto pr-1">
+ {/* Top Hit-Rate Countries with Flags */}
+ {(data?.country_dist || []).length > 0 && (
+ <div className="space-y-2">
+ <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-lime-500">
+ <span>{t('Negara Hit Rate Tertinggi', 'Top Hit-Rate Countries')}</span>
+ <span>{t('Hit / Rate', 'Hits / Rate')}</span>
+ </div>
+ <div className="space-y-2">
+ {(data.country_dist || []).slice(0, 6).map((cn, idx) => (
+ <div
+ key={`${cn.country}-${idx}`}
+ className="p-2.5 rounded-md bg-neutral-50 dark:bg-neutral-950 border border-neutral-200/70 dark:border-neutral-800/80 hover:border-lime-500/40 transition-colors"
+ >
+ <div className="flex items-center justify-between gap-2">
+ <div className="flex items-center gap-2 min-w-0">
+ <span className="text-[10px] font-mono font-black text-neutral-400 w-4">#{idx + 1}</span>
+ <CountryFlag iso={cn.iso} country={cn.country} />
+ <span className="text-xs font-bold text-neutral-800 dark:text-neutral-200 truncate">
+ {cn.country}
+ </span>
+ </div>
+ <div className="flex items-center gap-2 flex-shrink-0">
+ <span className="text-[11px] font-mono font-black text-emerald-400">
+ {cn.hits} Hits
+ </span>
+ <span className="px-2 py-0.5 rounded-md bg-lime-500/15 text-[10px] font-mono font-bold text-lime-500">
+ {cn.percent}%
+ </span>
+ </div>
+ </div>
+ <div className="mt-1.5 w-full h-1.5 rounded-full bg-neutral-200/70 dark:bg-neutral-800 overflow-hidden">
+ <div
+ className="h-full rounded-full bg-gradient-to-r from-lime-400 to-emerald-500 transition-all duration-500"
+ style={{ width: `${Math.max(4, Math.min(100, cn.percent))}%` }}
+ />
+ </div>
+ </div>
+ ))}
+ </div>
+ </div>
+ )}
+
+ {/* Carrier Distribution */}
+ <div className="space-y-2 pt-2 border-t border-neutral-200/70 dark:border-neutral-800/70">
+ <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-cyan-400">
+ <span>{t('Sebaran Operator', 'Carrier Dist.')}</span>
+ <span>{data?.stats?.unique_carriers ?? 0} {t('Operator', 'Carriers')}</span>
+ </div>
  {(data?.carrier_dist || []).length > 0 ? (
  data.carrier_dist.map((c, i) => (
  <div
@@ -260,8 +331,9 @@ export default function ConsoleIndex() {
  </div>
  ))
  ) : (
- <p className="text-xs text-neutral-500 py-8 text-center">{t('Menunggu data operator masuk...', 'Waiting for live carrier stream...')}</p>
+ <p className="text-xs text-neutral-500 py-6 text-center">{t('Menunggu data operator masuk...', 'Waiting for live carrier stream...')}</p>
  )}
+ </div>
  </div>
  </div>
 
@@ -299,8 +371,9 @@ export default function ConsoleIndex() {
  </span>
  )}
  </div>
- <p className="text-[10px] text-neutral-500 truncate mt-0.5">
- {r.country} • {r.operator}
+ <p className="inline-flex items-center gap-1.5 text-[10px] text-neutral-500 truncate mt-0.5">
+ <CountryFlag iso={r.iso} country={r.country} className="w-4 h-2.5 rounded-[1px] flex-shrink-0" />
+ <span className="truncate">{r.country} • {r.operator}</span>
  </p>
  </div>
  </div>
@@ -372,8 +445,8 @@ export default function ConsoleIndex() {
  <span className="font-mono font-bold text-neutral-400">{ev.time_formatted}</span>
  <span className="font-bold text-neutral-800 dark:text-neutral-200">{ev.operator}</span>
  <span className="text-neutral-500">|</span>
- <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/25 text-[10px] font-black uppercase text-cyan-400">
- <Globe size={11} />
+ <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/25 text-[10px] font-black uppercase text-cyan-400">
+ <CountryFlag iso={ev.iso} country={ev.country} className="w-4 h-2.5 rounded-[1px] flex-shrink-0" />
  {ev.country}
  </span>
  <span className="px-2.5 py-0.5 rounded-full bg-lime-500/15 border border-lime-500/30 text-[10px] font-black uppercase text-lime-400">

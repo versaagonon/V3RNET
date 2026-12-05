@@ -25,6 +25,7 @@ type StatusFilter = 'ALL' | NumberStatus;
 
 interface ProvisionedNumber {
     id: string;
+    db_id?: number;
     copy: string;
     country: string;
     full_number: string;
@@ -37,10 +38,10 @@ interface ProvisionedNumber {
     requested_at: string;
     requested_ts: number;
     otp_records?: OtpItem[];
-    baseline_otp_keys?: string[];
 }
 
 interface OtpItem {
+    id?: number;
     nid: string;
     number: string;
     otp: string;
@@ -48,6 +49,7 @@ interface OtpItem {
     country: string;
     operator: string;
     created_at: string;
+    is_read?: boolean;
 }
 
 interface UnifiedNumberRow {
@@ -65,22 +67,12 @@ interface UnifiedNumberRow {
     is_local_queue: boolean;
 }
 
-const QUEUE_STORAGE_KEY = 'v3rnet_number_queue_v1';
-const OTP_STORAGE_KEY = 'v3rnet_otp_history_v1';
-const CLEARED_OTP_STORAGE_KEY = 'v3rnet_cleared_otp_keys_v1';
-const SEEN_OTP_STORAGE_KEY = 'v3rnet_seen_otp_keys_v1';
-
-function isRecentOtpTimestamp(val?: string, maxMinutes = 10): boolean {
-    if (!val) return false;
-    const base = val.includes('T') ? val : val.replace(' ', 'T');
-    const localMs = Date.parse(base);
-    const utcMs = Date.parse(base.endsWith('Z') ? base : `${base}Z`);
-    const nowMs = Date.now();
-    const maxDiff = maxMinutes * 60 * 1000;
-    const localFresh = !Number.isNaN(localMs) && Math.abs(nowMs - localMs) <= maxDiff;
-    const utcFresh = !Number.isNaN(utcMs) && Math.abs(nowMs - utcMs) <= maxDiff;
-    return localFresh || utcFresh;
-}
+const LEGACY_STORAGE_KEYS = [
+    'v3rnet_number_queue_v1',
+    'v3rnet_otp_history_v1',
+    'v3rnet_cleared_otp_keys_v1',
+    'v3rnet_seen_otp_keys_v1',
+];
 
 function normalizeDigits(val: string): string {
     return (val || '').replace(/\D/g, '');
@@ -126,15 +118,6 @@ function mergeOtpLists(incoming: OtpItem[], existing: OtpItem[]): OtpItem[] {
         .slice(0, 300);
 }
 
-function numbersMatch(digitsA: string, digitsB: string): boolean {
-    if (!digitsA || !digitsB) return false;
-    if (digitsA === digitsB) return true;
-    if (digitsA.length >= 8 && digitsB.length >= 8) {
-        return digitsA.endsWith(digitsB.slice(-8)) || digitsB.endsWith(digitsA.slice(-8));
-    }
-    return false;
-}
-
 export default function GetNumberIndex() {
     const { prefillRange, initialOtps } = usePage().props as any;
     const { t } = useLang();
@@ -149,143 +132,55 @@ export default function GetNumberIndex() {
     const [provisioning, setProvisioning] = useState<boolean>(false);
     const [provError, setProvError] = useState<string>('');
 
-    const [queue, setQueue] = useState<ProvisionedNumber[]>(() => {
-        if (typeof window === 'undefined') return [];
-        try {
-            const raw = localStorage.getItem(QUEUE_STORAGE_KEY);
-            return raw ? JSON.parse(raw) : [];
-        } catch {
-            return [];
-        }
-    });
+    const [queue, setQueue] = useState<ProvisionedNumber[]>(() =>
+        Array.isArray(initialOtps?.queue) ? initialOtps.queue : []
+    );
 
-    const [clearedOtpKeys, setClearedOtpKeys] = useState<string[]>(() => {
-        if (typeof window === 'undefined') return [];
-        try {
-            const raw = localStorage.getItem(CLEARED_OTP_STORAGE_KEY);
-            return raw ? JSON.parse(raw) : [];
-        } catch {
-            return [];
-        }
-    });
-
-    const clearedOtpSet = useMemo(() => new Set(clearedOtpKeys), [clearedOtpKeys]);
-    const clearedOtpSetRef = useRef<Set<string>>(clearedOtpSet);
-    useEffect(() => {
-        clearedOtpSetRef.current = clearedOtpSet;
-    }, [clearedOtpSet]);
-
-    const [seenOtpKeys, setSeenOtpKeys] = useState<string[]>(() => {
-        if (typeof window === 'undefined') return [];
-        try {
-            const raw = localStorage.getItem(SEEN_OTP_STORAGE_KEY);
-            return raw ? JSON.parse(raw) : [];
-        } catch {
-            return [];
-        }
-    });
-
-    const seenOtpSet = useMemo(() => new Set(seenOtpKeys), [seenOtpKeys]);
-    const [freshArrivedKeys, setFreshArrivedKeys] = useState<string[]>([]);
-    const freshArrivedSet = useMemo(() => new Set(freshArrivedKeys), [freshArrivedKeys]);
-
-    useEffect(() => {
-        try {
-            localStorage.setItem(SEEN_OTP_STORAGE_KEY, JSON.stringify(seenOtpKeys.slice(-1500)));
-        } catch {
-            // Ignore storage quota errors
-        }
-    }, [seenOtpKeys]);
+    const [seenLocalKeys, setSeenLocalKeys] = useState<string[]>([]);
+    const seenLocalSet = useMemo(() => new Set(seenLocalKeys), [seenLocalKeys]);
 
     const markOtpAsSeen = (o: OtpItem) => {
         const rk = otpRecordKey(o);
         const ck = otpContentKey(o);
-        setSeenOtpKeys((prev) => {
-            if (prev.includes(rk) && prev.includes(ck)) return prev;
-            const next = new Set(prev);
-            next.add(rk);
-            next.add(ck);
-            return Array.from(next).slice(-1500);
-        });
+        setSeenLocalKeys((prev) => (prev.includes(rk) ? prev : [...prev, rk, ck]));
+        setOtps((prev) =>
+            prev.map((item) =>
+                (o.id && item.id === o.id) || otpRecordKey(item) === rk ? { ...item, is_read: true } : item
+            )
+        );
+        setQueue((prev) =>
+            prev.map((q) => ({
+                ...q,
+                otp_records: (q.otp_records || []).map((item) =>
+                    (o.id && item.id === o.id) || otpRecordKey(item) === rk ? { ...item, is_read: true } : item
+                ),
+            }))
+        );
+        if (o.id && !o.is_read) {
+            axios.post(route('v3rnet.api.otps.read', o.id)).catch(() => {});
+        }
     };
 
-    const [otps, setOtps] = useState<OtpItem[]>(() => {
-        const seed: OtpItem[] = Array.isArray(initialOtps?.otps) ? initialOtps.otps : [];
-        if (typeof window === 'undefined') return seed;
-        try {
-            const raw = localStorage.getItem(OTP_STORAGE_KEY);
-            const stored: OtpItem[] = raw ? JSON.parse(raw) : [];
-            const rawCleared = localStorage.getItem(CLEARED_OTP_STORAGE_KEY);
-            const clearedSet = new Set<string>(rawCleared ? JSON.parse(rawCleared) : []);
-            return mergeOtpLists(seed, Array.isArray(stored) ? stored : []).filter(
-                (o) => !clearedSet.has(otpRecordKey(o)) && !clearedSet.has(otpContentKey(o))
-            );
-        } catch {
-            return seed;
-        }
-    });
+    const [otps, setOtps] = useState<OtpItem[]>(() =>
+        Array.isArray(initialOtps?.otps) ? initialOtps.otps : []
+    );
     const [otpFetchedAt, setOtpFetchedAt] = useState<string>(initialOtps?.fetched_at || '');
     const [otpPolling, setOtpPolling] = useState<boolean>(false);
     const [otpCooldown, setOtpCooldown] = useState<number>(4);
     const [otpSearch, setOtpSearch] = useState<string>('');
     const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
     const [copiedKey, setCopiedKey] = useState<string>('');
+    const [showClearConfirm, setShowClearConfirm] = useState<boolean>(false);
+    const [clearingAll, setClearingAll] = useState<boolean>(false);
 
     useEffect(() => {
+        if (typeof window === 'undefined') return;
         try {
-            localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(queue.slice(0, 200)));
+            LEGACY_STORAGE_KEYS.forEach((k) => localStorage.removeItem(k));
         } catch {
-            // Ignore storage quota errors
+            // Ignore storage errors
         }
-    }, [queue]);
-
-    useEffect(() => {
-        try {
-            localStorage.setItem(OTP_STORAGE_KEY, JSON.stringify(otps.slice(0, 300)));
-        } catch {
-            // Ignore storage quota errors
-        }
-    }, [otps]);
-
-    useEffect(() => {
-        try {
-            localStorage.setItem(CLEARED_OTP_STORAGE_KEY, JSON.stringify(clearedOtpKeys.slice(-1500)));
-        } catch {
-            // Ignore storage quota errors
-        }
-    }, [clearedOtpKeys]);
-
-    // Lock queue entries to 'success' permanently once OTP arrives so >20m timeout never overrides them
-    useEffect(() => {
-        if (otps.length === 0 || queue.length === 0) return;
-        setQueue((prev) => {
-            let changed = false;
-            const next = prev.map((q) => {
-                const qDigits = normalizeDigits(q.full_number || q.number);
-                if (!qDigits) return q;
-                const baselineSet = new Set(q.baseline_otp_keys || []);
-                const liveMatches = otps.filter(
-                    (o) =>
-                        numbersMatch(qDigits, normalizeDigits(o.number)) &&
-                        !baselineSet.has(otpRecordKey(o)) &&
-                        !baselineSet.has(otpContentKey(o))
-                );
-                if (liveMatches.length === 0) return q;
-                const combined = mergeOtpLists(liveMatches, q.otp_records || []);
-                if (q.status !== 'success' || combined.length !== (q.otp_records?.length || 0)) {
-                    changed = true;
-                    return {
-                        ...q,
-                        status: 'success' as const,
-                        error_reason: undefined,
-                        otp_records: combined,
-                    };
-                }
-                return q;
-            });
-            return changed ? next : prev;
-        });
-    }, [otps, queue.length]);
+    }, []);
 
     const handleCopy = (val: string, key: string) => {
         navigator.clipboard?.writeText(val);
@@ -293,44 +188,36 @@ export default function GetNumberIndex() {
         setTimeout(() => setCopiedKey(''), 1500);
     };
 
+    const otpInFlightRef = useRef<boolean>(false);
+
     const pollOtps = async () => {
+        if (otpInFlightRef.current) return;
+        otpInFlightRef.current = true;
         setOtpPolling(true);
         try {
-            const resp = await axios.get(route('v3rnet.api.otps'));
+            const resp = await axios.get(route('v3rnet.api.otps'), { timeout: 6000 });
+            if (Array.isArray(resp.data?.queue)) {
+                setQueue(resp.data.queue);
+            }
             if (Array.isArray(resp.data?.otps)) {
-                const activeCleared = clearedOtpSetRef.current;
-                const freshOnly = (resp.data.otps as OtpItem[]).filter(
-                    (o) => !activeCleared.has(otpRecordKey(o)) && !activeCleared.has(otpContentKey(o))
-                );
-                setOtps((prev) => {
-                    const prevKeys = new Set(prev.flatMap((p) => [otpRecordKey(p), otpContentKey(p)]));
-                    const newlyArrived = freshOnly.filter(
-                        (o) => !prevKeys.has(otpRecordKey(o)) && !prevKeys.has(otpContentKey(o))
-                    );
-                    if (newlyArrived.length > 0) {
-                        setFreshArrivedKeys((fk) => {
-                            const next = new Set(fk);
-                            newlyArrived.forEach((o) => {
-                                next.add(otpRecordKey(o));
-                                next.add(otpContentKey(o));
-                            });
-                            return Array.from(next).slice(-500);
-                        });
-                    }
-                    return mergeOtpLists(freshOnly, prev);
-                });
+                setOtps(mergeOtpLists(resp.data.otps as OtpItem[], []));
                 setOtpFetchedAt(resp.data.fetched_at || '');
             }
         } catch {
             // Silent retry next cycle
         } finally {
+            otpInFlightRef.current = false;
             setOtpPolling(false);
             setOtpCooldown(4);
         }
     };
 
     useEffect(() => {
+        pollOtps();
         const tmr = setInterval(() => {
+            if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+                return;
+            }
             setOtpCooldown((prev) => {
                 if (prev <= 1) {
                     pollOtps();
@@ -365,7 +252,7 @@ export default function GetNumberIndex() {
         return m.includes('too many') || m.includes('rate limit') || m.includes('throttle') || m.includes('429');
     };
 
-    const provisionSingleRange = async (cleanRange: string, baselineKeys: string[]): Promise<boolean> => {
+    const provisionSingleRange = async (cleanRange: string): Promise<boolean> => {
         const maxAttempts = 3;
         for (let attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
@@ -374,25 +261,11 @@ export default function GetNumberIndex() {
                     is_national: isNational,
                     remove_plus: removePlus,
                 });
-                const d = resp.data?.data;
-                if (resp.data?.ok && d) {
-                    setQueue((prev) => [
-                        {
-                            id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                            copy: d.copy || d.number || d.full_number,
-                            country: d.country || 'Unknown',
-                            full_number: d.full_number || d.number || '',
-                            iso: d.iso || '',
-                            number: d.number || d.copy || '',
-                            operator: d.operator || 'Unknown',
-                            status: 'pending',
-                            range_used: cleanRange,
-                            requested_at: new Date().toLocaleTimeString(),
-                            requested_ts: Date.now(),
-                            baseline_otp_keys: baselineKeys,
-                        },
-                        ...prev,
-                    ]);
+                const savedItem = resp.data?.queue_item as ProvisionedNumber | undefined;
+                if (resp.data?.ok && resp.data?.data) {
+                    if (savedItem) {
+                        setQueue((prev) => [savedItem, ...prev.filter((x) => x.id !== savedItem.id)]);
+                    }
                     return true;
                 }
                 const msg = resp.data?.message || t('Gagal mengambil nomor.', 'Failed to request number.');
@@ -402,23 +275,9 @@ export default function GetNumberIndex() {
                     continue;
                 }
                 if (inputMode === 'single') setProvError(msg);
-                setQueue((prev) => [
-                    {
-                        id: `f-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                        copy: cleanRange,
-                        country: t('Gagal Ambil Nomor', 'Request Failed'),
-                        full_number: cleanRange,
-                        number: cleanRange,
-                        operator: t('Rute Tidak Tersedia', 'Route Unavailable'),
-                        status: 'failed',
-                        error_reason: msg,
-                        range_used: cleanRange,
-                        requested_at: new Date().toLocaleTimeString(),
-                        requested_ts: Date.now(),
-                        baseline_otp_keys: baselineKeys,
-                    },
-                    ...prev,
-                ]);
+                if (savedItem) {
+                    setQueue((prev) => [savedItem, ...prev.filter((x) => x.id !== savedItem.id)]);
+                }
                 return false;
             } catch (err: any) {
                 const httpStatus = Number(err?.response?.status || 0);
@@ -431,23 +290,27 @@ export default function GetNumberIndex() {
                     continue;
                 }
                 if (inputMode === 'single') setProvError(msg);
-                setQueue((prev) => [
-                    {
-                        id: `f-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                        copy: cleanRange,
-                        country: t('Gagal Ambil Nomor', 'Request Failed'),
-                        full_number: cleanRange,
-                        number: cleanRange,
-                        operator: t('Rute Tidak Tersedia', 'Route Unavailable'),
-                        status: 'failed',
-                        error_reason: msg,
-                        range_used: cleanRange,
-                        requested_at: new Date().toLocaleTimeString(),
-                        requested_ts: Date.now(),
-                        baseline_otp_keys: baselineKeys,
-                    },
-                    ...prev,
-                ]);
+                const savedFailed = err?.response?.data?.queue_item as ProvisionedNumber | undefined;
+                if (savedFailed) {
+                    setQueue((prev) => [savedFailed, ...prev.filter((x) => x.id !== savedFailed.id)]);
+                } else {
+                    setQueue((prev) => [
+                        {
+                            id: `f-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                            copy: cleanRange,
+                            country: t('Gagal Ambil Nomor', 'Request Failed'),
+                            full_number: cleanRange,
+                            number: cleanRange,
+                            operator: t('Rute Tidak Tersedia', 'Route Unavailable'),
+                            status: 'failed',
+                            error_reason: msg,
+                            range_used: cleanRange,
+                            requested_at: new Date().toLocaleTimeString(),
+                            requested_ts: Date.now(),
+                        },
+                        ...prev,
+                    ]);
+                }
                 return false;
             }
         }
@@ -457,14 +320,13 @@ export default function GetNumberIndex() {
     const handleProvision: FormEventHandler = async (e) => {
         e.preventDefault();
         setProvError('');
-        const baselineKeys = otps.flatMap((o) => [otpRecordKey(o), otpContentKey(o)]);
 
         if (inputMode === 'single') {
             const cleanRange = rangeInput.trim();
             if (!cleanRange) return;
             setProvisioning(true);
             try {
-                await provisionSingleRange(cleanRange, baselineKeys);
+                await provisionSingleRange(cleanRange);
             } finally {
                 setProvisioning(false);
             }
@@ -482,7 +344,7 @@ export default function GetNumberIndex() {
         let okCount = 0;
         try {
             for (let i = 0; i < targets.length; i++) {
-                const ok = await provisionSingleRange(targets[i], baselineKeys);
+                const ok = await provisionSingleRange(targets[i]);
                 if (ok) okCount++;
                 setBulkProgress({ done: i + 1, total: targets.length });
                 if (i < targets.length - 1 && bulkDelayMs > 0) {
@@ -498,7 +360,7 @@ export default function GetNumberIndex() {
         }
     };
 
-    const markQueueItemFailed = (id: string) => {
+    const markQueueItemFailed = async (id: string) => {
         setQueue((prev) =>
             prev.map((item) =>
                 item.id === id
@@ -510,57 +372,47 @@ export default function GetNumberIndex() {
                     : item
             )
         );
+        const numericId = Number(id);
+        if (Number.isInteger(numericId) && numericId > 0) {
+            axios.patch(route('v3rnet.api.numbers.fail', numericId)).catch(() => {});
+        }
     };
 
-    const removeQueueItem = (id: string) => {
+    const removeQueueItem = async (id: string) => {
         setQueue((prev) => prev.filter((item) => item.id !== id));
+        const numericId = Number(id);
+        if (Number.isInteger(numericId) && numericId > 0) {
+            axios.delete(route('v3rnet.api.numbers.delete', numericId)).catch(() => {});
+        }
     };
 
-    const handleClearAllHistory = () => {
-        const keysToHide = new Set<string>(clearedOtpKeys);
-        otps.forEach((o) => {
-            keysToHide.add(otpRecordKey(o));
-            keysToHide.add(otpContentKey(o));
-        });
-        queue.forEach((q) => {
-            (q.otp_records || []).forEach((o) => {
-                keysToHide.add(otpRecordKey(o));
-                keysToHide.add(otpContentKey(o));
-            });
-        });
-        const initialList: OtpItem[] = Array.isArray(initialOtps?.otps) ? initialOtps.otps : [];
-        initialList.forEach((o) => {
-            keysToHide.add(otpRecordKey(o));
-            keysToHide.add(otpContentKey(o));
-        });
-        setClearedOtpKeys(Array.from(keysToHide).slice(-1500));
-        setQueue([]);
-        setOtps([]);
+    const handleClearAllHistory = async () => {
+        setClearingAll(true);
         try {
-            localStorage.removeItem(QUEUE_STORAGE_KEY);
-            localStorage.removeItem(OTP_STORAGE_KEY);
+            await axios.post(route('v3rnet.api.otps.clear'));
+            setQueue([]);
+            setOtps([]);
+            setShowClearConfirm(false);
         } catch {
-            // Ignore storage errors
+            // Retain UI state if server request failed
+        } finally {
+            setClearingAll(false);
         }
     };
 
     const unifiedRows = useMemo<UnifiedNumberRow[]>(() => {
-        const seenDigits = new Set<string>();
+        const seenNumberIds = new Set<string>();
+        const seenOtpIds = new Set<string>();
         const rows: UnifiedNumberRow[] = [];
 
         queue.forEach((q) => {
             const digits = normalizeDigits(q.full_number || q.number);
-            const baselineSet = new Set(q.baseline_otp_keys || []);
-            const liveMatched = digits
-                ? otps.filter(
-                      (o) =>
-                          numbersMatch(digits, normalizeDigits(o.number)) &&
-                          !baselineSet.has(otpRecordKey(o)) &&
-                          !baselineSet.has(otpContentKey(o))
-                  )
-                : [];
-            const matchedOtps = mergeOtpLists(liveMatched, q.otp_records || []);
-            if (digits) seenDigits.add(digits);
+            const embeddedOtps = Array.isArray(q.otp_records) ? q.otp_records : [];
+            const matchedOtps = mergeOtpLists(embeddedOtps, []);
+            matchedOtps.forEach((o) => {
+                seenOtpIds.add(otpRecordKey(o));
+            });
+            seenNumberIds.add(q.id);
 
             const hasSuccess = matchedOtps.length > 0 || q.status === 'success';
             const isTimedOut = q.status === 'pending' && !hasSuccess && Date.now() - q.requested_ts > 20 * 60 * 1000;
@@ -588,14 +440,12 @@ export default function GetNumberIndex() {
             });
         });
 
+        // Orphaned OTPs belonging ONLY to the current user (e.g. if parent UserNumber entry was removed)
         const orphanByDigits = new Map<string, OtpItem[]>();
         otps.forEach((o) => {
-            if (clearedOtpSet.has(otpRecordKey(o)) || clearedOtpSet.has(otpContentKey(o))) return;
+            if (seenOtpIds.has(otpRecordKey(o))) return;
             const oDigits = normalizeDigits(o.number);
             if (!oDigits) return;
-            for (const qDigits of seenDigits) {
-                if (numbersMatch(qDigits, oDigits)) return;
-            }
             const existingList = orphanByDigits.get(oDigits) || [];
             existingList.push(o);
             orphanByDigits.set(oDigits, existingList);
@@ -889,7 +739,7 @@ export default function GetNumberIndex() {
                             {unifiedRows.length > 0 && (
                                 <button
                                     type="button"
-                                    onClick={handleClearAllHistory}
+                                    onClick={() => setShowClearConfirm(true)}
                                     className="inline-flex items-center gap-1 px-2.5 py-2 rounded-md text-[10px] font-black uppercase tracking-wider text-neutral-400 hover:text-red-400 transition-colors"
                                     title={t('Hapus semua riwayat antrean & OTP', 'Clear all queue & OTP history')}
                                 >
@@ -1018,13 +868,8 @@ export default function GetNumberIndex() {
                                                     const hasMultiple = row.otp_records.length > 1;
                                                     const rk = otpRecordKey(o);
                                                     const ck = otpContentKey(o);
-                                                    const isSeen = seenOtpSet.has(rk) || seenOtpSet.has(ck);
-                                                    const isFreshUnread =
-                                                        isNewest &&
-                                                        !isSeen &&
-                                                        (freshArrivedSet.has(rk) ||
-                                                            freshArrivedSet.has(ck) ||
-                                                            isRecentOtpTimestamp(o.created_at, 10));
+                                                    const isSeen = Boolean(o.is_read) || seenLocalSet.has(rk) || seenLocalSet.has(ck);
+                                                    const isFreshUnread = isNewest && !isSeen;
                                                     const displayNid = (o.nid || '').replace(/^ZX_/i, 'V3R_');
                                                     return (
                                                         <div
@@ -1133,6 +978,56 @@ export default function GetNumberIndex() {
                     </div>
                 </div>
             </div>
+
+            {showClearConfirm && (
+                <div
+                    className="fixed inset-0 z-[1000] flex items-center justify-center p-4"
+                    onClick={() => !clearingAll && setShowClearConfirm(false)}
+                >
+                    <div className="absolute inset-0 bg-neutral-950/80 backdrop-blur-sm" />
+                    <div
+                        className="relative z-10 w-full max-w-md rounded-md bg-white dark:bg-neutral-900 border border-red-500/40 p-6 shadow-2xl space-y-5"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="flex items-start gap-3.5">
+                            <div className="w-11 h-11 rounded-md bg-red-500/15 border border-red-500/30 flex items-center justify-center text-red-500 flex-shrink-0">
+                                <AlertCircle size={22} />
+                            </div>
+                            <div className="space-y-1">
+                                <h3 className="text-base font-black uppercase tracking-tight text-neutral-900 dark:text-white">
+                                    {t('Konfirmasi Hapus Semua Riwayat?', 'Confirm Clear All History?')}
+                                </h3>
+                                <p className="text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed">
+                                    {t(
+                                        `Tindakan ini akan membersihkan ${unifiedRows.length} data nomor & OTP dari tampilan antrean Anda. Data statistik tetap tercatat di sistem.`,
+                                        `This will clear ${unifiedRows.length} number & OTP entries from your active queue view. Usage statistics remain recorded.`
+                                    )}
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-neutral-200 dark:border-neutral-800">
+                            <button
+                                type="button"
+                                disabled={clearingAll}
+                                onClick={() => setShowClearConfirm(false)}
+                                className="px-4 py-2.5 rounded-md bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 text-xs font-black uppercase tracking-wider hover:bg-neutral-200 dark:hover:bg-neutral-700 transition-colors"
+                            >
+                                {t('Batal', 'Cancel')}
+                            </button>
+                            <button
+                                type="button"
+                                disabled={clearingAll}
+                                onClick={handleClearAllHistory}
+                                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-red-600 hover:bg-red-500 text-white text-xs font-black uppercase tracking-wider shadow-lg shadow-red-600/20 transition-colors"
+                            >
+                                {clearingAll ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+                                {t('Ya, Hapus Semua', 'Yes, Clear All')}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </AuthenticatedLayout>
     );
 }

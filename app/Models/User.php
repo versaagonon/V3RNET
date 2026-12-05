@@ -57,4 +57,14 @@ class User extends Authenticatable
         if (!$this->expired_at) return false;
         return now()->isAfter($this->expired_at);
     }
+
+    public function numbers()
+    {
+        return $this->hasMany(UserNumber::class);
+    }
+
+    public function otps()
+    {
+        return $this->hasMany(UserOtp::class);
+    }
 }

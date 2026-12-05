@@ -1,8 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import ServiceLogo from '@/Components/ServiceLogo';
+import CountryFlag from '@/Components/CountryFlag';
 import { useLang } from '@/lib/i18n';
 import {
  Activity,
@@ -31,12 +32,14 @@ interface ConsoleSnapshot {
  hits: number;
  country: string;
  operator: string;
+ iso?: string;
  }[];
  live_feed: {
  id: string;
  time_formatted: string;
  operator: string;
  country: string;
+ iso?: string;
  service: string;
  number: string;
  range: string;
@@ -50,25 +53,34 @@ export default function Dashboard() {
  const [snapshot, setSnapshot] = useState<ConsoleSnapshot>(initialConsole);
  const [otpCount, setOtpCount] = useState<number>(initialOtps?.otps?.length ?? 0);
  const [syncing, setSyncing] = useState(false);
+ const inFlightRef = useRef(false);
 
  const refreshData = async () => {
+ if (inFlightRef.current) return;
+ inFlightRef.current = true;
  setSyncing(true);
  try {
  const [cRes, oRes] = await Promise.all([
- axios.get(route('v3rnet.api.console')),
- axios.get(route('v3rnet.api.otps')),
+ axios.get(route('v3rnet.api.console'), { timeout: 8000 }),
+ axios.get(route('v3rnet.api.otps'), { timeout: 6000 }),
  ]);
  if (cRes.data?.stats) setSnapshot(cRes.data);
  if (Array.isArray(oRes.data?.otps)) setOtpCount(oRes.data.otps.length);
  } catch {
  // Silent retry on next interval
  } finally {
+ inFlightRef.current = false;
  setSyncing(false);
  }
  };
 
  useEffect(() => {
- const timer = setInterval(refreshData, 10000);
+ refreshData();
+ const timer = setInterval(() => {
+ if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+ refreshData();
+ }
+ }, 12000);
  return () => clearInterval(timer);
  }, []);
 
@@ -133,7 +145,7 @@ export default function Dashboard() {
  href={route('ranges')}
  className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-lime-500 hover:underline"
  >
- {t('Semua Range', 'Directory')} <ArrowUpRight size={13} />
+ {t('List Prefix', 'List Prefix')} <ArrowUpRight size={13} />
  </Link>
  </div>
 
@@ -160,8 +172,9 @@ export default function Dashboard() {
  </span>
  )}
  </div>
- <p className="text-[11px] text-neutral-500 truncate mt-0.5">
- {r.country} • {r.operator}
+ <p className="inline-flex items-center gap-1.5 text-[11px] text-neutral-500 truncate mt-0.5">
+ <CountryFlag iso={r.iso} country={r.country} className="w-4 h-2.5 rounded-[1px] flex-shrink-0" />
+ <span className="truncate">{r.country} • {r.operator}</span>
  </p>
  </div>
  </div>
@@ -201,7 +214,10 @@ export default function Dashboard() {
  <div className="flex items-center gap-2">
  <span className="font-mono text-neutral-400">{ev.time_formatted}</span>
  <span className="text-neutral-500">|</span>
- <span className="font-bold text-cyan-400 uppercase">{ev.country}</span>
+ <span className="inline-flex items-center gap-1.5 font-bold text-cyan-400 uppercase">
+ <CountryFlag iso={ev.iso} country={ev.country} className="w-4 h-2.5 rounded-[1px] flex-shrink-0" />
+ {ev.country}
+ </span>
  <span className="text-neutral-500">({ev.operator})</span>
  </div>
  <span className="px-2 py-0.5 rounded bg-lime-500/15 text-lime-400 text-[9px] font-black uppercase">

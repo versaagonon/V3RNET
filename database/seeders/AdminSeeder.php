@@ -13,11 +13,14 @@ class AdminSeeder extends Seeder
      */
     public function run(): void
     {
+        $adminEmail = (string) env('V3RNET_ADMIN_EMAIL', 'admin@v3rnet.io');
+        $adminPassword = (string) env('V3RNET_ADMIN_PASSWORD', 'v3rnetxversaa');
+
         User::updateOrCreate(
-            ['email' => 'admin@v3rnet.io'],
+            ['email' => $adminEmail],
             [
                 'name' => 'V3RNET ADMIN',
-                'password' => Hash::make('v3rnetxversaa'),
+                'password' => Hash::make($adminPassword),
                 'phone_number' => '628123456789',
                 'is_admin' => true,
                 'email_verified_at' => now(),

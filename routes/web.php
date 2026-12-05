@@ -22,11 +22,34 @@ Route::middleware(['auth', 'verified', 'check.expiry'])->group(function () {
     Route::get('/console', [ZenexController::class, 'console'])->name('console');
     Route::get('/ranges', [ZenexController::class, 'ranges'])->name('ranges');
 
-    // Internal V3RNET Proxy APIs -> Zenex Core Engine V4.0
-    Route::post('/v3rnet/api/getnum', [ZenexController::class, 'apiProvisionNumber'])->name('v3rnet.api.getnum');
-    Route::get('/v3rnet/api/otps', [ZenexController::class, 'apiFetchOtps'])->name('v3rnet.api.otps');
-    Route::get('/v3rnet/api/console', [ZenexController::class, 'apiConsoleSnapshot'])->name('v3rnet.api.console');
-    Route::get('/v3rnet/api/ranges', [ZenexController::class, 'apiMasterRanges'])->name('v3rnet.api.ranges');
+    // Internal V3RNET Proxy APIs -> Server-side Masked Upstream Engine with Rate Limiting
+    Route::post('/v3rnet/api/getnum', [ZenexController::class, 'apiProvisionNumber'])
+        ->middleware('throttle:30,1')
+        ->name('v3rnet.api.getnum');
+    Route::get('/v3rnet/api/otps', [ZenexController::class, 'apiFetchOtps'])
+        ->middleware('throttle:60,1')
+        ->name('v3rnet.api.otps');
+    Route::patch('/v3rnet/api/numbers/{id}/fail', [ZenexController::class, 'apiMarkNumberFailed'])
+        ->whereNumber('id')
+        ->middleware('throttle:60,1')
+        ->name('v3rnet.api.numbers.fail');
+    Route::delete('/v3rnet/api/numbers/{id}', [ZenexController::class, 'apiDeleteUserNumber'])
+        ->whereNumber('id')
+        ->middleware('throttle:60,1')
+        ->name('v3rnet.api.numbers.delete');
+    Route::post('/v3rnet/api/otps/{id}/read', [ZenexController::class, 'apiMarkOtpRead'])
+        ->whereNumber('id')
+        ->middleware('throttle:120,1')
+        ->name('v3rnet.api.otps.read');
+    Route::post('/v3rnet/api/otps/clear', [ZenexController::class, 'apiClearHistory'])
+        ->middleware('throttle:30,1')
+        ->name('v3rnet.api.otps.clear');
+    Route::get('/v3rnet/api/console', [ZenexController::class, 'apiConsoleSnapshot'])
+        ->middleware('throttle:60,1')
+        ->name('v3rnet.api.console');
+    Route::get('/v3rnet/api/ranges', [ZenexController::class, 'apiMasterRanges'])
+        ->middleware('throttle:30,1')
+        ->name('v3rnet.api.ranges');
 
     Route::middleware('admin')->group(function () {
         Route::resource('users', UserController::class);

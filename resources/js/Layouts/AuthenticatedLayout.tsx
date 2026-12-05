@@ -72,7 +72,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
         { name: t('Beranda', 'Dashboard'), icon: LayoutDashboard, href: route('dashboard'), active: route().current('dashboard'), badge: '' },
         { name: t('Ambil Nomor', 'Get Number'), icon: Smartphone, href: route('get-number'), active: route().current('get-number'), badge: '' },
         { name: t('Konsol Live', 'Console'), icon: Terminal, href: route('console'), active: route().current('console'), badge: 'LIVE' },
-        { name: t('Daftar Range', 'Master Range'), icon: Globe, href: route('ranges'), active: route().current('ranges'), badge: '' },
+        { name: t('List Prefix', 'List Prefix'), icon: Globe, href: route('ranges'), active: route().current('ranges'), badge: '' },
         { name: t('Profil', 'Profile'), icon: UserCog, href: route('profile.edit'), active: route().current('profile.*'), badge: '' },
     ];
 

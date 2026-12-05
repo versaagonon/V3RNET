@@ -36,7 +36,7 @@ return [
     ],
 
     'zenex' => [
-        'api_key' => env('ZENEX_API_KEY', 'ZNX_TLC2CV3D2YWO5DJGHNJTQOFT'),
+        'api_key' => env('ZENEX_API_KEY', ''),
         'core_url' => env('ZENEX_CORE_URL', 'https://api.zenexnetwork.com'),
         'web_url' => env('ZENEX_WEB_URL', 'https://www.zenexnetwork.com'),
     ],

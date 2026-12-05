@@ -3,6 +3,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import ServiceLogo from '@/Components/ServiceLogo';
+import CountryFlag from '@/Components/CountryFlag';
 import { useLang } from '@/lib/i18n';
 import {
  ArrowUpRight,
@@ -40,7 +41,7 @@ export default function RangesIndex() {
  const refreshDirectory = async () => {
  setLoading(true);
  try {
- const resp = await axios.get(route('v3rnet.api.ranges', { fresh: 1 }));
+ const resp = await axios.get(route('v3rnet.api.ranges', { fresh: 1 }), { timeout: 8000 });
  if (Array.isArray(resp.data?.ranges)) {
  setRanges(resp.data.ranges);
  setSyncedAt(resp.data.synced_at || 'Live');
@@ -131,7 +132,7 @@ export default function RangesIndex() {
  {t('DIREKTORI JARINGAN GLOBAL REAL-TIME', 'ZERO-LATENCY GLOBAL NETWORK DIRECTORY')}
  </span>
  <h2 className="text-3xl font-black text-neutral-900 dark:text-white uppercase tracking-tighter italic leading-none mt-1">
- {t('DAFTAR', 'MASTER')} <span className="text-lime-500">{t('RANGE LENGKAP', 'RANGE LIST')}</span>
+ {t('LIST', 'LIST')} <span className="text-lime-500">{t('PREFIX', 'PREFIX')}</span>
  </h2>
  </div>
 
@@ -151,7 +152,7 @@ export default function RangesIndex() {
  </div>
  }
  >
- <Head title={t('Daftar Range', 'Master Range List')} />
+ <Head title={t('List Prefix', 'List Prefix')} />
 
  <div className="space-y-6">
  {/* Filter & Controls */}
@@ -221,7 +222,7 @@ export default function RangesIndex() {
  {item.service}
  </h3>
  <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-500 dark:text-neutral-400 truncate">
- <Globe size={11} className="text-cyan-400 flex-shrink-0" />
+ <CountryFlag country={item.country} className="w-4 h-2.5 rounded-[1px] flex-shrink-0" />
  <span className="truncate">{item.country}</span>
  </div>
  <p className="text-[11px] font-bold text-neutral-400 truncate">{item.operator}</p>

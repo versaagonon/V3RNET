@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\UserNumber;
+use App\Models\UserOtp;
 use App\Services\ZenexApiService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,34 +16,37 @@ class ZenexController extends Controller
     {
     }
 
-    public function dashboard(): Response
+    public function dashboard(Request $request): Response
     {
+        $userId = (int) $request->user()->id;
+
         return Inertia::render('Dashboard', [
-            'initialConsole' => $this->zenex->buildConsoleSnapshot(),
-            'initialOtps' => $this->zenex->fetchOtps(),
+            'initialConsole' => $this->zenex->buildConsoleSnapshot(false, true),
+            'initialOtps' => $this->zenex->getUserQueueAndOtps($userId, true),
         ]);
     }
 
     public function getNumber(Request $request): Response
     {
+        $userId = (int) $request->user()->id;
+
         return Inertia::render('GetNumber/Index', [
             'prefillRange' => (string) $request->query('range', ''),
-            'initialRanges' => $this->zenex->buildMasterRangeDirectory(),
-            'initialOtps' => $this->zenex->fetchOtps(),
+            'initialOtps' => $this->zenex->getUserQueueAndOtps($userId, true),
         ]);
     }
 
     public function console(): Response
     {
         return Inertia::render('Console/Index', [
-            'initialConsole' => $this->zenex->buildConsoleSnapshot(),
+            'initialConsole' => $this->zenex->buildConsoleSnapshot(false, true),
         ]);
     }
 
     public function ranges(): Response
     {
         return Inertia::render('Ranges/Index', [
-            'initialDirectory' => $this->zenex->buildMasterRangeDirectory(),
+            'initialDirectory' => $this->zenex->buildMasterRangeDirectory(false, true),
         ]);
     }
 
@@ -53,7 +58,8 @@ class ZenexController extends Controller
             'remove_plus' => 'boolean',
         ]);
 
-        $res = $this->zenex->provisionNumber(
+        $res = $this->zenex->provisionNumberForUser(
+            (int) $request->user()->id,
             $validated['range'],
             (bool) ($validated['is_national'] ?? false),
             (bool) ($validated['remove_plus'] ?? false),
@@ -62,9 +68,68 @@ class ZenexController extends Controller
         return response()->json($res, $res['ok'] ? 200 : ($res['status'] >= 400 ? $res['status'] : 400));
     }
 
-    public function apiFetchOtps(): JsonResponse
+    public function apiFetchOtps(Request $request): JsonResponse
     {
-        return response()->json($this->zenex->fetchOtps());
+        return response()->json(
+            $this->zenex->getUserQueueAndOtps((int) $request->user()->id, false)
+        );
+    }
+
+    public function apiMarkNumberFailed(Request $request, int $id): JsonResponse
+    {
+        $userId = (int) $request->user()->id;
+        $num = UserNumber::where('id', $id)->where('user_id', $userId)->firstOrFail();
+
+        if ($num->status !== 'success') {
+            $num->status = 'failed';
+            $num->error_reason = $num->error_reason ?: 'Marked as failed / timeout';
+            $num->save();
+        }
+
+        return response()->json(['ok' => true]);
+    }
+
+    public function apiDeleteUserNumber(Request $request, int $id): JsonResponse
+    {
+        $userId = (int) $request->user()->id;
+        $num = UserNumber::where('id', $id)->where('user_id', $userId)->firstOrFail();
+
+        UserOtp::where('user_id', $userId)
+            ->where('user_number_id', $num->id)
+            ->update(['is_cleared' => true]);
+
+        $num->is_cleared = true;
+        $num->save();
+
+        return response()->json(['ok' => true]);
+    }
+
+    public function apiMarkOtpRead(Request $request, int $id): JsonResponse
+    {
+        $userId = (int) $request->user()->id;
+        $otp = UserOtp::where('id', $id)->where('user_id', $userId)->firstOrFail();
+
+        if (!$otp->is_read) {
+            $otp->is_read = true;
+            $otp->save();
+        }
+
+        return response()->json(['ok' => true]);
+    }
+
+    public function apiClearHistory(Request $request): JsonResponse
+    {
+        $userId = (int) $request->user()->id;
+
+        UserOtp::where('user_id', $userId)
+            ->where('is_cleared', false)
+            ->update(['is_cleared' => true]);
+
+        UserNumber::where('user_id', $userId)
+            ->where('is_cleared', false)
+            ->update(['is_cleared' => true]);
+
+        return response()->json(['ok' => true]);
     }
 
     public function apiConsoleSnapshot(Request $request): JsonResponse

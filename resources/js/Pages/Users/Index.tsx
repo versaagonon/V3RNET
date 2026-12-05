@@ -13,7 +13,9 @@ import {
  Clock,
  Mail,
  Phone,
- Lock
+ Lock,
+ Zap,
+ CheckCircle2,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { clsx, type ClassValue } from 'clsx';
@@ -25,7 +27,15 @@ function cn(...inputs: ClassValue[]) {
  return twMerge(clsx(inputs));
 }
 
-export default function Index({ users }: { users: any[] }) {
+interface UserStats {
+ total_users: number;
+ active_users: number;
+ total_requests: number;
+ total_success: number;
+ total_otps: number;
+}
+
+export default function Index({ users, stats }: { users: any[]; stats?: UserStats }) {
  const { t } = useLang();
  const [showModal, setShowModal] = useState(false);
  const [editingUser, setEditingUser] = useState<any>(null);
@@ -136,6 +146,61 @@ export default function Index({ users }: { users: any[] }) {
  >
  <Head title={t('Kelola Pengguna', 'User Management')} />
 
+ {stats && (
+ <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 mb-8">
+ <div className="p-6 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-lime-500/40 transition-all">
+ <div className="flex items-center justify-between mb-3">
+ <div className="w-10 h-10 rounded-md bg-lime-500/10 border border-lime-500/20 flex items-center justify-center text-lime-500">
+ <Users size={20} />
+ </div>
+ <span className="px-2.5 py-1 rounded-full bg-lime-500/10 text-lime-500 text-[10px] font-black uppercase tracking-wider">
+ {stats.active_users} {t('Aktif', 'Active')}
+ </span>
+ </div>
+ <p className="text-[10px] font-black uppercase tracking-widest text-neutral-500 mb-1">
+ {t('Total User Website', 'Total Website Users')}
+ </p>
+ <p className="text-3xl font-black italic tracking-tighter dark:text-white">
+ {stats.total_users.toLocaleString()}
+ </p>
+ </div>
+
+ <div className="p-6 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-cyan-500/40 transition-all">
+ <div className="flex items-center justify-between mb-3">
+ <div className="w-10 h-10 rounded-md bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
+ <Zap size={20} />
+ </div>
+ <span className="px-2.5 py-1 rounded-full bg-cyan-500/10 text-cyan-400 text-[10px] font-black uppercase tracking-wider">
+ {t('Tercatat Permanen', 'Recorded DB')}
+ </span>
+ </div>
+ <p className="text-[10px] font-black uppercase tracking-widest text-neutral-500 mb-1">
+ {t('Total Request Nomor / OTP User', 'Total User OTP Requests')}
+ </p>
+ <p className="text-3xl font-black italic tracking-tighter dark:text-white">
+ {stats.total_requests.toLocaleString()}
+ </p>
+ </div>
+
+ <div className="p-6 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-emerald-500/40 transition-all">
+ <div className="flex items-center justify-between mb-3">
+ <div className="w-10 h-10 rounded-md bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+ <CheckCircle2 size={20} />
+ </div>
+ <span className="px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 text-[10px] font-black uppercase tracking-wider">
+ {stats.total_requests > 0 ? Math.round((stats.total_success / stats.total_requests) * 100) : 0}% Rate • {stats.total_otps} OTP
+ </span>
+ </div>
+ <p className="text-[10px] font-black uppercase tracking-widest text-neutral-500 mb-1">
+ {t('Total Success User Website', 'Total User Success')}
+ </p>
+ <p className="text-3xl font-black italic tracking-tighter text-emerald-400">
+ {stats.total_success.toLocaleString()}
+ </p>
+ </div>
+ </div>
+ )}
+
  <div className="flex justify-between items-center mb-10">
  <div className="flex items-center gap-4">
  <div className="w-12 h-12 rounded-md bg-lime-500/10 flex items-center justify-center border border-lime-500/20">
@@ -183,7 +248,15 @@ export default function Index({ users }: { users: any[] }) {
  </td>
  <td className="px-8 py-6">
  <div className="text-xs font-bold text-neutral-600 dark:text-neutral-300">{user.email}</div>
- <div className="text-[9px] font-black text-lime-600 uppercase tracking-widest mt-1">{t('Status: Aktif', 'Status: Active')}</div>
+ <div className="flex flex-wrap items-center gap-2 mt-1.5">
+ <span className="text-[9px] font-black text-lime-600 uppercase tracking-widest">{t('Status: Aktif', 'Status: Active')}</span>
+ <span className="px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-400 text-[9px] font-mono font-black">
+ Req: {user.total_requests_count ?? 0}
+ </span>
+ <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 text-[9px] font-mono font-black">
+ Success: {user.total_success_count ?? 0}
+ </span>
+ </div>
  </td>
  <td className="px-8 py-6 text-center">
  <div className="inline-flex items-center gap-2 px-4 py-2 bg-neutral-100 dark:bg-neutral-800 rounded-full border border-neutral-200 dark:border-neutral-700">

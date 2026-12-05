@@ -3,8 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Models\UserNumber;
+use App\Models\UserOtp;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Carbon\Carbon;
 
@@ -12,8 +16,40 @@ class UserController extends Controller
 {
     public function index()
     {
+        $websiteUsersQuery = User::where('is_admin', false);
+
+        $totalUsers = (clone $websiteUsersQuery)->count();
+        $activeUsers = (clone $websiteUsersQuery)
+            ->where(function ($q) {
+                $q->whereNull('expired_at')->orWhere('expired_at', '>', now());
+            })
+            ->count();
+
+        $totalRequests = UserNumber::whereHas('user', static fn ($q) => $q->where('is_admin', false))->count();
+        $totalSuccess = UserNumber::where('status', 'success')
+            ->whereHas('user', static fn ($q) => $q->where('is_admin', false))
+            ->count();
+        $totalOtps = UserOtp::whereHas('user', static fn ($q) => $q->where('is_admin', false))->count();
+
+        $users = User::where('id', '!=', auth()->id())
+            ->select(['id', 'name', 'email', 'phone_number', 'is_admin', 'expired_at', 'created_at'])
+            ->withCount([
+                'numbers as total_requests_count',
+                'numbers as total_success_count' => static fn ($q) => $q->where('status', 'success'),
+                'otps as total_otps_count',
+            ])
+            ->latest('id')
+            ->get();
+
         return Inertia::render('Users/Index', [
-            'users' => User::where('id', '!=', auth()->id())->get()
+            'users' => $users,
+            'stats' => [
+                'total_users' => $totalUsers,
+                'active_users' => $activeUsers,
+                'total_requests' => $totalRequests,
+                'total_success' => $totalSuccess,
+                'total_otps' => $totalOtps,
+            ],
         ]);
     }
 
@@ -21,9 +57,9 @@ class UserController extends Controller
     {
         $request->validate([
             'name' => 'required|string|max:255',
-            'email' => 'required|string|email|max:255|unique:users',
+            'email' => 'required|string|lowercase|email|max:255|unique:users',
             'phone_number' => 'nullable|string|max:20',
-            'password' => 'required|string|min:8',
+            'password' => ['required', 'string', Password::defaults()],
             'duration' => 'required|string|in:7days,1month,3months,1year',
         ]);
 
@@ -43,11 +79,15 @@ class UserController extends Controller
 
     public function update(Request $request, User $user)
     {
+        if ($user->is_admin) {
+            abort(403, 'Protected admin account cannot be modified here.');
+        }
+
         $request->validate([
             'name' => 'required|string|max:255',
-            'email' => 'required|string|email|max:255|unique:users,email,' . $user->id,
+            'email' => 'required|string|lowercase|email|max:255|unique:users,email,' . $user->id,
             'phone_number' => 'nullable|string|max:20',
-            'password' => 'nullable|string|min:8',
+            'password' => ['nullable', 'string', Password::defaults()],
             'duration' => 'nullable|string|in:7days,1month,3months,1year,unchanged',
         ]);
 
@@ -55,25 +95,35 @@ class UserController extends Controller
         $user->email = $request->email;
         $user->phone_number = $request->phone_number;
 
-        if ($request->password) {
+        $shouldRevokeSessions = false;
+        if ($request->filled('password')) {
             $user->password = Hash::make($request->password);
+            $shouldRevokeSessions = true;
         }
 
         if ($request->duration && $request->duration !== 'unchanged') {
             $user->expired_at = $this->calculateExpiry($request->duration);
+            if ($user->expired_at && $user->expired_at->isPast()) {
+                $shouldRevokeSessions = true;
+            }
         }
 
         $user->save();
+
+        if ($shouldRevokeSessions) {
+            DB::table('sessions')->where('user_id', $user->id)->delete();
+        }
 
         return redirect()->back()->with('success', 'User updated successfully');
     }
 
     public function destroy(User $user)
     {
-        if ($user->id === auth()->id()) {
-            return redirect()->back()->with('error', 'You cannot delete yourself');
+        if ($user->id === auth()->id() || $user->is_admin) {
+            return redirect()->back()->with('error', 'You cannot delete this protected account');
         }
-        
+
+        DB::table('sessions')->where('user_id', $user->id)->delete();
         $user->delete();
         return redirect()->back()->with('success', 'User deleted successfully');
     }
