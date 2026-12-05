@@ -1,0 +1,379 @@
+import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import { Head, useForm, router } from '@inertiajs/react';
+import { useState } from 'react';
+import {
+ Users,
+ Plus,
+ Trash2,
+ Edit3,
+ ShieldCheck,
+ X,
+ UserPlus,
+ Loader2,
+ Clock,
+ Mail,
+ Phone,
+ Lock
+} from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { clsx, type ClassValue } from 'clsx';
+import { twMerge } from 'tailwind-merge';
+import Swal from 'sweetalert2';
+import { useLang } from '@/lib/i18n';
+
+function cn(...inputs: ClassValue[]) {
+ return twMerge(clsx(inputs));
+}
+
+export default function Index({ users }: { users: any[] }) {
+ const { t } = useLang();
+ const [showModal, setShowModal] = useState(false);
+ const [editingUser, setEditingUser] = useState<any>(null);
+
+ const { data, setData, post, patch, processing, errors, reset, clearErrors } = useForm({
+ name: '',
+ email: '',
+ phone_number: '',
+ password: '',
+ duration: '1month',
+ });
+
+ const openCreateModal = () => {
+ setEditingUser(null);
+ reset();
+ clearErrors();
+ setShowModal(true);
+ };
+
+ const openEditModal = (user: any) => {
+ setEditingUser(user);
+ setData({
+ name: user.name,
+ email: user.email,
+ phone_number: user.phone_number || '',
+ password: '',
+ duration: 'unchanged',
+ });
+ clearErrors();
+ setShowModal(true);
+ };
+
+ const submit = (e: React.FormEvent) => {
+ e.preventDefault();
+ if (editingUser) {
+ patch(route('users.update', editingUser.id), {
+ onSuccess: () => {
+ setShowModal(false);
+ Swal.fire({
+ title: 'PROTOCOL UPDATED',
+ text: 'User credentials modified successfully.',
+ icon: 'success',
+ background: '#0a0a0a',
+ color: '#54cb00',
+ confirmButtonText: 'ACKNOWLEDGE',
+ buttonsStyling: false,
+ customClass: {
+ popup: 'rounded-md border-2 border-[#54cb00ff] shadow-[0_0_60px_rgba(84,203,0,0.4)] backdrop-blur-xl',
+ title: 'font-black tracking-tighter uppercase italic',
+ confirmButton: 'px-10 py-4 bg-[#54cb00] text-white rounded-md font-black text-[10px] tracking-[0.2em] uppercase hover:bg-[#45a600] transition-all m-4 shadow-[0_0_20px_rgba(84,203,0,0.3)]',
+ htmlContainer: 'text-[10px] font-bold uppercase tracking-widest text-neutral-400'
+ }
+ });
+ }
+ });
+ } else {
+ post(route('users.store'), {
+ onSuccess: () => {
+ setShowModal(false);
+ Swal.fire({
+ title: 'ACCESS GRANTED',
+ text: 'New node initialized in the system.',
+ icon: 'success',
+ background: '#0a0a0a',
+ color: '#54cb00',
+ confirmButtonText: 'CONFIRM ACCESS',
+ buttonsStyling: false,
+ customClass: {
+ popup: 'rounded-md border-2 border-[#54cb00ff] shadow-[0_0_60px_rgba(84,203,0,0.4)] backdrop-blur-xl',
+ title: 'font-black tracking-tighter uppercase italic text-2xl',
+ confirmButton: 'px-12 py-5 bg-[#54cb00] text-white rounded-md font-black text-[10px] tracking-[0.3em] uppercase hover:bg-[#45a600] hover:scale-105 active:scale-95 transition-all m-6 shadow-xl shadow-[0_0_30px_rgba(84,203,0,0.4)]',
+ htmlContainer: 'text-[10px] font-bold uppercase tracking-[0.2em] text-neutral-400'
+ }
+ });
+ }
+ });
+ }
+ };
+
+ const deleteUser = (id: number) => {
+ Swal.fire({
+ title: 'TERMINATE ACCESS?',
+ text: "This user will lose all protocol privileges.",
+ icon: 'warning',
+ showCancelButton: true,
+ confirmButtonColor: '#54cb00',
+ cancelButtonColor: '#ef4444',
+ confirmButtonText: 'YES, TERMINATE',
+ background: '#0a0a0a',
+ color: '#fff',
+ customClass: {
+ popup: 'rounded-md border-2 border-red-500/50 shadow-[0_0_60px_rgba(239,68,68,0.2)] backdrop-blur-xl',
+ title: 'font-black tracking-tighter uppercase italic',
+ confirmButton: 'px-8 py-3 bg-red-600 text-white rounded-md font-black text-[10px] tracking-[0.2em] uppercase hover:bg-red-700 transition-all m-2',
+ cancelButton: 'px-8 py-3 bg-neutral-800 text-white rounded-md font-black text-[10px] tracking-[0.2em] uppercase hover:bg-neutral-700 transition-all m-2'
+ },
+ buttonsStyling: false
+ }).then((result) => {
+ if (result.isConfirmed) {
+ router.delete(route('users.destroy', id));
+ }
+ });
+ };
+
+ return (
+ <AuthenticatedLayout
+ header={<h2 className="text-2xl font-bold dark:text-white tracking-tight uppercase italic">{t('Panel Pengelola Pengguna', 'User Management Panel')}</h2>}
+ >
+ <Head title={t('Kelola Pengguna', 'User Management')} />
+
+ <div className="flex justify-between items-center mb-10">
+ <div className="flex items-center gap-4">
+ <div className="w-12 h-12 rounded-md bg-lime-500/10 flex items-center justify-center border border-lime-500/20">
+ <Users className="text-lime-600 w-6 h-6" />
+ </div>
+ <div>
+ <h3 className="font-black dark:text-white uppercase tracking-tighter text-lg leading-none">{t('Kontrol Pengguna', 'User Control')}</h3>
+ <p className="text-[10px] font-bold text-neutral-500 uppercase tracking-widest mt-1">{t('Kelola pengguna yang aktif', 'Manage active users')}</p>
+ </div>
+ </div>
+
+ <button
+ onClick={openCreateModal}
+ className="px-6 py-4 bg-lime-600 text-white rounded-md font-black text-[10px] tracking-[0.2em] uppercase hover:bg-lime-700 hover:scale-105 active:scale-95 transition-all shadow-xl shadow-lime-600/20 flex items-center gap-3"
+ >
+ <UserPlus size={16} />
+ {t('Tambah Pengguna Baru', 'Add New User')}
+ </button>
+ </div>
+
+ <div className="bg-white dark:bg-neutral-900 rounded-md border border-neutral-200 dark:border-neutral-800 shadow-sm overflow-hidden">
+ <div className="overflow-x-auto">
+ <table className="w-full text-left">
+ <thead>
+ <tr className="border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950/50">
+ <th className="px-8 py-6 text-[10px] font-black text-neutral-400 uppercase tracking-widest">{t('Nama Pengguna', 'User Name')}</th>
+ <th className="px-8 py-6 text-[10px] font-black text-neutral-400 uppercase tracking-widest">{t('Alamat Email', 'Email Address')}</th>
+ <th className="px-8 py-6 text-[10px] font-black text-neutral-400 uppercase tracking-widest text-center">{t('Masa Berlaku', 'Expires At')}</th>
+ <th className="px-8 py-6 text-[10px] font-black text-neutral-400 uppercase tracking-widest text-right">{t('Aksi', 'Actions')}</th>
+ </tr>
+ </thead>
+ <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
+ {users.map((user) => (
+ <tr key={user.id} className="group hover:bg-neutral-50 dark:hover:bg-neutral-800/30 transition-colors">
+ <td className="px-8 py-6">
+ <div className="flex items-center gap-4">
+ <div className="w-10 h-10 rounded-md bg-lime-600/10 flex items-center justify-center text-lime-600 border border-lime-600/10 group-hover:bg-lime-600 group-hover:text-white transition-all">
+ <Users size={18} />
+ </div>
+ <div>
+ <div className="font-black text-sm dark:text-white uppercase truncate">{user.name}</div>
+ <div className="text-[10px] text-neutral-500 font-bold uppercase tracking-widest mt-0.5">{user.phone_number || 'NO NUMBER'}</div>
+ </div>
+ </div>
+ </td>
+ <td className="px-8 py-6">
+ <div className="text-xs font-bold text-neutral-600 dark:text-neutral-300">{user.email}</div>
+ <div className="text-[9px] font-black text-lime-600 uppercase tracking-widest mt-1">{t('Status: Aktif', 'Status: Active')}</div>
+ </td>
+ <td className="px-8 py-6 text-center">
+ <div className="inline-flex items-center gap-2 px-4 py-2 bg-neutral-100 dark:bg-neutral-800 rounded-full border border-neutral-200 dark:border-neutral-700">
+ <Clock size={12} className="text-lime-600" />
+ <span className="text-[10px] font-black text-neutral-700 dark:text-neutral-300 uppercase tracking-widest">
+ {user.expired_at ? new Date(user.expired_at).toLocaleDateString() : t('SEUMUR HIDUP', 'LIFETIME')}
+ </span>
+ </div>
+ </td>
+ <td className="px-8 py-6 text-right">
+ <div className="flex items-center justify-end gap-3">
+ <button
+ onClick={() => openEditModal(user)}
+ className="p-3 bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 rounded-md hover:bg-lime-600 hover:text-white transition-all border border-neutral-200 dark:border-neutral-700"
+ >
+ <Edit3 size={16} />
+ </button>
+ <button
+ onClick={() => deleteUser(user.id)}
+ className="p-3 bg-neutral-100 dark:bg-neutral-800 text-red-500 rounded-md hover:bg-red-500 hover:text-white transition-all border border-neutral-200 dark:border-neutral-700"
+ >
+ <Trash2 size={16} />
+ </button>
+ </div>
+ </td>
+ </tr>
+ ))}
+ </tbody>
+ </table>
+ </div>
+ </div>
+
+ {/* Modal */}
+ <AnimatePresence>
+ {showModal && (
+ <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4">
+ <motion.div
+ initial={{ opacity: 0 }}
+ animate={{ opacity: 1 }}
+ exit={{ opacity: 0 }}
+ onClick={() => setShowModal(false)}
+ className="absolute inset-0 bg-neutral-950/90 backdrop-blur-md"
+ />
+ <motion.div
+ initial={{ scale: 0.9, opacity: 0, y: 20 }}
+ animate={{ scale: 1, opacity: 1, y: 0 }}
+ exit={{ scale: 0.9, opacity: 0, y: 20 }}
+ className="bg-white dark:bg-neutral-900 rounded-md p-10 max-w-lg w-full shadow-3xl border border-neutral-200 dark:border-neutral-800 relative z-10 overflow-hidden"
+ >
+ <button onClick={() => setShowModal(false)} className="absolute top-8 right-8 p-2 text-neutral-400 hover:text-red-500 transition-colors">
+ <X size={24} />
+ </button>
+
+ <div className="flex items-center gap-4 mb-10">
+ <div className="w-14 h-14 bg-lime-600/10 rounded-md flex items-center justify-center text-lime-600 border border-lime-600/20">
+ <ShieldCheck size={28} />
+ </div>
+ <div>
+ <h3 className="text-2xl font-black dark:text-white uppercase tracking-tighter leading-none italic">
+ {editingUser ? t('Ubah Akun', 'Edit Account') : t('Buat Akun', 'Create Account')}
+ </h3>
+ <p className="text-[10px] font-bold text-neutral-500 uppercase tracking-widest mt-1">{t('Pengaturan Akses', 'Access Configuration')}</p>
+ </div>
+ </div>
+
+ <form onSubmit={submit} className="space-y-6">
+ <div className="grid grid-cols-2 gap-6">
+ <div className="space-y-2">
+ <label className="flex items-center gap-2 text-[10px] font-black text-neutral-500 uppercase tracking-widest ml-1">
+ <Users size={12} className="text-lime-600" /> {t('Nama Lengkap', 'Full Name')}
+ </label>
+ <input
+ type="text"
+ className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-md px-5 py-4 text-sm focus:ring-2 focus:ring-lime-600 outline-none transition-all dark:text-white font-bold"
+ value={data.name}
+ onChange={e => setData('name', e.target.value)}
+ required
+ />
+ </div>
+ <div className="space-y-2">
+ <label className="flex items-center gap-2 text-[10px] font-black text-neutral-500 uppercase tracking-widest ml-1">
+ <Phone size={12} className="text-lime-600" /> WhatsApp
+ </label>
+ <input
+ type="text"
+ className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-md px-5 py-4 text-sm focus:ring-2 focus:ring-lime-600 outline-none transition-all dark:text-white font-mono"
+ placeholder="628xxx"
+ value={data.phone_number}
+ onChange={e => setData('phone_number', e.target.value)}
+ />
+ </div>
+ </div>
+
+ <div className="space-y-2">
+ <label className="flex items-center gap-2 text-[10px] font-black text-neutral-500 uppercase tracking-widest ml-1">
+ <Mail size={12} className="text-lime-600" /> Gmail / Email
+ </label>
+ <input
+ type="email"
+ className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-md px-5 py-4 text-sm focus:ring-2 focus:ring-lime-600 outline-none transition-all dark:text-white"
+ value={data.email}
+ onChange={e => setData('email', e.target.value)}
+ required
+ />
+ </div>
+
+ <div className="space-y-2">
+ <label className="flex items-center gap-2 text-[10px] font-black text-neutral-500 uppercase tracking-widest ml-1">
+ <Lock size={12} className="text-lime-600" /> {t('Kata Sandi', 'Password')} {editingUser && t('(Kosongkan jika tetap)', '(Leave blank to keep current)')}
+ </label>
+ <input
+ type="password"
+ className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-md px-5 py-4 text-sm focus:ring-2 focus:ring-lime-600 outline-none transition-all dark:text-white"
+ value={data.password}
+ onChange={e => setData('password', e.target.value)}
+ required={!editingUser}
+ />
+ </div>
+
+ <div className="space-y-4">
+ <label className="flex items-center gap-2 text-[10px] font-black text-neutral-500 uppercase tracking-widest ml-1">
+ <Clock size={12} className="text-lime-600" /> {t('Durasi Masa Aktif', 'Validity Duration')}
+ </label>
+ 
+ <div className="grid grid-cols-2 gap-3">
+ {[
+ { id: '7days', label: t('7 Hari', '7 Days'), desc: t('Paket Dasar', 'Standard Plan') },
+ { id: '1month', label: t('1 Bulan', '1 Month'), desc: t('Paket Populer', 'Popular Plan') },
+ { id: '3months', label: t('3 Bulan', '3 Months'), desc: t('Paket Pro', 'Pro Plan') },
+ { id: '1year', label: t('1 Tahun', '1 Year'), desc: t('Paket Penuh', 'Full Access') },
+ ].map((opt) => (
+ <div
+ key={opt.id}
+ onClick={() => setData('duration', opt.id)}
+ className={cn(
+ "cursor-pointer p-4 rounded-md border transition-all duration-300 relative overflow-hidden group",
+ data.duration === opt.id 
+ ? "bg-lime-600 text-white border-lime-600 shadow-lg shadow-lime-600/20" 
+ : "bg-neutral-50 dark:bg-neutral-950 border-neutral-200 dark:border-neutral-800 hover:border-lime-500/30 text-neutral-600 dark:text-neutral-400"
+ )}
+ >
+ <div className={cn(
+ "text-xs font-black uppercase tracking-tighter mb-1",
+ data.duration === opt.id ? "text-white" : "text-neutral-900 dark:text-white"
+ )}>
+ {opt.label}
+ </div>
+ <div className={cn(
+ "text-[8px] font-bold uppercase tracking-widest opacity-60",
+ data.duration === opt.id ? "text-lime-100" : "text-neutral-500"
+ )}>
+ {opt.desc}
+ </div>
+ {data.duration === opt.id && (
+ <motion.div 
+ layoutId="activeGlow"
+ className="absolute inset-0 bg-white/10" 
+ />
+ )}
+ </div>
+ ))}
+ 
+ {editingUser && (
+ <div
+ onClick={() => setData('duration', 'unchanged')}
+ className={cn(
+ "col-span-full cursor-pointer p-3 rounded-md border text-center transition-all duration-300 font-black text-[9px] uppercase tracking-widest mt-1",
+ data.duration === 'unchanged'
+ ? "bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 border-neutral-900 dark:border-white"
+ : "bg-neutral-100 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700 text-neutral-500"
+ )}
+ >
+ {t('PERTAHANKAN MASA AKTIF SAAT INI', 'KEEP CURRENT EXPIRY')}
+ </div>
+ )}
+ </div>
+ {errors.duration && <p className="text-red-500 text-[10px] font-bold italic">{'>'} {errors.duration}</p>}
+ </div>
+
+ <button
+ disabled={processing}
+ className="w-full py-5 bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 rounded-md font-black text-xs tracking-[0.3em] transition-all hover:scale-[1.02] active:scale-95 shadow-xl flex items-center justify-center gap-3 uppercase mt-4"
+ >
+ {processing ? <Loader2 className="w-5 h-5 animate-spin" /> : (editingUser ? t('SIMPAN PERUBAHAN', 'SAVE CHANGES') : t('BUAT AKUN PENGGUNA', 'CREATE USER'))}
+ </button>
+ </form>
+ </motion.div>
+ </div>
+ )}
+ </AnimatePresence>
+ </AuthenticatedLayout>
+ );
+}
