@@ -5,6 +5,7 @@ import {
     Smartphone,
     Terminal,
     Globe,
+    Radar,
     Users,
     LogOut,
     User as UserIcon,
@@ -73,6 +74,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
         { name: t('Ambil Nomor', 'Get Number'), icon: Smartphone, href: route('get-number'), active: route().current('get-number'), badge: '' },
         { name: t('Konsol Live', 'Console'), icon: Terminal, href: route('console'), active: route().current('console'), badge: 'LIVE' },
         { name: t('List Prefix', 'List Prefix'), icon: Globe, href: route('ranges'), active: route().current('ranges'), badge: '' },
+        { name: t('Tracker Prefix', 'Prefix Tracker'), icon: Radar, href: route('prefix-tracker'), active: route().current('prefix-tracker'), badge: '30S' },
         { name: t('Profil', 'Profile'), icon: UserCog, href: route('profile.edit'), active: route().current('profile.*'), badge: '' },
     ];
 
@@ -243,6 +245,8 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                                 ? 'bg-neutral-950 text-lime-400'
                                                 : item.badge === 'LIVE'
                                                 ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                                                : item.badge === '30S'
+                                                ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30'
                                                 : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400'
                                         )}
                                     >

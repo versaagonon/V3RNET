@@ -621,7 +621,7 @@ class ZenexApiService
         return $payload;
     }
 
-    private function maskUpstreamBranding(string $text): string
+    public function maskUpstreamBranding(string $text): string
     {
         if ($text === '') {
             return '';
@@ -633,7 +633,7 @@ class ZenexApiService
         );
     }
 
-    private function maskNid(string $nid): string
+    public function maskNid(string $nid): string
     {
         $clean = trim($nid);
         if ($clean === '') {
@@ -642,7 +642,7 @@ class ZenexApiService
         return (string) preg_replace('/^ZX_/i', 'V3R_', $clean);
     }
 
-    private function extractOtpCode(string $msg): ?string
+    public function extractOtpCode(string $msg): ?string
     {
         if (preg_match('/\b(\d{4,8})\b/', $msg, $m)) {
             return $m[1];
@@ -1268,7 +1268,195 @@ class ZenexApiService
         return $clean;
     }
 
-    private function resolveGeoFromRange(string $range): array
+    /**
+     * Dedicated concurrent pull for the 30-second Prefix & Number Tracker engine.
+     * Bypasses the 60s cache read so every 30s cycle observes fresh upstream data,
+     * while simultaneously warming the console/range caches and preserving full raw numbers.
+     */
+    public function pullFreshUpstreamForTracker(): array
+    {
+        if ($this->apiKey === '' || ($this->coreUrl === '' && $this->webUrl === '')) {
+            return [
+                'ranges_ok' => false,
+                'broadcast_ok' => false,
+                'ranges' => [],
+                'events' => [],
+                'message' => 'Upstream gateway is not configured.',
+            ];
+        }
+
+        $rangesOk = false;
+        $broadcastOk = false;
+        $parsedRanges = [];
+        $parsedEvents = [];
+        $messages = [];
+
+        try {
+            $responses = Http::pool(function (Pool $pool) {
+                $curlOpts = defined('CURL_IPRESOLVE_V4')
+                    ? ['curl' => [CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4]]
+                    : [];
+                $reqs = [];
+                if ($this->coreUrl !== '') {
+                    $reqs[] = $pool->as('ranges')
+                        ->withOptions($curlOpts)
+                        ->withHeaders(['mapikey' => $this->apiKey, 'Accept' => 'application/json'])
+                        ->connectTimeout(2)
+                        ->timeout(4)
+                        ->get("{$this->coreUrl}/v1/active-ranges");
+                }
+                if ($this->webUrl !== '') {
+                    $reqs[] = $pool->as('broadcast')
+                        ->withOptions($curlOpts)
+                        ->withHeaders(['mapikey' => $this->apiKey, 'Accept' => 'application/json'])
+                        ->connectTimeout(2)
+                        ->timeout(3)
+                        ->get("{$this->webUrl}/api/v1/global-broadcast");
+                }
+                return $reqs;
+            });
+
+            if (isset($responses['ranges']) && $responses['ranges'] instanceof \Illuminate\Http\Client\Response && $responses['ranges']->successful()) {
+                $rResp = $responses['ranges'];
+                $json = $rResp->json() ?? [];
+                $raw = is_array($json['data']['active_ranges'] ?? null) ? $json['data']['active_ranges'] : [];
+                $rangesOk = (bool) ($json['success'] ?? true);
+
+                foreach ($raw as $r) {
+                    if (!is_array($r)) {
+                        continue;
+                    }
+                    $rawRange = trim((string) ($r['range'] ?? ''));
+                    if ($rawRange === '') {
+                        continue;
+                    }
+                    $rangeUpper = strtoupper($rawRange);
+                    $service = trim((string) ($r['service'] ?? 'OTHER'));
+                    [$geoCountry, $geoOp, $geoIso] = $this->resolveGeoFromRange($rangeUpper);
+                    $country = trim((string) ($r['country'] ?? '')) ?: $geoCountry;
+                    $operator = trim((string) ($r['operator'] ?? '')) ?: $geoOp;
+                    $iso = trim((string) ($r['iso'] ?? '')) ?: $this->resolveIsoFromCountryAndRange($country, $rangeUpper);
+
+                    $parsedRanges[] = [
+                        'range' => $rangeUpper,
+                        'raw_range' => $rawRange,
+                        'service' => $service,
+                        'tag' => trim((string) ($r['tag'] ?? 'General')) ?: 'General',
+                        'hits' => max(0, (int) ($r['hits'] ?? 0)),
+                        'country' => $country,
+                        'operator' => $operator,
+                        'iso' => $iso ?: $geoIso,
+                    ];
+                }
+
+                $warmPayload = [
+                    'ok' => $rangesOk,
+                    'status' => $rResp->status(),
+                    'message' => $this->maskUpstreamBranding((string) ($json['message'] ?? 'Global routing ranges fetched')),
+                    'cached' => (bool) ($json['cached'] ?? false),
+                    'ranges' => $parsedRanges,
+                ];
+                Cache::put('v3rnet_active_ranges', $warmPayload, now()->addSeconds(30));
+                Cache::put('v3rnet_active_ranges_stale', $warmPayload, now()->addMinutes(30));
+            } else {
+                $messages[] = 'active-ranges unavailable';
+            }
+
+            if (isset($responses['broadcast']) && $responses['broadcast'] instanceof \Illuminate\Http\Client\Response && $responses['broadcast']->successful()) {
+                $bResp = $responses['broadcast'];
+                $json = $bResp->json() ?? [];
+                $raw = is_array($json['data'] ?? null) ? $json['data'] : [];
+                $broadcastOk = (bool) ($json['success'] ?? true);
+
+                $rollingNormalized = [];
+                foreach ($raw as $item) {
+                    if (!is_array($item)) {
+                        continue;
+                    }
+                    $rawNumber = trim((string) ($item['number'] ?? ''));
+                    if ($rawNumber === '') {
+                        continue;
+                    }
+                    $range = $this->normalizeNumberToRange($rawNumber);
+                    $timeMs = (int) ($item['time'] ?? 0);
+                    $tsSec = $timeMs > 0 ? (int) floor($timeMs / 1000) : time();
+                    $rawService = trim((string) ($item['service'] ?? 'OTHER'));
+                    $maskedOtp = $this->maskUpstreamBranding((string) ($item['otp'] ?? ''));
+                    $country = trim((string) ($item['country'] ?? '')) ?: 'Unknown';
+                    $operator = trim((string) ($item['operator'] ?? '')) ?: 'Mobile';
+                    if ($country === 'Unknown') {
+                        [$fallbackCountry, $fallbackOp] = $this->resolveGeoFromRange($rawNumber);
+                        if ($fallbackCountry !== 'International') {
+                            $country = $fallbackCountry;
+                        }
+                        if ($operator === 'Mobile' && $fallbackOp !== 'Mobile Carrier') {
+                            $operator = $fallbackOp;
+                        }
+                    }
+                    $iso = $this->resolveIsoFromCountryAndRange($country, $rawNumber);
+                    $rawId = (string) ($item['id'] ?? md5($rawNumber . '|' . $tsSec . '|' . $maskedOtp));
+                    $maskedId = $this->maskNid($rawId);
+
+                    $parsedEvents[] = [
+                        'id' => $maskedId,
+                        'raw_number' => $rawNumber,
+                        'range' => $range,
+                        'otp' => $maskedOtp,
+                        'extracted_code' => $this->extractOtpCode($maskedOtp),
+                        'raw_service' => $rawService,
+                        'country' => $country,
+                        'iso' => $iso,
+                        'operator' => $operator,
+                        'time_ms' => $timeMs,
+                        'time_sec' => $tsSec,
+                    ];
+
+                    $rollingNormalized[] = [
+                        'id' => $maskedId,
+                        'number' => $rawNumber,
+                        'range' => $range,
+                        'otp' => $maskedOtp,
+                        'service' => strtoupper($rawService ?: 'OTHER'),
+                        'country' => $country,
+                        'iso' => $iso,
+                        'operator' => $operator,
+                        'time' => $timeMs,
+                        'time_sec' => $tsSec,
+                        'time_formatted' => date('h:i:s A', $tsSec),
+                    ];
+                }
+
+                $this->mergeIntoRollingDirectory($rollingNormalized);
+
+                $warmBroadcast = [
+                    'ok' => $broadcastOk,
+                    'status' => $bResp->status(),
+                    'message' => $this->maskUpstreamBranding((string) ($json['message'] ?? 'Global Live Feed Fetched')),
+                    'count' => count($rollingNormalized),
+                    'events' => $rollingNormalized,
+                ];
+                Cache::put('v3rnet_global_broadcast', $warmBroadcast, now()->addSeconds(15));
+                Cache::put('v3rnet_global_broadcast_stale', $warmBroadcast, now()->addMinutes(30));
+            } else {
+                $messages[] = 'global-broadcast unavailable';
+            }
+        } catch (\Throwable $e) {
+            Log::warning('V3RNET tracker upstream pull error', ['error' => $e->getMessage()]);
+            $messages[] = 'Upstream network timeout';
+        }
+
+        return [
+            'ranges_ok' => $rangesOk,
+            'broadcast_ok' => $broadcastOk,
+            'ranges' => $parsedRanges,
+            'events' => $parsedEvents,
+            'message' => empty($messages)
+                ? 'Synced OK'
+                : $this->maskUpstreamBranding(implode('; ', $messages)),
+        ];
+    }
+
+    public function resolveGeoFromRange(string $range): array
     {
         $digits = preg_replace('/[^0-9]/', '', $range) ?? '';
         foreach (self::PREFIX_GEO_MAP as $prefix => $geo) {
@@ -1280,7 +1468,7 @@ class ZenexApiService
         return ['International', 'Mobile Carrier', 'UN'];
     }
 
-    private function resolveIsoFromCountryAndRange(string $country, string $range = ''): string
+    public function resolveIsoFromCountryAndRange(string $country, string $range = ''): string
     {
         $lower = strtolower(trim($country));
         if ($lower !== '' && isset(self::COUNTRY_NAME_ISO_MAP[$lower])) {

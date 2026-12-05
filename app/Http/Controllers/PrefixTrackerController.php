@@ -1,0 +1,78 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Services\PrefixTrackerService;
+use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
+
+class PrefixTrackerController extends Controller
+{
+    public function __construct(private readonly PrefixTrackerService $tracker)
+    {
+    }
+
+    public function index(Request $request): Response
+    {
+        $date = $this->sanitizeDate($request->query('date'));
+
+        return Inertia::render('PrefixTracker/Index', [
+            'initialTracker' => $this->tracker->getDailySnapshot($date),
+        ]);
+    }
+
+    public function apiSnapshot(Request $request): JsonResponse
+    {
+        $date = $this->sanitizeDate($request->query('date'));
+
+        // Opportunistic 30-second standby sync (non-blocking if another worker holds the lock)
+        $this->tracker->syncIfDue(PrefixTrackerService::DEFAULT_INTERVAL_SECONDS, false, 'web-standby');
+
+        return response()->json($this->tracker->getDailySnapshot($date));
+    }
+
+    public function apiForceSync(Request $request): JsonResponse
+    {
+        $date = $this->sanitizeDate($request->input('date') ?? $request->query('date'));
+        $syncResult = $this->tracker->syncIfDue(0, true, 'manual-sync');
+
+        return response()->json([
+            'ok' => true,
+            'sync' => $syncResult,
+            'snapshot' => $this->tracker->getDailySnapshot($date),
+        ]);
+    }
+
+    public function exportTxt(Request $request): SymfonyResponse
+    {
+        $date = $this->sanitizeDate($request->query('date'))
+            ?? Carbon::now(PrefixTrackerService::TZ)->format('Y-m-d');
+        $service = trim((string) $request->query('service', 'ALL'));
+
+        $txt = $this->tracker->exportDailyTxt($date, $service);
+
+        $safeServiceSlug = preg_replace('/[^A-Z0-9_-]/', '', strtoupper($service)) ?: 'ALL';
+        $filename = $safeServiceSlug !== 'ALL'
+            ? "v3rnet-rekap-prefix-{$date}-{$safeServiceSlug}.txt"
+            : "v3rnet-rekap-prefix-{$date}.txt";
+
+        return response($txt, 200, [
+            'Content-Type' => 'text/plain; charset=UTF-8',
+            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
+            'Cache-Control' => 'no-store, no-cache, must-revalidate',
+        ]);
+    }
+
+    private function sanitizeDate(mixed $raw): ?string
+    {
+        if (!is_string($raw)) {
+            return null;
+        }
+        $trimmed = trim($raw);
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $trimmed) ? $trimmed : null;
+    }
+}
