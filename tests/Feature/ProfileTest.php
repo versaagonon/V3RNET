@@ -174,4 +174,14 @@ class ProfileTest extends TestCase
             ->where('stats.total_success', 1)
         );
     }
+
+    public function test_custom_404_page_renders_with_v3rnet_theme(): void
+    {
+        $response = $this->get('/rute-yang-tidak-ada-xyz-404');
+
+        $response->assertStatus(404);
+        $response->assertSee('HALAMAN TIDAK DITEMUKAN');
+        $response->assertSee('/images/background/login2.gif');
+        $response->assertSee('/images/logo.png');
+    }
 }
