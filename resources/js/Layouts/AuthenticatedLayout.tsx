@@ -309,16 +309,12 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
 
             {/* Mobile Floating Dynamic Glass Bottom Bar */}
             <div className="lg:hidden fixed bottom-[calc(env(safe-area-inset-bottom,0px)+0.85rem)] left-3 right-3 z-[900] flex items-center justify-center pointer-events-none">
-                <LiquidGlass
-                    borderRadius={34}
-                    blur={8}
-                    contrast={1.15}
-                    brightness={1}
-                    saturation={1.3}
-                    shadowIntensity={0.25}
-                    displacementScale={1}
-                    elasticity={0.6}
-                    className="pointer-events-auto w-full max-w-lg h-[76px] bg-white/82 dark:bg-neutral-900/82 border border-neutral-200/80 dark:border-neutral-800/85 backdrop-blur-xl shadow-2xl shadow-black/35"
+                <div
+                    style={{
+                        WebkitBackdropFilter: 'blur(22px) saturate(160%)',
+                        backdropFilter: 'blur(22px) saturate(160%)',
+                    }}
+                    className="pointer-events-auto w-full max-w-lg h-[76px] rounded-[34px] bg-white/80 dark:bg-neutral-900/80 border border-white/50 dark:border-neutral-700/70 shadow-2xl shadow-black/35 ring-1 ring-black/5 dark:ring-white/10"
                 >
                     <div className="grid grid-cols-5 w-full h-full items-center px-2 gap-1.5">
                         {mobileDockItems.map((item) => {
@@ -332,7 +328,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                         'relative flex flex-col items-center justify-center gap-1 h-[60px] rounded-[26px] transition-all duration-200 active:scale-95',
                                         item.active
                                             ? 'bg-lime-500 text-neutral-950 shadow-lg shadow-lime-500/30 font-black'
-                                            : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
+                                            : 'text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-white'
                                     )}
                                 >
                                     <Icon className={cn('w-5 h-5', item.active && 'stroke-[2.4]')} />
@@ -343,7 +339,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                             );
                         })}
                     </div>
-                </LiquidGlass>
+                </div>
             </div>
 
             {/* Desktop Sidebar Only (hidden cleanly on mobile screens < lg) */}
