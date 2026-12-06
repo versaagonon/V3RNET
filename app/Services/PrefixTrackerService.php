@@ -9,6 +9,7 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 class PrefixTrackerService
 {
@@ -38,6 +39,13 @@ class PrefixTrackerService
      */
     public function syncIfDue(int $intervalSeconds = self::DEFAULT_INTERVAL_SECONDS, bool $force = false, string $trigger = 'auto'): array
     {
+        if (!$this->tablesReady()) {
+            return [
+                'synced' => false,
+                'skipped_reason' => 'tables_missing',
+            ];
+        }
+
         $state = $this->getOrCreateState();
         $nowWib = Carbon::now(self::TZ);
 
@@ -60,12 +68,17 @@ class PrefixTrackerService
             ];
         }
 
-        $lock = Cache::lock('v3rnet_prefix_tracker_sync_lock', 15);
-        if (!$lock->get()) {
-            return [
-                'synced' => false,
-                'skipped_reason' => 'in_progress',
-            ];
+        try {
+            $lock = Cache::lock('v3rnet_prefix_tracker_sync_lock', 15);
+            if (!$lock->get()) {
+                return [
+                    'synced' => false,
+                    'skipped_reason' => 'in_progress',
+                ];
+            }
+        } catch (\Throwable $e) {
+            Log::warning('V3RNET PrefixTrackerService lock fallback', ['error' => $e->getMessage()]);
+            $lock = null;
         }
 
         try {
@@ -480,7 +493,12 @@ class PrefixTrackerService
             ? $requestedDate
             : $todayWib;
 
-        $state = $this->getOrCreateState();
+        if (!$this->tablesReady()) {
+            return $this->emptySnapshot($selectedDate, $todayWib, $nowWib, 'Migration required: run php artisan migrate --force');
+        }
+
+        try {
+            $state = $this->getOrCreateState();
 
         // Available daily recap dates (up to 30 recent days)
         $dateRows = PrefixTrackerEntry::query()
@@ -769,6 +787,77 @@ class PrefixTrackerService
             'top_countries' => $topCountries,
             'entries' => $entries,
             'captured_numbers' => $capturedNumbers,
+        ];
+        } catch (\Throwable $e) {
+            Log::error('V3RNET PrefixTrackerService getDailySnapshot error', [
+                'error' => $e->getMessage(),
+                'trace' => substr($e->getTraceAsString(), 0, 1200),
+            ]);
+            return $this->emptySnapshot($selectedDate, $todayWib, $nowWib, 'Database query error: ' . $e->getMessage());
+        }
+    }
+
+    private function tablesReady(): bool
+    {
+        try {
+            return Schema::hasTable('prefix_tracker_entries')
+                && Schema::hasTable('prefix_tracker_numbers')
+                && Schema::hasTable('prefix_tracker_states');
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    private function emptySnapshot(string $selectedDate, string $todayWib, Carbon $nowWib, string $message): array
+    {
+        return [
+            'ok' => false,
+            'selected_date' => $selectedDate,
+            'today_wib' => $todayWib,
+            'now_wib' => $nowWib->format('H:i:s'),
+            'available_dates' => [
+                [
+                    'date' => $todayWib,
+                    'label' => $this->formatDateLabel($todayWib, $todayWib),
+                    'prefixes_count' => 0,
+                    'numbers_count' => 0,
+                    'total_hits' => 0,
+                    'is_today' => true,
+                ],
+            ],
+            'engine' => [
+                'standby_interval_sec' => self::DEFAULT_INTERVAL_SECONDS,
+                'last_synced_at' => null,
+                'last_synced_wib' => '--:--:--',
+                'seconds_since_sync' => 0,
+                'next_sync_in_sec' => self::DEFAULT_INTERVAL_SECONDS,
+                'cycle_count' => 0,
+                'last_duration_ms' => 0,
+                'active_ranges_ok' => false,
+                'global_broadcast_ok' => false,
+                'last_new_prefixes' => 0,
+                'last_new_numbers' => 0,
+                'last_trigger' => 'error',
+                'last_message' => $message,
+            ],
+            'summary' => [
+                'total_prefixes' => 0,
+                'active_now_prefixes' => 0,
+                'new_last_5m' => 0,
+                'total_hits' => 0,
+                'total_broadcast_hits' => 0,
+                'captured_numbers_count' => 0,
+                'full_numbers_count' => 0,
+                'extended_numbers_count' => 0,
+                'unique_services' => 0,
+                'unique_countries' => 0,
+                'first_activity_wib' => '--:--:--',
+                'last_activity_wib' => '--:--:--',
+            ],
+            'service_breakdown' => [],
+            'top_countries' => [],
+            'entries' => [],
+            'captured_numbers' => [],
         ];
     }
 

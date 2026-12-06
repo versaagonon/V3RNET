@@ -143,7 +143,20 @@ class PrefixTrackerTest extends TestCase
         $this->assertSame(43, $tgEntry->total_hits);
     }
 
-    public function test_authenticated_endpoints_and_txt_export_work_without_upstream_leaks(): void
+    public function test_non_admin_user_cannot_access_prefix_tracker_routes(): void
+    {
+        $regularUser = User::factory()->create([
+            'is_admin' => false,
+            'expired_at' => now()->addDays(7),
+        ]);
+
+        $this->actingAs($regularUser)->get('/prefix-tracker')->assertStatus(404);
+        $this->actingAs($regularUser)->getJson('/v3rnet/api/prefix-tracker')->assertStatus(404);
+        $this->actingAs($regularUser)->postJson('/v3rnet/api/prefix-tracker/sync')->assertStatus(404);
+        $this->actingAs($regularUser)->get('/v3rnet/api/prefix-tracker/export')->assertStatus(404);
+    }
+
+    public function test_admin_endpoints_and_txt_export_work_without_upstream_leaks(): void
     {
         $nowMs = Carbon::now('Asia/Jakarta')->getTimestampMs();
 
@@ -172,18 +185,18 @@ class PrefixTrackerTest extends TestCase
             ], 200),
         ]);
 
-        $user = User::factory()->create([
-            'is_admin' => false,
-            'expired_at' => now()->addDays(7),
+        $admin = User::factory()->create([
+            'is_admin' => true,
+            'expired_at' => null,
         ]);
 
-        // Page renders cleanly
-        $this->actingAs($user)
+        // Page renders cleanly for admin
+        $this->actingAs($admin)
             ->get('/prefix-tracker')
             ->assertStatus(200);
 
         // JSON API triggers opportunistic sync and returns snapshot
-        $apiResp = $this->actingAs($user)
+        $apiResp = $this->actingAs($admin)
             ->getJson('/v3rnet/api/prefix-tracker')
             ->assertStatus(200)
             ->assertJsonPath('ok', true)
@@ -195,7 +208,7 @@ class PrefixTrackerTest extends TestCase
         $this->assertStringNotContainsString('ZX_', $rawJson);
 
         // TXT daily export contains prefixes, captured full numbers, WIB times, and zero leaks
-        $txtResp = $this->actingAs($user)
+        $txtResp = $this->actingAs($admin)
             ->get('/v3rnet/api/prefix-tracker/export?service=TELEGRAM')
             ->assertStatus(200);
 

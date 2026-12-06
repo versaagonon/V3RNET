@@ -22,7 +22,6 @@ Route::middleware(['auth', 'verified', 'check.expiry'])->group(function () {
     Route::get('/get-number', [ZenexController::class, 'getNumber'])->name('get-number');
     Route::get('/console', [ZenexController::class, 'console'])->name('console');
     Route::get('/ranges', [ZenexController::class, 'ranges'])->name('ranges');
-    Route::get('/prefix-tracker', [PrefixTrackerController::class, 'index'])->name('prefix-tracker');
 
     // Internal V3RNET Proxy APIs -> Server-side Masked Upstream Engine with Rate Limiting
     Route::post('/v3rnet/api/getnum', [ZenexController::class, 'apiProvisionNumber'])
@@ -52,18 +51,19 @@ Route::middleware(['auth', 'verified', 'check.expiry'])->group(function () {
     Route::get('/v3rnet/api/ranges', [ZenexController::class, 'apiMasterRanges'])
         ->middleware('throttle:30,1')
         ->name('v3rnet.api.ranges');
-    Route::get('/v3rnet/api/prefix-tracker', [PrefixTrackerController::class, 'apiSnapshot'])
-        ->middleware('throttle:90,1')
-        ->name('v3rnet.api.prefix-tracker');
-    Route::post('/v3rnet/api/prefix-tracker/sync', [PrefixTrackerController::class, 'apiForceSync'])
-        ->middleware('throttle:20,1')
-        ->name('v3rnet.api.prefix-tracker.sync');
-    Route::get('/v3rnet/api/prefix-tracker/export', [PrefixTrackerController::class, 'exportTxt'])
-        ->middleware('throttle:30,1')
-        ->name('v3rnet.api.prefix-tracker.export');
 
     Route::middleware('admin')->group(function () {
         Route::resource('users', UserController::class);
+        Route::get('/prefix-tracker', [PrefixTrackerController::class, 'index'])->name('prefix-tracker');
+        Route::get('/v3rnet/api/prefix-tracker', [PrefixTrackerController::class, 'apiSnapshot'])
+            ->middleware('throttle:90,1')
+            ->name('v3rnet.api.prefix-tracker');
+        Route::post('/v3rnet/api/prefix-tracker/sync', [PrefixTrackerController::class, 'apiForceSync'])
+            ->middleware('throttle:20,1')
+            ->name('v3rnet.api.prefix-tracker.sync');
+        Route::get('/v3rnet/api/prefix-tracker/export', [PrefixTrackerController::class, 'exportTxt'])
+            ->middleware('throttle:30,1')
+            ->name('v3rnet.api.prefix-tracker.export');
     });
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');

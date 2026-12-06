@@ -70,9 +70,13 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
         { name: t('Ambil Nomor', 'Get Number'), shortName: t('Nomor', 'Get #'), icon: Smartphone, href: route('get-number'), active: route().current('get-number'), badge: '' },
         { name: t('Konsol Live', 'Console'), shortName: t('Konsol', 'Live'), icon: Terminal, href: route('console'), active: route().current('console'), badge: 'LIVE' },
         { name: t('List Prefix', 'List Prefix'), shortName: t('Prefix', 'Prefix'), icon: Globe, href: route('ranges'), active: route().current('ranges'), badge: '' },
-        { name: t('Tracker Prefix', 'Prefix Tracker'), shortName: t('Tracker', 'Tracker'), icon: Radar, href: route('prefix-tracker'), active: route().current('prefix-tracker'), badge: '30S' },
-        { name: t('Profil', 'Profile'), shortName: t('Profil', 'Profile'), icon: UserCog, href: route('profile.edit'), active: route().current('profile.*'), badge: '' },
     ];
+
+    if (user?.is_admin) {
+        navItems.push({ name: t('Tracker Prefix', 'Prefix Tracker'), shortName: t('Tracker', 'Tracker'), icon: Radar, href: route('prefix-tracker'), active: route().current('prefix-tracker'), badge: '30S' });
+    }
+
+    navItems.push({ name: t('Profil', 'Profile'), shortName: t('Profil', 'Profile'), icon: UserCog, href: route('profile.edit'), active: route().current('profile.*'), badge: '' });
 
     if (user?.is_admin) {
         navItems.push({ name: t('Pengguna', 'Users'), shortName: t('User', 'Users'), icon: Users, href: route('users.index'), active: route().current('users.*'), badge: '' });
