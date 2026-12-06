@@ -443,7 +443,7 @@ class ZenexApiService
             foreach ($numRow->otps as $otpRow) {
                 $otpVal = trim((string) ($otpRow->extracted_code ?: $otpRow->otp));
                 if ($numStr !== '' && $otpVal !== '') {
-                    $lines[] = "{$numStr} } {$otpVal}";
+                    $lines[] = "{$numStr} | } {$otpVal}";
                 }
             }
         }

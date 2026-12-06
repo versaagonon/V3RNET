@@ -1209,7 +1209,7 @@ export default function GetNumberIndex() {
                                     tz: userTz,
                                 })}
                                 className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/15 border border-emerald-500/45 text-emerald-400 hover:bg-emerald-500 hover:text-neutral-950 transition-all"
-                                title={t('Unduh Arsip .TXT ({nomor} } {otp})', 'Download Archive .TXT ({number} } {otp})')}
+                                title={t('Unduh Arsip .TXT ({nomor} | } {otp})', 'Download Archive .TXT ({number} | } {otp})')}
                             >
                                 <Download size={14} />
                             </a>

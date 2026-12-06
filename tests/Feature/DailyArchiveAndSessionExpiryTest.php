@@ -61,12 +61,12 @@ class DailyArchiveAndSessionExpiryTest extends TestCase
             ->assertJsonPath('archive.is_today', false)
             ->assertJsonCount(1, 'queue');
 
-        // Export .txt should format as "{nomor get number} } {otp}"
+        // Export .txt should format as "{nomor get number} | } {otp}"
         $exportResp = $this->actingAs($user)
             ->get(route('v3rnet.api.otps.export', ['date' => $yesterdayStr, 'tz' => $tz]));
         $exportResp->assertOk();
         $this->assertStringContainsString('text/plain', (string) $exportResp->headers->get('Content-Type'));
-        $this->assertSame("+6281255512345 } 849201\n", $exportResp->getContent());
+        $this->assertSame("+6281255512345 | } 849201\n", $exportResp->getContent());
     }
 
     public function test_login_session_expires_after_24_hours(): void
