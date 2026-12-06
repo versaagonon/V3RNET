@@ -1,3 +1,14 @@
+@php
+    $forwardedProto = strtolower((string) request()->header('X-Forwarded-Proto', ''));
+    $scheme = (request()->isSecure() || $forwardedProto === 'https') ? 'https' : request()->getScheme();
+    $host = request()->getHttpHost();
+    $origin = $host !== '' ? ($scheme . '://' . $host) : rtrim((string) config('app.url'), '/');
+    $currentUrl = $origin . request()->getRequestUri();
+    $ogImage = $origin . '/images/og-thumbnail.jpg';
+    $ogImagePng = $origin . '/images/og-thumbnail.png';
+    $ogTitle = 'V3RNET — Jaringan Nomor Virtual & OTP Real-Time';
+    $ogDescription = 'Platform manajemen nomor virtual real-time: konsol live, tracker prefix 30 detik, direktori list prefix global, dan kotak OTP tanpa jeda.';
+@endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="dark" style="background-color:#0a0a0a;color-scheme:dark;">
     <head>
@@ -10,6 +21,32 @@
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
         <meta name="format-detection" content="telephone=no">
         <meta name="theme-color" content="#0a0a0a" id="v3rnet-theme-color">
+        <meta name="description" content="{{ $ogDescription }}">
+
+        <!-- Dynamic Open Graph / Link Preview (WhatsApp, Telegram, Discord, Facebook, iMessage) -->
+        <meta property="og:type" content="website">
+        <meta property="og:site_name" content="V3RNET">
+        <meta property="og:url" content="{{ $currentUrl }}">
+        <meta property="og:title" content="{{ $ogTitle }}">
+        <meta property="og:description" content="{{ $ogDescription }}">
+        <meta property="og:image" content="{{ $ogImage }}">
+        <meta property="og:image:secure_url" content="{{ str_replace('http://', 'https://', $ogImage) }}">
+        <meta property="og:image:type" content="image/jpeg">
+        <meta property="og:image:width" content="1200">
+        <meta property="og:image:height" content="630">
+        <meta property="og:image:alt" content="V3RNET Global Virtual Number & Live OTP Network">
+        <meta property="og:image" content="{{ $ogImagePng }}">
+        <meta property="og:image:type" content="image/png">
+        <meta property="og:image:width" content="1200">
+        <meta property="og:image:height" content="630">
+
+        <!-- Twitter / X Large Landscape Card -->
+        <meta name="twitter:card" content="summary_large_image">
+        <meta name="twitter:title" content="{{ $ogTitle }}">
+        <meta name="twitter:description" content="{{ $ogDescription }}">
+        <meta name="twitter:image" content="{{ $ogImage }}">
+        <meta name="twitter:image:alt" content="V3RNET Landing Page Preview">
+        <link rel="image_src" href="{{ $ogImage }}">
 
         <!-- PWA Manifest & Icons (Generated from V3RNET Logo) -->
         <link rel="manifest" href="/manifest.json">
