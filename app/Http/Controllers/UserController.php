@@ -5,12 +5,14 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use App\Models\UserNumber;
 use App\Models\UserOtp;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
-use Carbon\Carbon;
 
 class UserController extends Controller
 {
@@ -32,7 +34,7 @@ class UserController extends Controller
         $totalOtps = UserOtp::whereHas('user', static fn ($q) => $q->where('is_admin', false))->count();
 
         $users = User::where('id', '!=', auth()->id())
-            ->select(['id', 'name', 'email', 'phone_number', 'is_admin', 'expired_at', 'created_at'])
+            ->select(['id', 'name', 'username', 'email', 'phone_number', 'is_admin', 'expired_at', 'created_at'])
             ->withCount([
                 'numbers as total_requests_count',
                 'numbers as total_success_count' => static fn ($q) => $q->where('status', 'success'),
@@ -55,9 +57,13 @@ class UserController extends Controller
 
     public function store(Request $request)
     {
+        $normalizedUsername = $this->normalizeUsername($request->input('username'));
+        $request->merge(['username' => $normalizedUsername]);
+
         $request->validate([
             'name' => 'required|string|max:255',
-            'email' => 'required|string|lowercase|email|max:255|unique:users',
+            'username' => ['nullable', 'string', 'min:3', 'max:32', 'regex:/^[a-z0-9_.-]+$/', 'unique:users,username'],
+            'email' => 'required|string|lowercase|email|max:255|unique:users,email',
             'phone_number' => 'nullable|string|max:20',
             'password' => ['required', 'string', Password::defaults()],
             'duration' => 'required|string|in:7days,1month,3months,1year',
@@ -67,6 +73,7 @@ class UserController extends Controller
 
         User::create([
             'name' => $request->name,
+            'username' => $normalizedUsername,
             'email' => $request->email,
             'phone_number' => $request->phone_number,
             'password' => Hash::make($request->password),
@@ -83,8 +90,19 @@ class UserController extends Controller
             abort(403, 'Protected admin account cannot be modified here.');
         }
 
+        $normalizedUsername = $this->normalizeUsername($request->input('username'));
+        $request->merge(['username' => $normalizedUsername]);
+
         $request->validate([
             'name' => 'required|string|max:255',
+            'username' => [
+                'nullable',
+                'string',
+                'min:3',
+                'max:32',
+                'regex:/^[a-z0-9_.-]+$/',
+                Rule::unique('users', 'username')->ignore($user->id),
+            ],
             'email' => 'required|string|lowercase|email|max:255|unique:users,email,' . $user->id,
             'phone_number' => 'nullable|string|max:20',
             'password' => ['nullable', 'string', Password::defaults()],
@@ -92,6 +110,7 @@ class UserController extends Controller
         ]);
 
         $user->name = $request->name;
+        $user->username = $normalizedUsername;
         $user->email = $request->email;
         $user->phone_number = $request->phone_number;
 
@@ -126,6 +145,15 @@ class UserController extends Controller
         DB::table('sessions')->where('user_id', $user->id)->delete();
         $user->delete();
         return redirect()->back()->with('success', 'User deleted successfully');
+    }
+
+    private function normalizeUsername(mixed $raw): ?string
+    {
+        if (!is_string($raw)) {
+            return null;
+        }
+        $clean = Str::lower(ltrim(trim($raw), '@'));
+        return $clean !== '' ? $clean : null;
     }
 
     private function calculateExpiry($duration)

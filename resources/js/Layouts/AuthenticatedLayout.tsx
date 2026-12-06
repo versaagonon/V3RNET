@@ -14,6 +14,7 @@ import {
     X,
     Sun,
     Moon,
+    ChevronDown,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { clsx, type ClassValue } from 'clsx';
@@ -34,6 +35,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
     const [isSidebarOpen, setIsSidebarOpen] = useState(true);
     const [isDarkMode, setIsDarkMode] = useState(true);
     const [isMounted, setIsMounted] = useState(false);
+    const [showMobileAccount, setShowMobileAccount] = useState(false);
 
     useEffect(() => {
         setIsMounted(true);
@@ -47,6 +49,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                 setIsSidebarOpen(false);
             } else {
                 setIsSidebarOpen(true);
+                setShowMobileAccount(false);
             }
         };
 
@@ -81,89 +84,182 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
 
     return (
         <div className="min-h-[100dvh] bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 font-sans transition-colors duration-500 overflow-x-hidden relative">
-            {/* Safe-Area Top Guard so scrolled content never collides behind Notch / Dynamic Island */}
-            <div className="fixed top-0 left-0 right-0 h-[calc(env(safe-area-inset-top,0px)+3.5rem)] z-[99] bg-gradient-to-b from-neutral-50 via-neutral-50/85 to-transparent dark:from-neutral-950 dark:via-neutral-950/85 pointer-events-none" />
+            {/* Safe-Area Top Shield (strictly covers status-bar/notch edge only, stays BELOW navbar z-[200]) */}
+            <div className="fixed top-0 left-0 right-0 h-[calc(env(safe-area-inset-top,0px)+1rem)] z-[90] bg-neutral-50/95 dark:bg-neutral-950/95 backdrop-blur-md pointer-events-none" />
 
-            <div
+            {/* Upper Floating Navbar (Dynamic Glass) */}
+            <nav
                 className={cn(
-                    'relative z-0 transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] min-h-[100dvh]',
-                    isSidebarOpen ? 'lg:pl-72' : 'lg:pl-20 px-0'
+                    'fixed top-[calc(env(safe-area-inset-top,0px)+1.15rem)] left-0 right-0 z-[200] h-12 flex items-center justify-center px-3 sm:px-4 transition-all duration-500',
+                    isSidebarOpen ? 'lg:left-72' : 'lg:left-20'
                 )}
             >
-                {/* Upper Floating Navbar */}
-                <nav
-                    className={cn(
-                        'fixed top-[calc(env(safe-area-inset-top,0px)+0.5rem)] left-0 right-0 z-[100] h-12 flex items-center justify-center px-3 sm:px-4 transition-all duration-500',
-                        isSidebarOpen ? 'lg:left-72' : 'lg:left-20'
-                    )}
+                <LiquidGlass
+                    borderRadius={100}
+                    blur={4}
+                    contrast={1.1}
+                    brightness={1}
+                    saturation={1.2}
+                    shadowIntensity={0}
+                    displacementScale={1}
+                    elasticity={0.6}
+                    className="w-full max-w-7xl h-11 bg-white/85 dark:bg-neutral-900/85 border border-neutral-200/70 dark:border-neutral-800/70 backdrop-blur-md shadow-xl shadow-neutral-900/10"
                 >
-                    <LiquidGlass
-                        borderRadius={100}
-                        blur={4}
-                        contrast={1.1}
-                        brightness={1}
-                        saturation={1.2}
-                        shadowIntensity={0}
-                        displacementScale={1}
-                        elasticity={0.6}
-                        className="w-full max-w-7xl h-11 bg-white/85 dark:bg-neutral-900/85 border border-neutral-200/70 dark:border-neutral-800/70 backdrop-blur-md shadow-xl shadow-neutral-900/10"
-                    >
-                        <div className="w-full h-full flex items-center justify-between px-3.5 sm:px-6 lg:px-8">
-                            <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-                                    className="p-1.5 rounded-full bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-400 hover:text-lime-500 transition-all active:scale-90 flex-shrink-0"
-                                    title={t('Menu Navigasi', 'Toggle Navigation')}
-                                >
-                                    {isSidebarOpen ? <X size={17} /> : <Menu size={17} />}
-                                </button>
+                    <div className="w-full h-full flex items-center justify-between px-3.5 sm:px-6 lg:px-8">
+                        <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
+                            {/* Sidebar Open/Close Toggle: Desktop ONLY (hidden on mobile/PWA) */}
+                            <button
+                                type="button"
+                                onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+                                className="hidden lg:inline-flex p-1.5 rounded-full bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-400 hover:text-lime-500 transition-all active:scale-90 flex-shrink-0"
+                                title={t('Buka/Tutup Sidebar', 'Toggle Sidebar')}
+                            >
+                                {isSidebarOpen ? <X size={17} /> : <Menu size={17} />}
+                            </button>
 
-                                <Link href={route('dashboard')} className="lg:hidden flex items-center">
-                                    <ApplicationLogo className="scale-90 origin-left" />
-                                </Link>
-                            </div>
+                            <Link href={route('dashboard')} className="lg:hidden flex items-center">
+                                <ApplicationLogo className="scale-90 origin-left" />
+                            </Link>
+                        </div>
 
-                            <div className="flex items-center gap-1.5 sm:gap-2.5 lg:gap-3">
-                                <PwaControls variant="navbar" />
+                        <div className="flex items-center gap-1.5 sm:gap-2.5 lg:gap-3">
+                            <PwaControls variant="navbar" />
 
-                                <button
-                                    type="button"
-                                    onClick={toggleLang}
-                                    className="px-2.5 py-1 rounded-full bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-[10px] font-black uppercase tracking-widest text-neutral-700 dark:text-neutral-200 hover:border-lime-500/60 hover:text-lime-500 transition-colors"
-                                    title={t('Ganti Bahasa ke English', 'Switch Language to Indonesian')}
-                                >
-                                    {lang === 'id' ? 'ID' : 'EN'}
-                                </button>
+                            <button
+                                type="button"
+                                onClick={toggleLang}
+                                className="px-2.5 py-1 rounded-full bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-[10px] font-black uppercase tracking-widest text-neutral-700 dark:text-neutral-200 hover:border-lime-500/60 hover:text-lime-500 transition-colors"
+                                title={t('Ganti Bahasa ke English', 'Switch Language to Indonesian')}
+                            >
+                                {lang === 'id' ? 'ID' : 'EN'}
+                            </button>
 
-                                <button
-                                    type="button"
-                                    onClick={toggleTheme}
-                                    className="p-1.5 rounded-md text-neutral-600 dark:text-neutral-400 hover:text-lime-500 transition-colors"
-                                    title={t('Ganti Tema', 'Toggle Theme')}
-                                >
-                                    {isDarkMode ? <Sun size={17} /> : <Moon size={17} />}
-                                </button>
+                            <button
+                                type="button"
+                                onClick={toggleTheme}
+                                className="p-1.5 rounded-md text-neutral-600 dark:text-neutral-400 hover:text-lime-500 transition-colors"
+                                title={t('Ganti Tema', 'Toggle Theme')}
+                            >
+                                {isDarkMode ? <Sun size={17} /> : <Moon size={17} />}
+                            </button>
 
-                                <div className="hidden sm:flex items-center gap-3 pl-3 sm:pl-4 border-l border-neutral-200 dark:border-neutral-800 h-6">
-                                    <div className="flex flex-col items-end">
-                                        <span className="text-[11px] font-black text-neutral-900 dark:text-white uppercase italic tracking-tight">
-                                            {user?.name}
-                                        </span>
-                                        <span className="text-[9px] font-bold text-lime-500 uppercase tracking-widest">
-                                            {user?.is_admin ? t('Admin Utama', 'Root Operator') : t('Operator', 'Operator')}
-                                        </span>
-                                    </div>
-                                    <div className="w-7 h-7 rounded-full bg-lime-500/15 flex items-center justify-center border border-lime-500/30">
-                                        <UserIcon className="text-lime-500 w-3.5 h-3.5" />
-                                    </div>
+                            {/* Mobile Quick Account Button (Profile, Admin Users, Logout) */}
+                            <button
+                                type="button"
+                                onClick={() => setShowMobileAccount((prev) => !prev)}
+                                className="lg:hidden inline-flex items-center gap-1 pl-1 pr-1.5 py-1 rounded-full bg-lime-500/15 border border-lime-500/35 text-lime-500 active:scale-95 transition-all"
+                                aria-label={t('Menu Akun', 'Account Menu')}
+                            >
+                                <span className="w-6 h-6 rounded-full bg-lime-500/20 flex items-center justify-center">
+                                    <UserIcon className="w-3.5 h-3.5" />
+                                </span>
+                                <ChevronDown size={12} className={cn('transition-transform duration-200', showMobileAccount && 'rotate-180')} />
+                            </button>
+
+                            {/* Desktop Operator Info */}
+                            <div className="hidden lg:flex items-center gap-3 pl-3 sm:pl-4 border-l border-neutral-200 dark:border-neutral-800 h-6">
+                                <div className="flex flex-col items-end">
+                                    <span className="text-[11px] font-black text-neutral-900 dark:text-white uppercase italic tracking-tight">
+                                        {user?.name}
+                                    </span>
+                                    <span className="text-[9px] font-bold text-lime-500 uppercase tracking-widest">
+                                        {user?.is_admin ? t('Admin Utama', 'Root Operator') : t('Operator', 'Operator')}
+                                    </span>
+                                </div>
+                                <div className="w-7 h-7 rounded-full bg-lime-500/15 flex items-center justify-center border border-lime-500/30">
+                                    <UserIcon className="text-lime-500 w-3.5 h-3.5" />
                                 </div>
                             </div>
                         </div>
-                    </LiquidGlass>
-                </nav>
+                    </div>
+                </LiquidGlass>
+            </nav>
 
-                <main className="px-3.5 sm:px-5 lg:px-10 pt-[calc(env(safe-area-inset-top,0px)+4.75rem)] pb-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] lg:pb-14 max-w-[1600px] mx-auto">
+            {/* Mobile Account Popover Dropdown (replaces mobile sidebar for Profile/Users/Logout) */}
+            <AnimatePresence>
+                {showMobileAccount && (
+                    <>
+                        <motion.div
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            onClick={() => setShowMobileAccount(false)}
+                            className="lg:hidden fixed inset-0 z-[190] bg-black/45 backdrop-blur-[2px]"
+                        />
+                        <motion.div
+                            initial={{ opacity: 0, y: -10, scale: 0.96 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            exit={{ opacity: 0, y: -10, scale: 0.96 }}
+                            transition={{ duration: 0.16, ease: 'easeOut' }}
+                            className="lg:hidden fixed top-[calc(env(safe-area-inset-top,0px)+4.6rem)] right-3 z-[210] w-64 rounded-2xl bg-white/95 dark:bg-neutral-900/95 backdrop-blur-xl border border-neutral-200 dark:border-neutral-800 shadow-2xl p-3 space-y-2"
+                        >
+                            <div className="px-3 py-2 rounded-xl bg-neutral-100/80 dark:bg-neutral-950/80 border border-neutral-200/70 dark:border-neutral-800/80">
+                                <div className="text-xs font-black text-neutral-900 dark:text-white uppercase italic truncate">
+                                    {user?.name}
+                                </div>
+                                <div className="text-[10px] font-mono font-bold text-lime-500 truncate">
+                                    {user?.username ? `@${user.username}` : user?.email}
+                                </div>
+                            </div>
+
+                            <div className="space-y-1">
+                                <Link
+                                    href={route('profile.edit')}
+                                    onClick={() => setShowMobileAccount(false)}
+                                    className={cn(
+                                        'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
+                                        route().current('profile.*')
+                                            ? 'bg-lime-500 text-neutral-950'
+                                            : 'text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                                    )}
+                                >
+                                    <UserCog size={15} />
+                                    {t('Profil Akun', 'Profile Settings')}
+                                </Link>
+
+                                {user?.is_admin && (
+                                    <Link
+                                        href={route('users.index')}
+                                        onClick={() => setShowMobileAccount(false)}
+                                        className={cn(
+                                            'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
+                                            route().current('users.*')
+                                                ? 'bg-lime-500 text-neutral-950'
+                                                : 'text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                                        )}
+                                    >
+                                        <Users size={15} />
+                                        {t('Kelola Pengguna', 'Manage Users')}
+                                    </Link>
+                                )}
+                            </div>
+
+                            <div className="pt-1.5 border-t border-neutral-200 dark:border-neutral-800 space-y-1.5">
+                                <PwaControls variant="menu" onActionComplete={() => setShowMobileAccount(false)} />
+
+                                <Link
+                                    href={route('logout')}
+                                    method="post"
+                                    as="button"
+                                    onClick={() => setShowMobileAccount(false)}
+                                    className="flex items-center gap-2.5 px-3 py-2.5 w-full rounded-xl text-xs font-black uppercase tracking-wider text-red-500 hover:bg-red-500/10 transition-colors"
+                                >
+                                    <LogOut size={15} />
+                                    {t('Keluar', 'Logout')}
+                                </Link>
+                            </div>
+                        </motion.div>
+                    </>
+                )}
+            </AnimatePresence>
+
+            <div
+                className={cn(
+                    'relative transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] min-h-[100dvh]',
+                    isSidebarOpen ? 'lg:pl-72' : 'lg:pl-20 px-0'
+                )}
+            >
+                <main className="px-3.5 sm:px-5 lg:px-10 pt-[calc(env(safe-area-inset-top,0px)+5.5rem)] pb-[calc(env(safe-area-inset-bottom,0px)+6.75rem)] lg:pb-14 max-w-[1600px] mx-auto">
                     {header && <div className="mb-6 sm:mb-8">{header}</div>}
                     <motion.div
                         initial={{ opacity: 0, y: 14 }}
@@ -175,53 +271,49 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                 </main>
             </div>
 
-            {/* Mobile Native Bottom App Bar */}
-            <div className="lg:hidden fixed bottom-0 left-0 right-0 z-[900] bg-white/90 dark:bg-neutral-950/90 backdrop-blur-xl border-t border-neutral-200/80 dark:border-neutral-800/80 pb-safe pl-safe pr-safe">
-                <div className="grid grid-cols-5 h-16 max-w-xl mx-auto px-1">
-                    {mobileDockItems.map((item) => {
-                        const Icon = item.icon;
-                        return (
-                            <Link
-                                key={item.name}
-                                href={item.href}
-                                className={cn(
-                                    'flex flex-col items-center justify-center gap-1 rounded-lg transition-all active:scale-95 relative',
-                                    item.active
-                                        ? 'text-lime-500'
-                                        : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
-                                )}
-                            >
-                                {item.active && (
-                                    <span className="w-6 h-0.5 rounded-full bg-lime-500 absolute top-1" />
-                                )}
-                                <Icon className={cn('w-5 h-5', item.active && 'stroke-[2.4]')} />
-                                <span className="text-[9px] font-black uppercase tracking-wider truncate max-w-[62px]">
-                                    {item.shortName}
-                                </span>
-                            </Link>
-                        );
-                    })}
-                </div>
+            {/* Mobile Floating Dynamic Glass Bottom Bar */}
+            <div className="lg:hidden fixed bottom-[calc(env(safe-area-inset-bottom,0px)+0.85rem)] left-3 right-3 z-[900] flex items-center justify-center pointer-events-none">
+                <LiquidGlass
+                    borderRadius={100}
+                    blur={8}
+                    contrast={1.15}
+                    brightness={1}
+                    saturation={1.3}
+                    shadowIntensity={0.25}
+                    displacementScale={1}
+                    elasticity={0.6}
+                    className="pointer-events-auto w-full max-w-lg h-[62px] bg-white/80 dark:bg-neutral-900/80 border border-neutral-200/75 dark:border-neutral-800/80 backdrop-blur-xl shadow-2xl shadow-black/35"
+                >
+                    <div className="grid grid-cols-5 w-full h-full items-center px-1.5 gap-1">
+                        {mobileDockItems.map((item) => {
+                            const Icon = item.icon;
+                            return (
+                                <Link
+                                    key={item.name}
+                                    href={item.href}
+                                    className={cn(
+                                        'relative flex flex-col items-center justify-center gap-0.5 h-12 rounded-full transition-all duration-200 active:scale-95',
+                                        item.active
+                                            ? 'bg-lime-500 text-neutral-950 shadow-lg shadow-lime-500/30 font-black'
+                                            : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
+                                    )}
+                                >
+                                    <Icon className={cn('w-[18px] h-[18px]', item.active && 'stroke-[2.4]')} />
+                                    <span className="text-[9px] font-black uppercase tracking-wider truncate max-w-[58px] leading-none mt-0.5">
+                                        {item.shortName}
+                                    </span>
+                                </Link>
+                            );
+                        })}
+                    </div>
+                </LiquidGlass>
             </div>
 
-            {/* Mobile Backdrop */}
-            <AnimatePresence>
-                {isSidebarOpen && typeof window !== 'undefined' && window.innerWidth < 1024 && (
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        onClick={() => setIsSidebarOpen(false)}
-                        className="fixed inset-0 bg-neutral-950/80 backdrop-blur-md z-[998] lg:hidden"
-                    />
-                )}
-            </AnimatePresence>
-
-            {/* Sidebar (100dvh + safe-area so Logout is never clipped on iOS / PWA) */}
+            {/* Desktop Sidebar Only (hidden cleanly on mobile screens < lg) */}
             <aside
                 className={cn(
-                    'fixed left-0 top-0 z-[1000] h-[100dvh] pt-safe pb-safe transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] border-r border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 shadow-2xl shadow-black/25',
-                    isSidebarOpen ? 'w-72 translate-x-0' : 'w-20 -translate-x-full lg:translate-x-0'
+                    'hidden lg:block fixed left-0 top-0 z-[1000] h-[100dvh] pt-safe pb-safe transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] border-r border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 shadow-2xl shadow-black/25',
+                    isSidebarOpen ? 'w-72' : 'w-20'
                 )}
             >
                 <div className="flex flex-col h-full px-3 py-4">
@@ -247,17 +339,6 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                 )}
                             </AnimatePresence>
                         </Link>
-
-                        {isSidebarOpen && (
-                            <button
-                                type="button"
-                                onClick={() => setIsSidebarOpen(false)}
-                                className="lg:hidden p-1.5 rounded-md text-neutral-400 hover:text-lime-500"
-                                aria-label="Close Menu"
-                            >
-                                <X size={18} />
-                            </button>
-                        )}
                     </div>
 
                     <nav className="flex-1 space-y-1.5 overflow-y-auto pr-1">
@@ -265,7 +346,6 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                             <Link
                                 key={item.name}
                                 href={item.href}
-                                onClick={() => typeof window !== 'undefined' && window.innerWidth < 1024 && setIsSidebarOpen(false)}
                                 className={cn(
                                     'relative flex items-center justify-between px-3.5 py-3.5 rounded-md transition-all duration-200 group',
                                     item.active
@@ -309,11 +389,6 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                     </nav>
 
                     <div className="pt-3 border-t border-neutral-200 dark:border-neutral-900 space-y-2 flex-shrink-0">
-                        {isSidebarOpen && (
-                            <div className="lg:hidden space-y-1.5">
-                                <PwaControls variant="menu" onActionComplete={() => setIsSidebarOpen(false)} />
-                            </div>
-                        )}
                         <Link
                             href={route('logout')}
                             method="post"

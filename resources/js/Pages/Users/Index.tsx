@@ -16,6 +16,7 @@ import {
  Lock,
  Zap,
  CheckCircle2,
+ AtSign,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { clsx, type ClassValue } from 'clsx';
@@ -42,6 +43,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
 
  const { data, setData, post, patch, processing, errors, reset, clearErrors } = useForm({
  name: '',
+ username: '',
  email: '',
  phone_number: '',
  password: '',
@@ -59,6 +61,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  setEditingUser(user);
  setData({
  name: user.name,
+ username: user.username || '',
  email: user.email,
  phone_number: user.phone_number || '',
  password: '',
@@ -242,7 +245,14 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  <Users size={18} />
  </div>
  <div>
- <div className="font-black text-sm dark:text-white uppercase truncate">{user.name}</div>
+ <div className="flex items-center gap-2 flex-wrap">
+ <span className="font-black text-sm dark:text-white uppercase truncate">{user.name}</span>
+ {user.username && (
+ <span className="px-2 py-0.5 rounded bg-lime-500/15 border border-lime-500/30 text-lime-500 text-[10px] font-mono font-black lowercase">
+ @{user.username}
+ </span>
+ )}
+ </div>
  <div className="text-[10px] text-neutral-500 font-bold uppercase tracking-widest mt-0.5">{user.phone_number || 'NO NUMBER'}</div>
  </div>
  </div>
@@ -353,6 +363,22 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
 
  <div className="space-y-2">
  <label className="flex items-center gap-2 text-[10px] font-black text-neutral-500 uppercase tracking-widest ml-1">
+ <AtSign size={12} className="text-lime-600" /> {t('Username (Bisa dipakai untuk Login)', 'Username (Can be used to Sign In)')}
+ </label>
+ <input
+ type="text"
+ className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-md px-5 py-4 text-sm font-mono focus:ring-2 focus:ring-lime-600 outline-none transition-all dark:text-white"
+ placeholder={t('contoh: versaa01 (tanpa spasi)', 'e.g. versaa01 (no spaces)')}
+ autoCapitalize="none"
+ autoCorrect="off"
+ value={data.username}
+ onChange={e => setData('username', e.target.value.toLowerCase().replace(/[^a-z0-9_.-]/g, ''))}
+ />
+ {errors.username && <p className="text-red-500 text-[10px] font-bold italic">{'>'} {errors.username}</p>}
+ </div>
+
+ <div className="space-y-2">
+ <label className="flex items-center gap-2 text-[10px] font-black text-neutral-500 uppercase tracking-widest ml-1">
  <Mail size={12} className="text-lime-600" /> Gmail / Email
  </label>
  <input
@@ -362,6 +388,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  onChange={e => setData('email', e.target.value)}
  required
  />
+ {errors.email && <p className="text-red-500 text-[10px] font-bold italic">{'>'} {errors.email}</p>}
  </div>
 
  <div className="space-y-2">

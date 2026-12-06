@@ -1,6 +1,7 @@
 export interface User {
     id: number;
     name: string;
+    username?: string | null;
     email: string;
     email_verified_at?: string;
     phone_number?: string;

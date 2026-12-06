@@ -28,7 +28,7 @@ export default function Navbar({ auth }: { auth?: any }) {
     };
 
     return (
-        <nav className="fixed top-[calc(env(safe-area-inset-top,0px)+0.5rem)] w-full z-[200] h-12 flex items-center justify-center px-3 sm:px-8">
+        <nav className="fixed top-[calc(env(safe-area-inset-top,0px)+1.15rem)] w-full z-[200] h-12 flex items-center justify-center px-3 sm:px-8">
             <LiquidGlass
                 borderRadius={100}
                 blur={4}

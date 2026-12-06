@@ -1,7 +1,7 @@
 import { useEffect, FormEventHandler } from 'react';
 import GuestLayout from '@/Layouts/GuestLayout';
 import { Head, Link, useForm } from '@inertiajs/react';
-import { Mail, Lock, LogIn, AlertCircle, Loader2 } from 'lucide-react';
+import { User, Lock, LogIn, AlertCircle, Loader2 } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { useLang } from '@/lib/i18n';
@@ -53,20 +53,22 @@ export default function Login({ status, canResetPassword }: { status?: string; c
                 <div className="space-y-4">
                     <div>
                         <label className="block text-[10px] font-black text-neutral-600 dark:text-neutral-400 uppercase mb-2 ml-1 tracking-wider">
-                            {t('ALAMAT EMAIL', 'EMAIL ADDRESS')}
+                            {t('EMAIL ATAU USERNAME', 'EMAIL OR USERNAME')}
                         </label>
                         <div className="relative group">
                             <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-neutral-400 group-focus-within:text-lime-500 transition-colors">
-                                <Mail className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                                <User className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
                             </div>
                             <input
                                 id="email"
-                                type="email"
+                                type="text"
                                 name="email"
                                 value={data.email}
                                 className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-md pl-11 pr-4 py-3.5 text-sm focus:ring-2 focus:ring-lime-500 focus:border-lime-500 outline-none transition-all text-neutral-900 dark:text-white placeholder:text-neutral-400 dark:placeholder:text-neutral-700"
-                                placeholder="operator@v3rnet.io"
+                                placeholder={t('username atau operator@v3rnet.io', 'username or operator@v3rnet.io')}
                                 autoComplete="username"
+                                autoCapitalize="none"
+                                autoCorrect="off"
                                 onChange={(e) => setData('email', e.target.value)}
                                 required
                             />
