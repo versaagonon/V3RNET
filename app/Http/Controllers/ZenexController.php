@@ -18,11 +18,13 @@ class ZenexController extends Controller
 
     public function dashboard(Request $request): Response
     {
-        $userId = (int) $request->user()->id;
+        $user = $request->user();
+        $userId = (int) $user->id;
 
         return Inertia::render('Dashboard', [
             'initialConsole' => $this->zenex->buildConsoleSnapshot(false, true),
             'initialOtps' => $this->zenex->getUserQueueAndOtps($userId, true),
+            'initialLeaderboard' => LeaderboardController::buildLeaderboardPayload($user, 5, 'all'),
         ]);
     }
 

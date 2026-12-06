@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\BroadcastMessageController;
+use App\Http\Controllers\LeaderboardController;
 use App\Http\Controllers\PrefixTrackerController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\UserController;
@@ -20,6 +21,7 @@ Route::get('/', function () {
 
 Route::middleware(['auth', 'verified', 'check.expiry'])->group(function () {
     Route::get('/dashboard', [ZenexController::class, 'dashboard'])->name('dashboard');
+    Route::get('/leaderboard', [LeaderboardController::class, 'index'])->name('leaderboard');
     Route::get('/get-number', [ZenexController::class, 'getNumber'])->name('get-number');
     Route::get('/console', [ZenexController::class, 'console'])->name('console');
     Route::get('/ranges', [ZenexController::class, 'ranges'])->name('ranges');
@@ -55,6 +57,9 @@ Route::middleware(['auth', 'verified', 'check.expiry'])->group(function () {
     Route::get('/v3rnet/api/ranges', [ZenexController::class, 'apiMasterRanges'])
         ->middleware('throttle:30,1')
         ->name('v3rnet.api.ranges');
+    Route::get('/v3rnet/api/leaderboard', [LeaderboardController::class, 'apiIndex'])
+        ->middleware('throttle:60,1')
+        ->name('v3rnet.api.leaderboard');
 
     // User Notification Bell APIs
     Route::get('/v3rnet/api/notifications', [BroadcastMessageController::class, 'apiIndex'])

@@ -8,12 +8,36 @@ import { useLang } from '@/lib/i18n';
 import {
  Activity,
  ArrowUpRight,
+ Crown,
  Globe,
  Inbox,
+ Medal,
  Radio,
  RefreshCw,
+ Trophy,
  Zap,
 } from 'lucide-react';
+
+interface LeaderboardEntry {
+ id: number;
+ rank: number;
+ name: string;
+ username: string;
+ avatar_url: string | null;
+ role: string;
+ total_hits: number;
+ total_numbers: number;
+ hit_rate: number;
+ is_me: boolean;
+}
+
+interface LeaderboardPayload {
+ period: string;
+ total_participants: number;
+ entries: LeaderboardEntry[];
+ me: LeaderboardEntry;
+ generated_at: string;
+}
 
 interface ConsoleSnapshot {
  synced_at: string;
@@ -48,10 +72,11 @@ interface ConsoleSnapshot {
 }
 
 export default function Dashboard() {
- const { initialConsole, initialOtps } = usePage().props as any;
+ const { initialConsole, initialOtps, initialLeaderboard } = usePage().props as any;
  const { t } = useLang();
  const [snapshot, setSnapshot] = useState<ConsoleSnapshot>(initialConsole);
  const [otpCount, setOtpCount] = useState<number>(initialOtps?.otps?.length ?? 0);
+ const [leaderboard, setLeaderboard] = useState<LeaderboardPayload | null>(initialLeaderboard ?? null);
  const [syncing, setSyncing] = useState(false);
  const inFlightRef = useRef(false);
 
@@ -60,12 +85,14 @@ export default function Dashboard() {
  inFlightRef.current = true;
  setSyncing(true);
  try {
- const [cRes, oRes] = await Promise.all([
+ const [cRes, oRes, lRes] = await Promise.all([
  axios.get(route('v3rnet.api.console'), { timeout: 8000 }),
  axios.get(route('v3rnet.api.otps'), { timeout: 6000 }),
+ axios.get(route('v3rnet.api.leaderboard'), { params: { limit: 5, period: 'all' }, timeout: 6000 }),
  ]);
  if (cRes.data?.stats) setSnapshot(cRes.data);
  if (Array.isArray(oRes.data?.otps)) setOtpCount(oRes.data.otps.length);
+ if (lRes.data?.entries) setLeaderboard(lRes.data);
  } catch {
  // Silent retry on next interval
  } finally {
@@ -127,6 +154,150 @@ export default function Dashboard() {
  <p className="text-2xl sm:text-3xl font-black italic tracking-tighter truncate">{st.value.toLocaleString()}</p>
  </div>
  ))}
+ </div>
+
+ {/* Top 5 OTP Hit Rate Leaderboard Card */}
+ <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-5 sm:p-6">
+ <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+ <div className="flex items-center gap-3">
+ <div className="w-10 h-10 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-center flex-shrink-0">
+ <Trophy size={18} className="text-amber-400" />
+ </div>
+ <div>
+ <div className="flex items-center gap-2">
+ <h3 className="text-base sm:text-lg font-black uppercase tracking-tight italic">
+ {t('Leaderboard OTP', 'OTP Leaderboard')}
+ </h3>
+ <span className="px-2 py-0.5 rounded bg-lime-500/15 text-lime-500 text-[9px] font-black uppercase tracking-wider">
+ TOP 5
+ </span>
+ </div>
+ <p className="text-[11px] text-neutral-500 font-semibold">
+ {t('Peringkat user dengan perolehan OTP tertinggi', 'Highest OTP hit performers across V3RNET')}
+ </p>
+ </div>
+ </div>
+
+ <Link
+ href={route('leaderboard')}
+ className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md bg-lime-500 hover:bg-lime-400 text-neutral-950 text-[10px] font-black uppercase tracking-widest transition-all shadow-sm active:scale-95 self-start sm:self-auto"
+ >
+ {t('Lihat Full Top 20', 'View Full Top 20')} <ArrowUpRight size={14} />
+ </Link>
+ </div>
+
+ {(leaderboard?.entries || []).length === 0 ? (
+ <div className="py-8 text-center text-xs text-neutral-500 font-semibold">
+ {t('Belum ada data OTP pada leaderboard.', 'No leaderboard OTP data yet.')}
+ </div>
+ ) : (
+ <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+ {(leaderboard?.entries || []).slice(0, 5).map((entry) => {
+ const isFirst = entry.rank === 1;
+ const isSecond = entry.rank === 2;
+ const isThird = entry.rank === 3;
+
+ const rankBadgeStyle = isFirst
+ ? 'bg-amber-500/15 text-amber-400 border-amber-500/40'
+ : isSecond
+ ? 'bg-slate-400/15 text-slate-300 border-slate-400/40'
+ : isThird
+ ? 'bg-orange-500/15 text-orange-400 border-orange-500/40'
+ : 'bg-neutral-200/70 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 border-neutral-300/60 dark:border-neutral-700';
+
+ const cardHighlight = entry.is_me
+ ? 'border-lime-500/60 bg-lime-500/[0.04]'
+ : isFirst
+ ? 'border-amber-500/40 bg-amber-500/[0.03]'
+ : 'border-neutral-200/80 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950';
+
+ return (
+ <div
+ key={entry.id}
+ className={`relative rounded-lg border p-3.5 transition-all flex lg:flex-col items-center lg:items-stretch justify-between gap-3 ${cardHighlight}`}
+ >
+ <div className="flex items-center gap-3 min-w-0 lg:w-full">
+ <div className="relative flex-shrink-0">
+ {entry.avatar_url ? (
+ <img
+ src={entry.avatar_url}
+ alt={entry.name}
+ className={`w-10 h-10 rounded-full object-cover border-2 ${
+ isFirst ? 'border-amber-400' : isSecond ? 'border-slate-300' : isThird ? 'border-orange-400' : 'border-neutral-300 dark:border-neutral-700'
+ }`}
+ />
+ ) : (
+ <div
+ className={`w-10 h-10 rounded-full flex items-center justify-center font-black text-xs uppercase border-2 bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 ${
+ isFirst ? 'border-amber-400' : isSecond ? 'border-slate-300' : isThird ? 'border-orange-400' : 'border-neutral-300 dark:border-neutral-700'
+ }`}
+ >
+ {(entry.name || 'U').slice(0, 2)}
+ </div>
+ )}
+ <span className={`absolute -top-1.5 -left-1.5 inline-flex items-center justify-center min-w-[20px] h-5 px-1 rounded-full border text-[9px] font-black ${rankBadgeStyle}`}>
+ {isFirst ? <Crown size={10} /> : isSecond || isThird ? <Medal size={10} /> : `#${entry.rank}`}
+ </span>
+ </div>
+
+ <div className="min-w-0 flex-1">
+ <div className="flex items-center gap-1.5 min-w-0">
+ <p className="text-xs font-black text-neutral-900 dark:text-white truncate">
+ {entry.name}
+ </p>
+ {entry.is_me && (
+ <span className="px-1.5 py-0.5 rounded bg-lime-500 text-neutral-950 text-[8px] font-black uppercase flex-shrink-0">
+ {t('KAMU', 'YOU')}
+ </span>
+ )}
+ </div>
+ <div className="flex items-center gap-1.5 mt-0.5">
+ <span className="text-[10px] font-mono text-neutral-500 truncate">#{entry.rank}</span>
+ {entry.role === 'vvip' && (
+ <span className="px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-400 text-[8px] font-black uppercase">VVIP</span>
+ )}
+ {entry.role === 'admin' && (
+ <span className="px-1.5 py-0.2 rounded bg-cyan-500/15 text-cyan-400 text-[8px] font-black uppercase">ADMIN</span>
+ )}
+ </div>
+ </div>
+ </div>
+
+ <div className="flex lg:items-end justify-between gap-2 lg:pt-2.5 lg:border-t border-neutral-200/70 dark:border-neutral-800/80 flex-shrink-0">
+ <div className="text-right lg:text-left">
+ <p className="text-[9px] font-bold uppercase tracking-wider text-neutral-500 hidden lg:block">
+ {t('Total Hit', 'Total Hits')}
+ </p>
+ <p className="text-sm font-black italic text-lime-500 leading-none">
+ {entry.total_hits.toLocaleString()} <span className="text-[10px] not-italic font-bold text-neutral-400">OTP</span>
+ </p>
+ </div>
+ <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 text-[10px] font-black font-mono">
+ {entry.hit_rate.toFixed(1)}%
+ </span>
+ </div>
+ </div>
+ );
+ })}
+ </div>
+ )}
+
+ {leaderboard?.me && leaderboard.me.rank > 5 && (
+ <div className="mt-3 pt-3 border-t border-neutral-200/70 dark:border-neutral-800 flex items-center justify-between gap-3 text-xs">
+ <div className="flex items-center gap-2 min-w-0">
+ <span className="px-2 py-0.5 rounded bg-lime-500/15 text-lime-500 font-black text-[10px] uppercase">
+ {t('Posisi Kamu', 'Your Rank')}: #{leaderboard.me.rank}
+ </span>
+ <span className="font-bold text-neutral-700 dark:text-neutral-300 truncate">
+ {leaderboard.me.name}
+ </span>
+ </div>
+ <div className="flex items-center gap-2 flex-shrink-0 font-mono text-[11px] font-black">
+ <span className="text-lime-500">{leaderboard.me.total_hits.toLocaleString()} OTP</span>
+ <span className="text-emerald-400">({leaderboard.me.hit_rate.toFixed(1)}%)</span>
+ </div>
+ </div>
+ )}
  </div>
 
  {/* Two Column Live Overview */}
