@@ -416,7 +416,7 @@ export default function GetNumberIndex() {
                 if (inputMode === 'single') setProvError(msg);
                 pushToast({
                     type: 'error',
-                    title: t('Gagal • Rute Tidak Tersedia', 'Request Failed • Route Unavailable'),
+                    title: t('Rute Tidak Tersedia', 'Route Unavailable'),
                     subtitle: cleanRange,
                     detail: msg,
                     durationMs: 5000,
@@ -435,7 +435,7 @@ export default function GetNumberIndex() {
                 if (inputMode === 'single') setProvError(msg);
                 pushToast({
                     type: 'error',
-                    title: t('Gagal • Rute Tidak Tersedia', 'Request Failed • Route Unavailable'),
+                    title: t('Rute Tidak Tersedia', 'Route Unavailable'),
                     subtitle: cleanRange,
                     detail: msg,
                     durationMs: 5000,

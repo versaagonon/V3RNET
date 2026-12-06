@@ -167,6 +167,53 @@ interface TrackerSnapshot {
 type SortOption = 'last_active' | 'hits' | 'first_seen' | 'numbers' | 'prefix';
 type StatusFilter = 'ALL' | 'ACTIVE' | 'WITH_NUMBERS' | 'NEW_5M';
 type NumberKindFilter = 'ALL' | 'FULL' | 'EXTENDED';
+type PrefixMode = 'ALL' | 'REPEAT';
+
+interface RepeatInfo {
+ isRepeat: boolean;
+ candidates: string[];
+}
+
+function analyzeRepeatPrefix(digitsPrefix: string, prefixRange?: string): RepeatInfo {
+ const clean = (digitsPrefix || '').replace(/\D/g, '');
+ if (clean.length < 4) {
+  return { isRepeat: false, candidates: [] };
+ }
+
+ const uniqueCount = new Set(clean.split('')).size;
+ if (uniqueCount > 4) {
+  return { isRepeat: false, candidates: [] };
+ }
+
+ const tail4 = clean.slice(-4);
+ const lastChar = clean[clean.length - 1];
+ const pairMatch = tail4.match(/(\d)\1/);
+ const lastCharCount = clean.split('').filter((ch) => ch === lastChar).length;
+
+ // Repeat if tail4 contains adjacent repeated digits (e.g. 555, 777, 773, 993)
+ // OR the final digit repeats in the prefix (e.g. 225015 -> 5 appears twice)
+ const hasAdjacentPair = Boolean(pairMatch);
+ const hasTailEcho = lastCharCount >= 2 && clean.slice(2).includes(lastChar) && lastChar !== clean[0];
+
+ if (!hasAdjacentPair && !hasTailEcho) {
+  return { isRepeat: false, candidates: [] };
+ }
+
+ const xCount = (prefixRange || '').match(/x/gi)?.length ?? 0;
+ const targetLen = Math.max(11, clean.length + xCount);
+ const fillLen = Math.max(3, targetLen - clean.length);
+
+ const repeatDigits: string[] = [];
+ if (pairMatch) {
+  repeatDigits.push(pairMatch[1]);
+ }
+ if (!repeatDigits.includes(lastChar)) {
+  repeatDigits.push(lastChar);
+ }
+
+ const candidates = repeatDigits.slice(0, 2).map((d) => `${clean}${d.repeat(fillLen)}`);
+ return { isRepeat: true, candidates };
+}
 
 export default function PrefixTrackerIndex() {
  const { initialTracker } = usePage().props as unknown as { initialTracker: TrackerSnapshot };
@@ -175,6 +222,7 @@ export default function PrefixTrackerIndex() {
  const [snapshot, setSnapshot] = useState<TrackerSnapshot>(initialTracker);
  const [selectedDate, setSelectedDate] = useState<string>(initialTracker.selected_date);
  const [selectedService, setSelectedService] = useState<string>('ALL');
+ const [prefixMode, setPrefixMode] = useState<PrefixMode>('ALL');
  const [hitratePlatform, setHitratePlatform] = useState<string>('ALL');
  const [selectedCountry, setSelectedCountry] = useState<string>('ALL');
  const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
@@ -293,12 +341,29 @@ export default function PrefixTrackerIndex() {
   return () => clearInterval(secTimer);
  }, []);
 
+ const repeatInfoById = useMemo(() => {
+  const map = new Map<number, RepeatInfo>();
+  snapshot.entries.forEach((e) => {
+   map.set(e.id, analyzeRepeatPrefix(e.digits_prefix, e.prefix_range));
+  });
+  return map;
+ }, [snapshot.entries]);
+
+ const repeatPrefixesCount = useMemo(() => {
+  let count = 0;
+  repeatInfoById.forEach((info) => {
+   if (info.isRepeat) count++;
+  });
+  return count;
+ }, [repeatInfoById]);
+
  const filteredEntries = useMemo(() => {
   const svcUpper = selectedService.trim().toUpperCase();
   const countryUpper = selectedCountry.trim().toUpperCase();
   const tokens = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
 
   const list = snapshot.entries.filter((e) => {
+   if (prefixMode === 'REPEAT' && !repeatInfoById.get(e.id)?.isRepeat) return false;
    if (svcUpper !== 'ALL' && e.service !== svcUpper) return false;
    if (countryUpper !== 'ALL' && e.country.toUpperCase() !== countryUpper) return false;
    if (statusFilter === 'ACTIVE' && !e.is_currently_active) return false;
@@ -361,7 +426,7 @@ export default function PrefixTrackerIndex() {
    }
    return b.total_hits - a.total_hits;
   });
- }, [snapshot.entries, selectedService, selectedCountry, statusFilter, search, sortBy]);
+ }, [snapshot.entries, prefixMode, repeatInfoById, selectedService, selectedCountry, statusFilter, search, sortBy]);
 
  const filteredNumbers = useMemo(() => {
   const svcUpper = selectedService.trim().toUpperCase();
@@ -497,6 +562,52 @@ export default function PrefixTrackerIndex() {
       <h2 className="text-3xl font-black text-neutral-900 dark:text-white uppercase tracking-tighter italic leading-none mt-2">
        PREFIX &amp; NUMBER <span className="text-lime-500">TRACKER</span>
       </h2>
+
+      {/* Switch: All Prefix vs Repeat Prefix */}
+      <div className="mt-3.5 inline-flex items-center p-1 rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 gap-1">
+       <button
+        type="button"
+        onClick={() => setPrefixMode('ALL')}
+        className={`px-3.5 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider transition-all flex items-center gap-2 ${
+         prefixMode === 'ALL'
+          ? 'bg-lime-500 text-neutral-950 shadow-sm shadow-lime-500/25'
+          : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
+        }`}
+       >
+        <span>{t('Semua Prefix', 'All Prefix')}</span>
+        <span
+         className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
+          prefixMode === 'ALL'
+           ? 'bg-neutral-950/20 text-neutral-950'
+           : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400'
+         }`}
+        >
+         {snapshot.entries.length}
+        </span>
+       </button>
+
+       <button
+        type="button"
+        onClick={() => setPrefixMode('REPEAT')}
+        className={`px-3.5 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider transition-all flex items-center gap-2 ${
+         prefixMode === 'REPEAT'
+          ? 'bg-amber-400 text-neutral-950 shadow-sm shadow-amber-400/25'
+          : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
+        }`}
+       >
+        <Sparkles size={12} />
+        <span>{t('Repeat Prefix', 'Repeat Prefix')}</span>
+        <span
+         className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
+          prefixMode === 'REPEAT'
+           ? 'bg-neutral-950/20 text-neutral-950'
+           : 'bg-amber-500/15 text-amber-400'
+         }`}
+        >
+         {repeatPrefixesCount}
+        </span>
+       </button>
+      </div>
      </div>
 
      <div className="flex flex-wrap items-center gap-2.5">
@@ -1078,6 +1189,32 @@ export default function PrefixTrackerIndex() {
                  <span className="block font-mono text-[10px] text-neutral-400">
                   {entry.copy_prefix}
                  </span>
+                 {(() => {
+                  const rep = repeatInfoById.get(entry.id);
+                  if (!rep?.isRepeat || rep.candidates.length === 0) return null;
+                  return (
+                   <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                    {rep.candidates.map((cand) => {
+                     const candKey = `rep-${entry.id}-${cand}`;
+                     return (
+                      <button
+                       key={cand}
+                       type="button"
+                       onClick={() => handleCopy(cand, candKey)}
+                       title={t('Klik untuk salin nomor repeat', 'Click to copy repeat number')}
+                       className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-black border transition-colors ${
+                        copiedKey === candKey
+                         ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400'
+                         : 'bg-amber-500/10 border-amber-500/30 text-amber-400 hover:bg-amber-500/20'
+                       }`}
+                      >
+                       {copiedKey === candKey ? 'COPIED' : cand}
+                      </button>
+                     );
+                    })}
+                   </div>
+                  );
+                 })()}
                 </div>
                </div>
               </td>
