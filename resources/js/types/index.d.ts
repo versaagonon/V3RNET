@@ -7,6 +7,7 @@ export interface User {
     phone_number?: string;
     expired_at?: string;
     is_admin: boolean;
+    role?: 'admin' | 'vvip' | 'user' | string;
 }
 
 export type PageProps<

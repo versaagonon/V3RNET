@@ -34,7 +34,7 @@ class UserController extends Controller
         $totalOtps = UserOtp::whereHas('user', static fn ($q) => $q->where('is_admin', false))->count();
 
         $users = User::where('id', '!=', auth()->id())
-            ->select(['id', 'name', 'username', 'email', 'phone_number', 'is_admin', 'expired_at', 'created_at'])
+            ->select(['id', 'name', 'username', 'email', 'phone_number', 'is_admin', 'role', 'expired_at', 'created_at'])
             ->withCount([
                 'numbers as total_requests_count',
                 'numbers as total_success_count' => static fn ($q) => $q->where('status', 'success'),
@@ -67,9 +67,11 @@ class UserController extends Controller
             'phone_number' => 'nullable|string|max:20',
             'password' => ['required', 'string', Password::defaults()],
             'duration' => 'required|string|in:7days,1month,3months,1year',
+            'role' => 'nullable|string|in:user,vvip',
         ]);
 
         $expiry = $this->calculateExpiry($request->duration);
+        $role = $request->input('role') === 'vvip' ? 'vvip' : 'user';
 
         User::create([
             'name' => $request->name,
@@ -79,6 +81,7 @@ class UserController extends Controller
             'password' => Hash::make($request->password),
             'expired_at' => $expiry,
             'is_admin' => false,
+            'role' => $role,
         ]);
 
         return redirect()->back()->with('success', 'User created successfully');
@@ -107,12 +110,16 @@ class UserController extends Controller
             'phone_number' => 'nullable|string|max:20',
             'password' => ['nullable', 'string', Password::defaults()],
             'duration' => 'nullable|string|in:7days,1month,3months,1year,unchanged',
+            'role' => 'nullable|string|in:user,vvip',
         ]);
 
         $user->name = $request->name;
         $user->username = $normalizedUsername;
         $user->email = $request->email;
         $user->phone_number = $request->phone_number;
+        if ($request->filled('role')) {
+            $user->role = $request->input('role') === 'vvip' ? 'vvip' : 'user';
+        }
 
         $shouldRevokeSessions = false;
         if ($request->filled('password')) {

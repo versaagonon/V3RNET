@@ -166,8 +166,21 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                     <span className="text-[11px] font-black text-neutral-900 dark:text-white uppercase italic tracking-tight">
                                         {user?.name}
                                     </span>
-                                    <span className="text-[9px] font-bold text-lime-500 uppercase tracking-widest">
-                                        {user?.is_admin ? t('Admin Utama', 'Root Operator') : t('Operator', 'Operator')}
+                                    <span
+                                        className={cn(
+                                            'text-[9px] font-black uppercase tracking-widest',
+                                            user?.is_admin
+                                                ? 'text-lime-500'
+                                                : user?.role === 'vvip'
+                                                ? 'text-amber-400'
+                                                : 'text-lime-500'
+                                        )}
+                                    >
+                                        {user?.is_admin
+                                            ? t('Admin Utama', 'Root Operator')
+                                            : user?.role === 'vvip'
+                                            ? 'VVIP'
+                                            : t('Operator', 'Operator')}
                                     </span>
                                 </div>
                                 <div className="w-7 h-7 rounded-full bg-lime-500/15 flex items-center justify-center border border-lime-500/30">
@@ -198,8 +211,15 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                             className="lg:hidden fixed top-[calc(env(safe-area-inset-top,0px)+4.6rem)] right-3 z-[210] w-64 rounded-2xl bg-white/95 dark:bg-neutral-900/95 backdrop-blur-xl border border-neutral-200 dark:border-neutral-800 shadow-2xl p-3 space-y-2"
                         >
                             <div className="px-3 py-2 rounded-xl bg-neutral-100/80 dark:bg-neutral-950/80 border border-neutral-200/70 dark:border-neutral-800/80">
-                                <div className="text-xs font-black text-neutral-900 dark:text-white uppercase italic truncate">
-                                    {user?.name}
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-black text-neutral-900 dark:text-white uppercase italic truncate">
+                                        {user?.name}
+                                    </span>
+                                    {!user?.is_admin && user?.role === 'vvip' && (
+                                        <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-400 text-[9px] font-black uppercase">
+                                            VVIP
+                                        </span>
+                                    )}
                                 </div>
                                 <div className="text-[10px] font-mono font-bold text-lime-500 truncate">
                                     {user?.username ? `@${user.username}` : user?.email}

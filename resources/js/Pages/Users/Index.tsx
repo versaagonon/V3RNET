@@ -17,6 +17,7 @@ import {
  Zap,
  CheckCircle2,
  AtSign,
+ Crown,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { clsx, type ClassValue } from 'clsx';
@@ -48,6 +49,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  phone_number: '',
  password: '',
  duration: '1month',
+ role: 'user',
  });
 
  const openCreateModal = () => {
@@ -66,6 +68,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  phone_number: user.phone_number || '',
  password: '',
  duration: 'unchanged',
+ role: user.role === 'vvip' ? 'vvip' : 'user',
  });
  clearErrors();
  setShowModal(true);
@@ -247,6 +250,12 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  <div>
  <div className="flex items-center gap-2 flex-wrap">
  <span className="font-black text-sm dark:text-white uppercase truncate">{user.name}</span>
+ {user.role === 'vvip' && (
+ <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/50 text-amber-400 text-[10px] font-black uppercase tracking-wider shadow-sm shadow-amber-500/15">
+ <Crown size={10} />
+ VVIP
+ </span>
+ )}
  {user.username && (
  <span className="px-2 py-0.5 rounded bg-lime-500/15 border border-lime-500/30 text-lime-500 text-[10px] font-mono font-black lowercase">
  @{user.username}
@@ -402,6 +411,43 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  onChange={e => setData('password', e.target.value)}
  required={!editingUser}
  />
+ </div>
+
+ <div className="space-y-2.5">
+ <label className="flex items-center gap-2 text-[10px] font-black text-neutral-500 uppercase tracking-widest ml-1">
+ <Crown size={12} className="text-amber-500" /> {t('Role Akun (Status Tampilan)', 'Account Role')}
+ </label>
+ <div className="grid grid-cols-2 gap-3">
+ <button
+ type="button"
+ onClick={() => setData('role', 'user')}
+ className={cn(
+ "p-3.5 rounded-md border text-left transition-all",
+ data.role !== 'vvip'
+ ? "bg-lime-500/15 border-lime-500 text-neutral-900 dark:text-white"
+ : "bg-neutral-50 dark:bg-neutral-950 border-neutral-200 dark:border-neutral-800 text-neutral-500"
+ )}
+ >
+ <div className="text-xs font-black uppercase tracking-wider">{t('User Biasa', 'Regular User')}</div>
+ <div className="text-[9px] font-bold uppercase tracking-widest opacity-70 mt-0.5">{t('Role Member Standar', 'Standard Member Role')}</div>
+ </button>
+ <button
+ type="button"
+ onClick={() => setData('role', 'vvip')}
+ className={cn(
+ "p-3.5 rounded-md border text-left transition-all",
+ data.role === 'vvip'
+ ? "bg-amber-500/20 border-amber-400 text-amber-500 dark:text-amber-300 shadow-lg shadow-amber-500/15"
+ : "bg-neutral-50 dark:bg-neutral-950 border-neutral-200 dark:border-neutral-800 text-neutral-500"
+ )}
+ >
+ <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider">
+ <Crown size={12} className="text-amber-400" />
+ VVIP
+ </div>
+ <div className="text-[9px] font-bold uppercase tracking-widest opacity-75 mt-0.5">{t('Badge Khusus VVIP', 'Exclusive VVIP Role')}</div>
+ </button>
+ </div>
  </div>
 
  <div className="space-y-4">

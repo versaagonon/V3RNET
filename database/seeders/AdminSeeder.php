@@ -25,6 +25,7 @@ class AdminSeeder extends Seeder
                 'password' => Hash::make($adminPassword),
                 'phone_number' => '628123456789',
                 'is_admin' => true,
+                'role' => 'admin',
                 'email_verified_at' => now(),
                 'expired_at' => null,
             ]

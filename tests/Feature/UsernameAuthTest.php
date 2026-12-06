@@ -105,4 +105,30 @@ class UsernameAuthTest extends TestCase
         $user->refresh();
         $this->assertSame('new_user99', $user->username);
     }
+
+    public function test_admin_can_assign_vvip_role_without_granting_admin_privileges(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true, 'role' => 'admin']);
+
+        $this->actingAs($admin)
+            ->post('/users', [
+                'name' => 'Sultan VVIP',
+                'username' => 'vvip_member',
+                'email' => 'vvip@v3rnet.io',
+                'password' => 'SecretPass123!',
+                'duration' => '1month',
+                'role' => 'vvip',
+            ])
+            ->assertRedirect();
+
+        $vvipUser = User::where('username', 'vvip_member')->first();
+        $this->assertNotNull($vvipUser);
+        $this->assertSame('vvip', $vvipUser->role);
+        $this->assertFalse((bool) $vvipUser->is_admin);
+
+        // VVIP role is strictly a role badge — it still cannot access Admin routes
+        $this->actingAs($vvipUser)->get('/users')->assertStatus(404);
+        $this->actingAs($vvipUser)->get('/prefix-tracker')->assertStatus(404);
+        $this->actingAs($vvipUser)->get('/dashboard')->assertStatus(200);
+    }
 }

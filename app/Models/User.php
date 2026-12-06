@@ -26,6 +26,7 @@ class User extends Authenticatable
         'phone_number',
         'expired_at',
         'is_admin',
+        'role',
     ];
 
     /**
