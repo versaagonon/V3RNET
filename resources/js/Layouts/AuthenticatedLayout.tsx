@@ -1,4 +1,5 @@
 import { useState, useEffect, PropsWithChildren, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, usePage } from '@inertiajs/react';
 import {
     LayoutDashboard,
@@ -15,6 +16,7 @@ import {
     Sun,
     Moon,
     ChevronDown,
+    ChevronUp,
     Megaphone,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -39,6 +41,13 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
     const [isMounted, setIsMounted] = useState(false);
     const [showMobileAccount, setShowMobileAccount] = useState(false);
 
+    const canAccessPrefixTracker = Boolean(user?.is_admin || user?.role === 'vvip');
+    const isPrefixRouteActive = Boolean(route().current('ranges') || route().current('prefix-tracker'));
+
+    const [isDesktopPrefixOpen, setIsDesktopPrefixOpen] = useState<boolean>(() => isPrefixRouteActive);
+    const [showCollapsedPrefixPopup, setShowCollapsedPrefixPopup] = useState(false);
+    const [showMobilePrefixPopup, setShowMobilePrefixPopup] = useState(false);
+
     useEffect(() => {
         setIsMounted(true);
         const savedTheme = localStorage.getItem('theme');
@@ -49,16 +58,36 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
         const handleResize = () => {
             if (window.innerWidth < 1024) {
                 setIsSidebarOpen(false);
+                setShowCollapsedPrefixPopup(false);
             } else {
                 setIsSidebarOpen(true);
+                setShowMobileAccount(false);
+                setShowMobilePrefixPopup(false);
+            }
+        };
+
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setShowMobilePrefixPopup(false);
+                setShowCollapsedPrefixPopup(false);
                 setShowMobileAccount(false);
             }
         };
 
         handleResize();
         window.addEventListener('resize', handleResize);
-        return () => window.removeEventListener('resize', handleResize);
+        window.addEventListener('keydown', handleKeyDown);
+        return () => {
+            window.removeEventListener('resize', handleResize);
+            window.removeEventListener('keydown', handleKeyDown);
+        };
     }, []);
+
+    useEffect(() => {
+        if (isPrefixRouteActive) {
+            setIsDesktopPrefixOpen(true);
+        }
+    }, [isPrefixRouteActive]);
 
     const toggleTheme = () => {
         const newTheme = !isDarkMode;
@@ -67,22 +96,65 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
         syncThemeColorMeta(newTheme);
     };
 
-    const navItems = [
-        { name: t('Beranda', 'Dashboard'), shortName: t('Beranda', 'Home'), icon: LayoutDashboard, href: route('dashboard'), active: route().current('dashboard'), badge: '' },
-        { name: t('Ambil Nomor', 'Get Number'), shortName: t('Nomor', 'Get #'), icon: Smartphone, href: route('get-number'), active: route().current('get-number'), badge: '' },
-        { name: t('Konsol Live', 'Console'), shortName: t('Konsol', 'Live'), icon: Terminal, href: route('console'), active: route().current('console'), badge: 'LIVE' },
-        { name: t('List Prefix', 'List Prefix'), shortName: t('Prefix', 'Prefix'), icon: Globe, href: route('ranges'), active: route().current('ranges'), badge: '' },
+    const prefixChildren: {
+        name: string;
+        desc: string;
+        icon: typeof Globe;
+        href: string;
+        active: boolean;
+        badge: string;
+    }[] = [
+        {
+            name: t('List Prefix', 'List Prefix'),
+            desc: t('Direktori Prefix Global', 'Global Prefix Directory'),
+            icon: Globe,
+            href: route('ranges'),
+            active: Boolean(route().current('ranges')),
+            badge: '',
+        },
     ];
 
-    if (user?.is_admin || user?.role === 'vvip') {
-        navItems.push({ name: t('Tracker Prefix', 'Prefix Tracker'), shortName: t('Tracker', 'Tracker'), icon: Radar, href: route('prefix-tracker'), active: route().current('prefix-tracker'), badge: '30S' });
+    if (canAccessPrefixTracker) {
+        prefixChildren.push({
+            name: t('Prefix Tracker', 'Prefix Tracker'),
+            desc: t('Auto Standby 30 Detik', '30-Second Auto Standby'),
+            icon: Radar,
+            href: route('prefix-tracker'),
+            active: Boolean(route().current('prefix-tracker')),
+            badge: '30S',
+        });
     }
 
-    navItems.push({ name: t('Profil', 'Profile'), shortName: t('Profil', 'Profile'), icon: UserCog, href: route('profile.edit'), active: route().current('profile.*'), badge: '' });
+    const navItems: {
+        key?: string;
+        name: string;
+        shortName: string;
+        icon: typeof Globe;
+        href: string;
+        active: boolean;
+        badge: string;
+        children?: typeof prefixChildren;
+    }[] = [
+        { name: t('Beranda', 'Dashboard'), shortName: t('Beranda', 'Home'), icon: LayoutDashboard, href: route('dashboard'), active: Boolean(route().current('dashboard')), badge: '' },
+        { name: t('Ambil Nomor', 'Get Number'), shortName: t('Nomor', 'Get #'), icon: Smartphone, href: route('get-number'), active: Boolean(route().current('get-number')), badge: '' },
+        { name: t('Konsol Live', 'Console'), shortName: t('Konsol', 'Live'), icon: Terminal, href: route('console'), active: Boolean(route().current('console')), badge: 'LIVE' },
+        {
+            key: 'prefix-group',
+            name: t('Prefix', 'Prefix'),
+            shortName: t('Prefix', 'Prefix'),
+            icon: Globe,
+            href: route('ranges'),
+            active: isPrefixRouteActive,
+            badge: '',
+            children: prefixChildren,
+        },
+    ];
+
+    navItems.push({ name: t('Profil', 'Profile'), shortName: t('Profil', 'Profile'), icon: UserCog, href: route('profile.edit'), active: Boolean(route().current('profile.*')), badge: '' });
 
     if (user?.is_admin) {
-        navItems.push({ name: t('Pengguna', 'Users'), shortName: t('User', 'Users'), icon: Users, href: route('users.index'), active: route().current('users.*'), badge: '' });
-        navItems.push({ name: t('Siaran Pesan', 'Broadcast'), shortName: t('Siaran', 'Broadcast'), icon: Megaphone, href: route('announcements.index'), active: route().current('announcements.*'), badge: '' });
+        navItems.push({ name: t('Pengguna', 'Users'), shortName: t('User', 'Users'), icon: Users, href: route('users.index'), active: Boolean(route().current('users.*')), badge: '' });
+        navItems.push({ name: t('Siaran Pesan', 'Broadcast'), shortName: t('Siaran', 'Broadcast'), icon: Megaphone, href: route('announcements.index'), active: Boolean(route().current('announcements.*')), badge: '' });
     }
 
     const mobileDockItems = navItems.slice(0, 5);
@@ -341,11 +413,46 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                     <div className="grid grid-cols-5 w-full h-full items-center px-2 gap-1.5">
                         {mobileDockItems.map((item) => {
                             const Icon = item.icon;
+                            if (item.children) {
+                                const isActiveOrOpen = item.active || showMobilePrefixPopup;
+                                return (
+                                    <button
+                                        key={item.key || item.name}
+                                        type="button"
+                                        onClick={() => {
+                                            setShowMobileAccount(false);
+                                            setShowMobilePrefixPopup((prev) => !prev);
+                                        }}
+                                        aria-expanded={showMobilePrefixPopup}
+                                        className={cn(
+                                            'relative flex flex-col items-center justify-center gap-1 h-[60px] rounded-[26px] transition-all duration-200 active:scale-95',
+                                            isActiveOrOpen
+                                                ? 'bg-lime-500 text-neutral-950 shadow-lg shadow-lime-500/30 font-black'
+                                                : 'text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-white'
+                                        )}
+                                    >
+                                        <span className="relative inline-flex items-center justify-center">
+                                            <Icon className={cn('w-5 h-5', isActiveOrOpen && 'stroke-[2.4]')} />
+                                            <ChevronUp
+                                                size={10}
+                                                className={cn(
+                                                    'absolute -top-1 -right-2.5 transition-transform duration-200',
+                                                    showMobilePrefixPopup && 'rotate-180'
+                                                )}
+                                            />
+                                        </span>
+                                        <span className="text-[10px] font-black uppercase tracking-wider truncate max-w-[64px] leading-none">
+                                            {item.shortName}
+                                        </span>
+                                    </button>
+                                );
+                            }
                             return (
                                 <Link
                                     key={item.name}
                                     href={item.href}
                                     prefetch
+                                    onClick={() => setShowMobilePrefixPopup(false)}
                                     className={cn(
                                         'relative flex flex-col items-center justify-center gap-1 h-[60px] rounded-[26px] transition-all duration-200 active:scale-95',
                                         item.active
@@ -397,51 +504,153 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                     </div>
 
                     <nav className="flex-1 space-y-1.5 overflow-y-auto pr-1">
-                        {navItems.map((item) => (
-                            <Link
-                                key={item.name}
-                                href={item.href}
-                                prefetch
-                                className={cn(
-                                    'relative flex items-center justify-between px-3.5 py-3.5 rounded-md transition-all duration-200 group',
-                                    item.active
-                                        ? 'bg-lime-500 text-neutral-950 shadow-lg shadow-lime-500/25 font-black'
-                                        : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900 hover:text-lime-500'
-                                )}
-                            >
-                                <div className="flex items-center gap-3.5 min-w-0">
-                                    <item.icon className="w-5 h-5 flex-shrink-0" />
-                                    <AnimatePresence>
-                                        {isSidebarOpen && (
-                                            <motion.span
-                                                initial={{ opacity: 0, x: -4 }}
-                                                animate={{ opacity: 1, x: 0 }}
-                                                exit={{ opacity: 0, x: -4 }}
-                                                className="text-xs font-black uppercase tracking-wider truncate"
-                                            >
-                                                {item.name}
-                                            </motion.span>
-                                        )}
-                                    </AnimatePresence>
-                                </div>
-                                {isSidebarOpen && item.badge && (
-                                    <span
-                                        className={cn(
-                                            'px-2 py-0.5 rounded-full text-[9px] font-black tracking-widest uppercase',
-                                            item.active
-                                                ? 'bg-neutral-950 text-lime-400'
-                                                : item.badge === 'LIVE'
-                                                ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                                                : item.badge === '30S'
-                                                ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30'
-                                                : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400'
-                                        )}
-                                    >
-                                        {item.badge}
-                                    </span>
-                                )}
-                            </Link>
-                        ))}
+                        {navItems.map((item) => {
+                            if (item.children) {
+                                const highlightParent = item.active && !isDesktopPrefixOpen;
+                                return (
+                                    <div key={item.key || item.name} className="space-y-1">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                if (isSidebarOpen) {
+                                                    setIsDesktopPrefixOpen((prev) => !prev);
+                                                } else {
+                                                    setShowCollapsedPrefixPopup((prev) => !prev);
+                                                }
+                                            }}
+                                            aria-expanded={isSidebarOpen ? isDesktopPrefixOpen : showCollapsedPrefixPopup}
+                                            className={cn(
+                                                'relative w-full flex items-center justify-between px-3.5 py-3.5 rounded-md transition-all duration-200 group',
+                                                highlightParent
+                                                    ? 'bg-lime-500 text-neutral-950 shadow-lg shadow-lime-500/25 font-black'
+                                                    : item.active
+                                                    ? 'bg-lime-500/12 text-lime-500 border border-lime-500/35 font-black'
+                                                    : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900 hover:text-lime-500'
+                                            )}
+                                        >
+                                            <div className="flex items-center gap-3.5 min-w-0">
+                                                <item.icon className="w-5 h-5 flex-shrink-0" />
+                                                <AnimatePresence>
+                                                    {isSidebarOpen && (
+                                                        <motion.span
+                                                            initial={{ opacity: 0, x: -4 }}
+                                                            animate={{ opacity: 1, x: 0 }}
+                                                            exit={{ opacity: 0, x: -4 }}
+                                                            className="text-xs font-black uppercase tracking-wider truncate"
+                                                        >
+                                                            {item.name}
+                                                        </motion.span>
+                                                    )}
+                                                </AnimatePresence>
+                                            </div>
+                                            {isSidebarOpen && (
+                                                <ChevronDown
+                                                    size={15}
+                                                    className={cn(
+                                                        'flex-shrink-0 transition-transform duration-200',
+                                                        isDesktopPrefixOpen && 'rotate-180'
+                                                    )}
+                                                />
+                                            )}
+                                        </button>
+
+                                        <AnimatePresence initial={false}>
+                                            {isSidebarOpen && isDesktopPrefixOpen && (
+                                                <motion.div
+                                                    initial={{ opacity: 0, height: 0 }}
+                                                    animate={{ opacity: 1, height: 'auto' }}
+                                                    exit={{ opacity: 0, height: 0 }}
+                                                    transition={{ duration: 0.16, ease: 'easeOut' }}
+                                                    className="overflow-hidden ml-5 pl-3 border-l-2 border-neutral-200 dark:border-neutral-800 space-y-1 mt-1"
+                                                >
+                                                    {item.children.map((sub) => {
+                                                        const SubIcon = sub.icon;
+                                                        return (
+                                                            <Link
+                                                                key={sub.name}
+                                                                href={sub.href}
+                                                                prefetch
+                                                                className={cn(
+                                                                    'flex items-center justify-between px-3 py-2.5 rounded-md transition-all duration-200',
+                                                                    sub.active
+                                                                        ? 'bg-lime-500 text-neutral-950 shadow-md shadow-lime-500/20 font-black'
+                                                                        : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900 hover:text-lime-500'
+                                                                )}
+                                                            >
+                                                                <div className="flex items-center gap-2.5 min-w-0">
+                                                                    <SubIcon className="w-4 h-4 flex-shrink-0" />
+                                                                    <span className="text-[11px] font-black uppercase tracking-wider truncate">
+                                                                        {sub.name}
+                                                                    </span>
+                                                                </div>
+                                                                {sub.badge && (
+                                                                    <span
+                                                                        className={cn(
+                                                                            'px-1.5 py-0.5 rounded-full text-[9px] font-black tracking-widest uppercase flex-shrink-0',
+                                                                            sub.active
+                                                                                ? 'bg-neutral-950 text-lime-400'
+                                                                                : 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30'
+                                                                        )}
+                                                                    >
+                                                                        {sub.badge}
+                                                                    </span>
+                                                                )}
+                                                            </Link>
+                                                        );
+                                                    })}
+                                                </motion.div>
+                                            )}
+                                        </AnimatePresence>
+                                    </div>
+                                );
+                            }
+
+                            return (
+                                <Link
+                                    key={item.name}
+                                    href={item.href}
+                                    prefetch
+                                    className={cn(
+                                        'relative flex items-center justify-between px-3.5 py-3.5 rounded-md transition-all duration-200 group',
+                                        item.active
+                                            ? 'bg-lime-500 text-neutral-950 shadow-lg shadow-lime-500/25 font-black'
+                                            : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900 hover:text-lime-500'
+                                    )}
+                                >
+                                    <div className="flex items-center gap-3.5 min-w-0">
+                                        <item.icon className="w-5 h-5 flex-shrink-0" />
+                                        <AnimatePresence>
+                                            {isSidebarOpen && (
+                                                <motion.span
+                                                    initial={{ opacity: 0, x: -4 }}
+                                                    animate={{ opacity: 1, x: 0 }}
+                                                    exit={{ opacity: 0, x: -4 }}
+                                                    className="text-xs font-black uppercase tracking-wider truncate"
+                                                >
+                                                    {item.name}
+                                                </motion.span>
+                                            )}
+                                        </AnimatePresence>
+                                    </div>
+                                    {isSidebarOpen && item.badge && (
+                                        <span
+                                            className={cn(
+                                                'px-2 py-0.5 rounded-full text-[9px] font-black tracking-widest uppercase',
+                                                item.active
+                                                    ? 'bg-neutral-950 text-lime-400'
+                                                    : item.badge === 'LIVE'
+                                                    ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                                                    : item.badge === '30S'
+                                                    ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30'
+                                                    : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400'
+                                            )}
+                                        >
+                                            {item.badge}
+                                        </span>
+                                    )}
+                                </Link>
+                            );
+                        })}
                     </nav>
 
                     <div className="pt-3 border-t border-neutral-200 dark:border-neutral-900 space-y-2 flex-shrink-0">
@@ -457,6 +666,175 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                     </div>
                 </div>
             </aside>
+
+            {/* Mobile Bottom Bar External Branch Popup ("Prefix" -> "List Prefix" / "Prefix Tracker") */}
+            {typeof document !== 'undefined' &&
+                createPortal(
+                    <AnimatePresence>
+                        {showMobilePrefixPopup && (
+                            <>
+                                <motion.div
+                                    initial={{ opacity: 0 }}
+                                    animate={{ opacity: 1 }}
+                                    exit={{ opacity: 0 }}
+                                    transition={{ duration: 0.14 }}
+                                    onClick={() => setShowMobilePrefixPopup(false)}
+                                    className="lg:hidden fixed inset-0 z-[940] bg-black/40 backdrop-blur-[2px]"
+                                />
+                                <div className="lg:hidden fixed bottom-[calc(env(safe-area-inset-bottom,0px)+6.15rem)] left-3 right-3 z-[950] flex justify-center pointer-events-none">
+                                    <motion.div
+                                        initial={{ opacity: 0, y: 14, scale: 0.96 }}
+                                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                                        exit={{ opacity: 0, y: 10, scale: 0.96 }}
+                                        transition={{ duration: 0.16, ease: 'easeOut' }}
+                                        style={{
+                                            WebkitBackdropFilter: 'blur(24px) saturate(170%)',
+                                            backdropFilter: 'blur(24px) saturate(170%)',
+                                        }}
+                                        className="pointer-events-auto w-full max-w-sm rounded-[26px] bg-white/88 dark:bg-neutral-900/88 border border-white/50 dark:border-neutral-700/75 shadow-2xl shadow-black/45 p-3 space-y-2"
+                                    >
+                                        <div className="flex items-center justify-between px-2 pt-0.5 pb-1 border-b border-neutral-200/70 dark:border-neutral-800/80">
+                                            <span className="text-[10px] font-black uppercase tracking-[0.22em] text-lime-500">
+                                                {t('MENU CABANG • PREFIX', 'PREFIX BRANCH MENU')}
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowMobilePrefixPopup(false)}
+                                                aria-label={t('Tutup', 'Close')}
+                                                className="p-1 rounded-full text-neutral-400 hover:text-neutral-900 dark:hover:text-white transition-colors"
+                                            >
+                                                <X size={14} />
+                                            </button>
+                                        </div>
+
+                                        <div className="space-y-1.5">
+                                            {prefixChildren.map((sub) => {
+                                                const SubIcon = sub.icon;
+                                                return (
+                                                    <Link
+                                                        key={sub.name}
+                                                        href={sub.href}
+                                                        prefetch
+                                                        onClick={() => setShowMobilePrefixPopup(false)}
+                                                        className={cn(
+                                                            'flex items-center justify-between gap-3 px-3.5 py-3 rounded-2xl transition-all active:scale-[0.98]',
+                                                            sub.active
+                                                                ? 'bg-lime-500 text-neutral-950 shadow-md shadow-lime-500/25 font-black'
+                                                                : 'bg-neutral-100/80 dark:bg-neutral-950/75 text-neutral-800 dark:text-neutral-100 hover:border-lime-500/40 border border-neutral-200/60 dark:border-neutral-800'
+                                                        )}
+                                                    >
+                                                        <div className="flex items-center gap-3 min-w-0">
+                                                            <div
+                                                                className={cn(
+                                                                    'w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0',
+                                                                    sub.active
+                                                                        ? 'bg-neutral-950/15 text-neutral-950'
+                                                                        : 'bg-lime-500/12 text-lime-500'
+                                                                )}
+                                                            >
+                                                                <SubIcon size={18} />
+                                                            </div>
+                                                            <div className="min-w-0">
+                                                                <p className="text-xs font-black uppercase tracking-wider truncate">
+                                                                    {sub.name}
+                                                                </p>
+                                                                <p
+                                                                    className={cn(
+                                                                        'text-[10px] font-semibold truncate',
+                                                                        sub.active ? 'text-neutral-900/75' : 'text-neutral-500 dark:text-neutral-400'
+                                                                    )}
+                                                                >
+                                                                    {sub.desc}
+                                                                </p>
+                                                            </div>
+                                                        </div>
+
+                                                        {sub.badge && (
+                                                            <span
+                                                                className={cn(
+                                                                    'px-2 py-0.5 rounded-full text-[9px] font-black tracking-widest uppercase flex-shrink-0',
+                                                                    sub.active
+                                                                        ? 'bg-neutral-950 text-lime-400'
+                                                                        : 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30'
+                                                                )}
+                                                            >
+                                                                {sub.badge}
+                                                            </span>
+                                                        )}
+                                                    </Link>
+                                                );
+                                            })}
+                                        </div>
+                                    </motion.div>
+                                </div>
+                            </>
+                        )}
+                    </AnimatePresence>,
+                    document.body
+                )}
+
+            {/* Desktop Collapsed Sidebar External Branch Popup */}
+            {typeof document !== 'undefined' &&
+                createPortal(
+                    <AnimatePresence>
+                        {!isSidebarOpen && showCollapsedPrefixPopup && (
+                            <>
+                                <div
+                                    onClick={() => setShowCollapsedPrefixPopup(false)}
+                                    className="hidden lg:block fixed inset-0 z-[1090]"
+                                />
+                                <motion.div
+                                    initial={{ opacity: 0, x: -8, scale: 0.96 }}
+                                    animate={{ opacity: 1, x: 0, scale: 1 }}
+                                    exit={{ opacity: 0, x: -8, scale: 0.96 }}
+                                    transition={{ duration: 0.14, ease: 'easeOut' }}
+                                    className="hidden lg:block fixed left-[5.5rem] top-56 z-[1100] w-60 rounded-2xl bg-white/92 dark:bg-neutral-900/92 backdrop-blur-xl border border-neutral-200 dark:border-neutral-800 shadow-2xl p-2.5 space-y-1.5"
+                                >
+                                    <div className="px-2 py-1 border-b border-neutral-200/70 dark:border-neutral-800 text-[10px] font-black uppercase tracking-[0.2em] text-lime-500">
+                                        {t('Menu Cabang • Prefix', 'Prefix Branch')}
+                                    </div>
+                                    {prefixChildren.map((sub) => {
+                                        const SubIcon = sub.icon;
+                                        return (
+                                            <Link
+                                                key={sub.name}
+                                                href={sub.href}
+                                                prefetch
+                                                onClick={() => setShowCollapsedPrefixPopup(false)}
+                                                className={cn(
+                                                    'flex items-center justify-between px-3 py-2.5 rounded-xl transition-all',
+                                                    sub.active
+                                                        ? 'bg-lime-500 text-neutral-950 font-black shadow-md shadow-lime-500/20'
+                                                        : 'text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                                                )}
+                                            >
+                                                <div className="flex items-center gap-2.5 min-w-0">
+                                                    <SubIcon size={15} className="flex-shrink-0" />
+                                                    <span className="text-xs font-black uppercase tracking-wider truncate">
+                                                        {sub.name}
+                                                    </span>
+                                                </div>
+                                                {sub.badge && (
+                                                    <span
+                                                        className={cn(
+                                                            'px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase',
+                                                            sub.active
+                                                                ? 'bg-neutral-950 text-lime-400'
+                                                                : 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30'
+                                                        )}
+                                                    >
+                                                        {sub.badge}
+                                                    </span>
+                                                )}
+                                            </Link>
+                                        );
+                                    })}
+                                </motion.div>
+                            </>
+                        )}
+                    </AnimatePresence>,
+                    document.body
+                )}
         </div>
     );
 }

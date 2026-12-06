@@ -1,4 +1,4 @@
-import { ReactNode, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useState } from 'react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, usePage } from '@inertiajs/react';
 import axios from 'axios';
@@ -46,11 +46,18 @@ function AvatarCircle({
     ringClass?: string;
     textSizeClass?: string;
 }) {
-    if (entry.avatar_url) {
+    const [imgError, setImgError] = useState(false);
+
+    useEffect(() => {
+        setImgError(false);
+    }, [entry.avatar_url]);
+
+    if (entry.avatar_url && !imgError) {
         return (
             <img
                 src={entry.avatar_url}
                 alt={entry.name}
+                onError={() => setImgError(true)}
                 className={`${sizeClass} rounded-full object-cover border-2 ${ringClass} flex-shrink-0`}
             />
         );
@@ -196,10 +203,10 @@ export default function LeaderboardIndex() {
                     </div>
                 </div>
 
-                {/* Top 3 Podium Stage */}
+                {/* Top 3 Podium Stage (background-free) */}
                 {entries.length > 0 && (
-                    <section className="rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-4 sm:p-7 relative overflow-hidden">
-                        <div className="flex items-center justify-between mb-6">
+                    <section className="pt-1 pb-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
                             <div className="flex items-center gap-2">
                                 <Trophy size={16} className="text-amber-400" />
                                 <h2 className="text-xs sm:text-sm font-black uppercase tracking-widest text-neutral-700 dark:text-neutral-200">
@@ -212,15 +219,18 @@ export default function LeaderboardIndex() {
                             </span>
                         </div>
 
-                        <div className="grid grid-cols-3 items-end gap-2 sm:gap-5 pt-3">
+                        <div className="grid grid-cols-3 items-end gap-2 sm:gap-5 pt-2">
                             {podiumSlots.map(({ entry, place }) => {
                                 if (!entry) {
                                     return (
                                         <div
                                             key={`empty-${place}`}
-                                            className="rounded-xl border border-dashed border-neutral-200 dark:border-neutral-800 p-4 text-center text-[11px] text-neutral-500 min-h-[150px] flex items-center justify-center"
+                                            className="px-2 py-4 flex flex-col items-center justify-end text-center bg-transparent"
                                         >
-                                            #{place}
+                                            <div className="w-11 h-11 sm:w-16 sm:h-16 rounded-full border border-dashed border-neutral-300 dark:border-neutral-800 flex items-center justify-center text-xs font-black text-neutral-500">
+                                                #{place}
+                                            </div>
+                                            <span className="mt-2 text-[11px] font-semibold text-neutral-500">—</span>
                                         </div>
                                     );
                                 }
@@ -229,16 +239,22 @@ export default function LeaderboardIndex() {
                                 const isSecond = place === 2;
 
                                 const ringClass = isFirst
-                                    ? 'border-amber-400 shadow-[0_0_25px_rgba(251,191,36,0.25)]'
+                                    ? 'border-amber-400 shadow-[0_0_25px_rgba(251,191,36,0.28)]'
                                     : isSecond
-                                    ? 'border-slate-300 shadow-[0_0_18px_rgba(203,213,225,0.16)]'
-                                    : 'border-orange-400 shadow-[0_0_18px_rgba(251,146,60,0.16)]';
+                                    ? 'border-slate-300 shadow-[0_0_18px_rgba(203,213,225,0.18)]'
+                                    : 'border-orange-400 shadow-[0_0_18px_rgba(251,146,60,0.18)]';
 
-                                const pedestalClass = isFirst
-                                    ? 'bg-gradient-to-b from-amber-500/15 via-amber-500/5 to-transparent border-amber-500/40 min-h-[210px] sm:min-h-[245px]'
+                                const elevationClass = isFirst
+                                    ? 'pb-6 sm:pb-8'
                                     : isSecond
-                                    ? 'bg-gradient-to-b from-slate-400/12 via-slate-400/5 to-transparent border-slate-400/35 min-h-[175px] sm:min-h-[205px]'
-                                    : 'bg-gradient-to-b from-orange-500/12 via-orange-500/5 to-transparent border-orange-500/35 min-h-[158px] sm:min-h-[188px]';
+                                    ? 'pb-2.5 sm:pb-4'
+                                    : 'pb-0';
+
+                                const accentDividerClass = isFirst
+                                    ? 'border-amber-400/50'
+                                    : isSecond
+                                    ? 'border-slate-400/40'
+                                    : 'border-orange-400/40';
 
                                 const badgeClass = isFirst
                                     ? 'bg-amber-400 text-neutral-950'
@@ -249,9 +265,7 @@ export default function LeaderboardIndex() {
                                 return (
                                     <div
                                         key={entry.id}
-                                        className={`relative rounded-xl border p-2.5 sm:p-5 flex flex-col items-center justify-between text-center transition-all ${pedestalClass} ${
-                                            entry.is_me ? 'ring-2 ring-lime-500/60' : ''
-                                        }`}
+                                        className={`relative px-1.5 sm:px-3 pt-2 flex flex-col items-center justify-end text-center bg-transparent transition-all ${elevationClass}`}
                                     >
                                         {isFirst && (
                                             <div className="mb-1.5 sm:mb-2 text-amber-400 flex items-center justify-center">
@@ -259,7 +273,7 @@ export default function LeaderboardIndex() {
                                             </div>
                                         )}
 
-                                        <div className="relative mb-2 sm:mb-3">
+                                        <div className="relative mb-2.5 sm:mb-3">
                                             <AvatarCircle
                                                 entry={entry}
                                                 sizeClass={isFirst ? 'w-14 h-14 sm:w-20 sm:h-20' : 'w-11 h-11 sm:w-16 sm:h-16'}
@@ -290,7 +304,7 @@ export default function LeaderboardIndex() {
                                             </div>
                                         </div>
 
-                                        <div className="w-full mt-2.5 pt-2.5 border-t border-neutral-200/60 dark:border-neutral-800/80 space-y-1">
+                                        <div className={`w-full mt-2.5 pt-2.5 border-t-2 ${accentDividerClass} space-y-1`}>
                                             <p className={`${isFirst ? 'text-base sm:text-2xl' : 'text-sm sm:text-xl'} font-black italic tracking-tight text-lime-500 leading-none`}>
                                                 {entry.total_hits.toLocaleString()}
                                                 <span className="text-[9px] sm:text-[11px] not-italic font-bold text-neutral-400 ml-1">

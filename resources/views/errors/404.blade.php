@@ -34,12 +34,12 @@
             width: 100%;
             height: 100%;
             object-fit: cover;
-            opacity: 0.65;
+            opacity: 0.78;
         }
         .bg-overlay {
             position: absolute;
             inset: 0;
-            background: rgba(10, 10, 10, 0.62);
+            background: radial-gradient(circle at 50% 42%, rgba(132, 204, 22, 0.08) 0%, rgba(10, 10, 10, 0.42) 52%, rgba(10, 10, 10, 0.72) 100%);
         }
         .wrap {
             position: relative;
@@ -73,23 +73,39 @@
         }
         .brand-text span { color: #84cc16; }
         .card {
+            position: relative;
+            overflow: hidden;
+            isolation: isolate;
             width: 100%;
-            border-radius: 0.875rem;
-            background: rgba(23, 23, 23, 0.88);
-            border: 1px solid rgba(38, 38, 38, 0.9);
-            -webkit-backdrop-filter: blur(18px) saturate(140%);
-            backdrop-filter: blur(18px) saturate(140%);
-            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.65);
+            border-radius: 30px;
+            background: linear-gradient(145deg, rgba(255, 255, 255, 0.11) 0%, rgba(23, 23, 23, 0.48) 42%, rgba(12, 12, 12, 0.56) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            -webkit-backdrop-filter: blur(24px) saturate(175%) contrast(1.08);
+            backdrop-filter: blur(24px) saturate(175%) contrast(1.08);
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.05), inset 0 1px 1px rgba(255, 255, 255, 0.32), inset 0 -1px 1px rgba(255, 255, 255, 0.08);
             padding: 2.25rem 1.75rem;
             text-align: center;
+        }
+        .card::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            border-radius: inherit;
+            background: radial-gradient(120% 60% at 50% 0%, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 60%);
+        }
+        .card > * {
+            position: relative;
+            z-index: 1;
         }
         .badge {
             display: inline-flex;
             align-items: center;
-            padding: 0.35rem 0.85rem;
+            padding: 0.35rem 0.9rem;
             border-radius: 9999px;
             background: rgba(132, 204, 22, 0.14);
-            border: 1px solid rgba(132, 204, 22, 0.32);
+            border: 1px solid rgba(163, 230, 53, 0.38);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
             color: #a3e635;
             font-size: 10px;
             font-weight: 900;
@@ -121,7 +137,7 @@
             max-width: 22rem;
             font-size: 0.8rem;
             line-height: 1.55;
-            color: #a3a3a3;
+            color: #d4d4d4;
         }
         .actions {
             margin-top: 1.75rem;
@@ -135,8 +151,8 @@
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            padding: 0.8rem 1.5rem;
-            border-radius: 0.5rem;
+            padding: 0.8rem 1.55rem;
+            border-radius: 9999px;
             background: #84cc16;
             color: #0a0a0a;
             font-size: 0.75rem;
@@ -144,7 +160,7 @@
             letter-spacing: 0.15em;
             text-transform: uppercase;
             text-decoration: none;
-            box-shadow: 0 10px 25px -5px rgba(132, 204, 22, 0.28);
+            box-shadow: 0 10px 26px rgba(132, 204, 22, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.45);
             transition: background-color 0.15s ease, transform 0.15s ease;
         }
         .btn-primary:hover { background: #a3e635; }
@@ -153,19 +169,26 @@
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            padding: 0.8rem 1.25rem;
-            border-radius: 0.5rem;
-            background: rgba(38, 38, 38, 0.9);
-            border: 1px solid #404040;
-            color: #e5e5e5;
+            padding: 0.8rem 1.35rem;
+            border-radius: 9999px;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            -webkit-backdrop-filter: blur(14px) saturate(150%);
+            backdrop-filter: blur(14px) saturate(150%);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+            color: #f5f5f5;
             font-size: 0.75rem;
             font-weight: 900;
             letter-spacing: 0.15em;
             text-transform: uppercase;
             cursor: pointer;
-            transition: background-color 0.15s ease;
+            transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
         }
-        .btn-secondary:hover { background: #262626; }
+        .btn-secondary:hover {
+            background: rgba(255, 255, 255, 0.15);
+            border-color: rgba(255, 255, 255, 0.32);
+        }
+        .btn-secondary:active { transform: scale(0.98); }
         .foot {
             margin-top: 1.5rem;
             font-size: 10px;

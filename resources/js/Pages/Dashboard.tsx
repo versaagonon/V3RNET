@@ -78,6 +78,7 @@ export default function Dashboard() {
  const [otpCount, setOtpCount] = useState<number>(initialOtps?.otps?.length ?? 0);
  const [leaderboard, setLeaderboard] = useState<LeaderboardPayload | null>(initialLeaderboard ?? null);
  const [syncing, setSyncing] = useState(false);
+ const [brokenAvatars, setBrokenAvatars] = useState<Record<number, boolean>>({});
  const inFlightRef = useRef(false);
 
  const refreshData = async () => {
@@ -218,10 +219,11 @@ export default function Dashboard() {
  >
  <div className="flex items-center gap-3 min-w-0 lg:w-full">
  <div className="relative flex-shrink-0">
- {entry.avatar_url ? (
+ {entry.avatar_url && !brokenAvatars[entry.id] ? (
  <img
  src={entry.avatar_url}
  alt={entry.name}
+ onError={() => setBrokenAvatars((prev) => ({ ...prev, [entry.id]: true }))}
  className={`w-10 h-10 rounded-full object-cover border-2 ${
  isFirst ? 'border-amber-400' : isSecond ? 'border-slate-300' : isThird ? 'border-orange-400' : 'border-neutral-300 dark:border-neutral-700'
  }`}
