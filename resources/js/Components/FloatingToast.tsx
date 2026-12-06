@@ -40,47 +40,39 @@ function ToastCard({
             animate={{ opacity: 1, x: 0, scale: 1 }}
             exit={{ opacity: 0, x: 140, scale: 0.92 }}
             transition={{ type: 'spring', stiffness: 360, damping: 28, mass: 0.85 }}
-            className={`pointer-events-auto relative overflow-hidden rounded-2xl border backdrop-blur-2xl shadow-2xl ${
+            className={`pointer-events-auto relative overflow-hidden rounded-xl border backdrop-blur-2xl shadow-xl ${
                 isSuccess
-                    ? 'bg-neutral-950/90 dark:bg-neutral-900/95 border-lime-500/45 shadow-lime-500/15'
-                    : 'bg-neutral-950/92 dark:bg-neutral-900/95 border-red-500/45 shadow-red-500/15'
+                    ? 'bg-neutral-950/92 dark:bg-neutral-900/95 border-lime-500/45 shadow-lime-500/10'
+                    : 'bg-neutral-950/92 dark:bg-neutral-900/95 border-red-500/45 shadow-red-500/10'
             }`}
         >
-            <div className="flex items-start gap-3 p-3.5 pr-9">
+            <div className="flex items-center gap-2.5 px-3 py-2 pr-8">
                 <div
-                    className={`mt-0.5 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border ${
-                        isSuccess
-                            ? 'bg-lime-500/15 border-lime-500/35 text-lime-400'
-                            : 'bg-red-500/15 border-red-500/35 text-red-400'
+                    className={`flex-shrink-0 ${
+                        isSuccess ? 'text-lime-400' : 'text-red-400'
                     }`}
                 >
-                    {isSuccess ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
+                    {isSuccess ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
                 </div>
 
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 leading-tight">
                     <div className="flex items-center gap-2">
-                        <span
-                            className={`h-2 w-2 rounded-full ${
-                                isSuccess ? 'bg-lime-400 animate-pulse' : 'bg-red-500 animate-pulse'
-                            }`}
-                        />
                         <p
-                            className={`text-[11px] font-black uppercase tracking-wider truncate ${
+                            className={`text-[10px] font-black uppercase tracking-wider truncate ${
                                 isSuccess ? 'text-lime-400' : 'text-red-400'
                             }`}
                         >
                             {toast.title}
                         </p>
+                        {toast.subtitle && (
+                            <span className="font-mono text-[11px] font-black text-white truncate">
+                                • {toast.subtitle}
+                            </span>
+                        )}
                     </div>
 
-                    {toast.subtitle && (
-                        <p className="mt-1 font-mono text-sm font-black text-white truncate">
-                            {toast.subtitle}
-                        </p>
-                    )}
-
                     {toast.detail && (
-                        <p className="mt-0.5 text-[11px] font-semibold text-neutral-300 leading-snug line-clamp-2">
+                        <p className="mt-0.5 text-[10px] font-semibold text-neutral-300 leading-tight truncate">
                             {toast.detail}
                         </p>
                     )}
@@ -90,9 +82,9 @@ function ToastCard({
                     type="button"
                     onClick={() => onDismiss(toast.id)}
                     aria-label="Close notification"
-                    className="absolute top-2.5 right-2.5 rounded-lg p-1 text-neutral-400 hover:bg-white/10 hover:text-white transition-colors"
+                    className="absolute top-1/2 -translate-y-1/2 right-2 rounded-md p-1 text-neutral-400 hover:bg-white/10 hover:text-white transition-colors"
                 >
-                    <X size={14} />
+                    <X size={13} />
                 </button>
             </div>
 
@@ -102,7 +94,7 @@ function ToastCard({
                 animate={{ scaleX: 0 }}
                 transition={{ duration: duration / 1000, ease: 'linear' }}
                 style={{ transformOrigin: 'left' }}
-                className={`h-[3px] w-full ${
+                className={`h-[2px] w-full ${
                     isSuccess ? 'bg-gradient-to-r from-lime-400 to-emerald-400' : 'bg-gradient-to-r from-red-500 to-rose-400'
                 }`}
             />
