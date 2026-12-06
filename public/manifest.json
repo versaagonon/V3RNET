@@ -1,0 +1,141 @@
+{
+    "id": "/dashboard",
+    "name": "V3RNET — Global OTP & Prefix Core",
+    "short_name": "V3RNET",
+    "description": "Real-time Virtual Number Provisioning, Live OTP Console & 30-Second Daily Prefix Tracker.",
+    "start_url": "/dashboard?source=pwa",
+    "scope": "/",
+    "display": "fullscreen",
+    "display_override": [
+        "fullscreen",
+        "standalone",
+        "minimal-ui"
+    ],
+    "orientation": "any",
+    "background_color": "#0a0a0a",
+    "theme_color": "#0a0a0a",
+    "lang": "id",
+    "dir": "ltr",
+    "categories": [
+        "utilities",
+        "productivity",
+        "developer tools"
+    ],
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "/icons/pwa-72x72.png",
+            "sizes": "72x72",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/icons/pwa-96x96.png",
+            "sizes": "96x96",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/icons/pwa-128x128.png",
+            "sizes": "128x128",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/icons/pwa-144x144.png",
+            "sizes": "144x144",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/icons/pwa-152x152.png",
+            "sizes": "152x152",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/icons/pwa-192x192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/icons/pwa-384x384.png",
+            "sizes": "384x384",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/icons/pwa-512x512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/icons/pwa-maskable-192x192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "/icons/pwa-maskable-512x512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ],
+    "shortcuts": [
+        {
+            "name": "Ambil Nomor & OTP",
+            "short_name": "Get Number",
+            "description": "Pesan nomor virtual & terima kode OTP real-time",
+            "url": "/get-number?source=pwa",
+            "icons": [
+                {
+                    "src": "/icons/pwa-192x192.png",
+                    "sizes": "192x192",
+                    "type": "image/png"
+                }
+            ]
+        },
+        {
+            "name": "Tracker Prefix 30s",
+            "short_name": "Tracker",
+            "description": "Rekapan prefix & nomor harian standby 30 detik",
+            "url": "/prefix-tracker?source=pwa",
+            "icons": [
+                {
+                    "src": "/icons/pwa-192x192.png",
+                    "sizes": "192x192",
+                    "type": "image/png"
+                }
+            ]
+        },
+        {
+            "name": "Konsol Live",
+            "short_name": "Console",
+            "description": "Pantau trafik & arus OTP jaringan global",
+            "url": "/console?source=pwa",
+            "icons": [
+                {
+                    "src": "/icons/pwa-192x192.png",
+                    "sizes": "192x192",
+                    "type": "image/png"
+                }
+            ]
+        },
+        {
+            "name": "List Prefix",
+            "short_name": "List Prefix",
+            "description": "Jelajahi daftar prefix aktif per aplikasi",
+            "url": "/ranges?source=pwa",
+            "icons": [
+                {
+                    "src": "/icons/pwa-192x192.png",
+                    "sizes": "192x192",
+                    "type": "image/png"
+                }
+            ]
+        }
+    ]
+}

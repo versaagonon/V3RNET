@@ -24,7 +24,7 @@ export default function Welcome({ auth }: { auth: any }) {
             <Navbar auth={auth} />
 
             {/* Hero Section */}
-            <section id="about" className="relative pt-36 sm:pt-44 pb-20 px-6 sm:px-8 lg:px-24 min-h-screen flex flex-col items-center justify-center text-center overflow-hidden isolate">
+            <section id="about" className="relative pt-[calc(env(safe-area-inset-top,0px)+7.5rem)] sm:pt-44 pb-16 sm:pb-20 px-4 sm:px-8 lg:px-24 min-h-[100dvh] flex flex-col items-center justify-center text-center overflow-hidden isolate">
                 <div className="absolute left-1/2 -translate-x-1/2 w-screen top-0 h-[75vh] -z-20 pointer-events-none overflow-hidden opacity-75 dark:opacity-45">
                     <img
                         src="/images/background/star.gif"
@@ -114,7 +114,7 @@ export default function Welcome({ auth }: { auth: any }) {
             </section>
 
             {/* Features Section */}
-            <section id="features" className="py-28 px-8 lg:px-24 bg-white dark:bg-neutral-950 relative isolate overflow-hidden">
+            <section id="features" className="py-20 sm:py-28 px-4 sm:px-8 lg:px-24 bg-white dark:bg-neutral-950 relative isolate overflow-hidden">
                 <div className="absolute inset-0 -z-10 pointer-events-none overflow-hidden">
                     <img
                         src="/images/background/bg.gif"

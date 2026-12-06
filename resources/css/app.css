@@ -3,6 +3,43 @@
 @tailwind utilities;
 
 @layer base {
+    html {
+        min-height: 100%;
+        min-height: 100dvh;
+        background-color: #fafafa;
+        color-scheme: light;
+        -webkit-text-size-adjust: 100%;
+        -webkit-tap-highlight-color: transparent;
+        touch-action: manipulation;
+    }
+
+    html.dark {
+        background-color: #0a0a0a;
+        color-scheme: dark;
+    }
+
+    body {
+        min-height: 100%;
+        min-height: 100dvh;
+        background-color: inherit;
+        overscroll-behavior-y: none;
+        overflow-x: hidden;
+    }
+
+    /* Prevent iOS Safari input auto-zoom while keeping desktop typography crisp */
+    @media (max-width: 640px) {
+        input[type='text'],
+        input[type='email'],
+        input[type='password'],
+        input[type='search'],
+        input[type='number'],
+        input[type='date'],
+        select,
+        textarea {
+            font-size: 16px !important;
+        }
+    }
+
     /* Global sleek scrollbar for viewport and all overflow containers */
     * {
         scrollbar-width: thin;
@@ -68,5 +105,27 @@
     }
     .no-spinners {
         -moz-appearance: textfield;
+    }
+}
+
+@layer utilities {
+    .pt-safe {
+        padding-top: env(safe-area-inset-top, 0px);
+    }
+    .pb-safe {
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    .pl-safe {
+        padding-left: env(safe-area-inset-left, 0px);
+    }
+    .pr-safe {
+        padding-right: env(safe-area-inset-right, 0px);
+    }
+    .no-scrollbar::-webkit-scrollbar {
+        display: none;
+    }
+    .no-scrollbar {
+        -ms-overflow-style: none;
+        scrollbar-width: none;
     }
 }

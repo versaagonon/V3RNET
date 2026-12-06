@@ -34,7 +34,7 @@ export default function Login({ status, canResetPassword }: { status?: string; c
             <Head title={t('Masuk V3RNET', 'V3RNET Login')} />
 
             <div className="text-center mb-6 sm:mb-8">
-                <h1 className="text-xl sm:text-2xl font-black tracking-tighter text-neutral-900 dark:text-white uppercase">
+                <h1 className="text-xl sm:text-2xl font-black tracking-tighter text-neutral-900 dark:text-white uppercase italic">
                     {t('MASUK V3RNET CORE', 'V3RNET CORE LOGIN')}
                 </h1>
                 <p className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 tracking-[0.2em] uppercase mt-2 italic">
@@ -43,7 +43,7 @@ export default function Login({ status, canResetPassword }: { status?: string; c
             </div>
 
             {status && (
-                <div className="mb-4 flex items-center gap-2 p-3 bg-lime-500/10 border border-lime-500/20 rounded-md text-[10px] font-bold text-lime-500 uppercase">
+                <div className="mb-4 flex items-center gap-2 p-3 bg-lime-500/10 border border-lime-500/20 rounded-md text-[10px] font-bold text-lime-600 dark:text-lime-500 uppercase">
                     <AlertCircle size={14} />
                     {status}
                 </div>
@@ -52,11 +52,11 @@ export default function Login({ status, canResetPassword }: { status?: string; c
             <form onSubmit={submit} className="w-full space-y-5 sm:space-y-6">
                 <div className="space-y-4">
                     <div>
-                        <label className="block text-[10px] font-black text-neutral-500 dark:text-neutral-400 uppercase mb-2 ml-1">
-                            {t('EMAIL', 'EMAIL')}
+                        <label className="block text-[10px] font-black text-neutral-600 dark:text-neutral-400 uppercase mb-2 ml-1 tracking-wider">
+                            {t('ALAMAT EMAIL', 'EMAIL ADDRESS')}
                         </label>
                         <div className="relative group">
-                            <div className="absolute inset-y-0 left-0 pl-4 sm:pl-5 flex items-center pointer-events-none text-neutral-500 group-focus-within:text-lime-500 transition-colors">
+                            <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-neutral-400 group-focus-within:text-lime-500 transition-colors">
                                 <Mail className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
                             </div>
                             <input
@@ -64,8 +64,8 @@ export default function Login({ status, canResetPassword }: { status?: string; c
                                 type="email"
                                 name="email"
                                 value={data.email}
-                                className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-md pl-10 sm:pl-12 pr-4 py-3 sm:py-4 text-sm focus:ring-2 focus:ring-lime-600 outline-none transition-all text-neutral-900 dark:text-white placeholder:text-neutral-400 dark:placeholder:text-neutral-700"
-                                placeholder="admin@v3rnet.io"
+                                className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-md pl-11 pr-4 py-3.5 text-sm focus:ring-2 focus:ring-lime-500 focus:border-lime-500 outline-none transition-all text-neutral-900 dark:text-white placeholder:text-neutral-400 dark:placeholder:text-neutral-700"
+                                placeholder="operator@v3rnet.io"
                                 autoComplete="username"
                                 onChange={(e) => setData('email', e.target.value)}
                                 required
@@ -76,20 +76,20 @@ export default function Login({ status, canResetPassword }: { status?: string; c
 
                     <div>
                         <div className="flex items-center justify-between mb-2 px-1">
-                            <label className="block text-[10px] font-black text-neutral-500 dark:text-neutral-400 uppercase">
+                            <label className="block text-[10px] font-black text-neutral-600 dark:text-neutral-400 uppercase tracking-wider">
                                 {t('KATA SANDI', 'PASSWORD')}
                             </label>
                             {canResetPassword && (
                                 <Link
                                     href={route('password.request')}
-                                    className="text-[9px] font-bold text-lime-600 hover:text-lime-500 transition-colors uppercase tracking-widest"
+                                    className="text-[9px] font-bold text-lime-600 dark:text-lime-500 hover:text-lime-400 transition-colors uppercase tracking-widest"
                                 >
                                     {t('Lupa sandi?', 'Forgot password?')}
                                 </Link>
                             )}
                         </div>
                         <div className="relative group">
-                            <div className="absolute inset-y-0 left-0 pl-4 sm:pl-5 flex items-center pointer-events-none text-neutral-500 group-focus-within:text-lime-500 transition-colors">
+                            <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-neutral-400 group-focus-within:text-lime-500 transition-colors">
                                 <Lock className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
                             </div>
                             <input
@@ -97,7 +97,7 @@ export default function Login({ status, canResetPassword }: { status?: string; c
                                 type="password"
                                 name="password"
                                 value={data.password}
-                                className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-md pl-10 sm:pl-12 pr-4 py-3 sm:py-4 text-sm focus:ring-2 focus:ring-lime-600 outline-none transition-all text-neutral-900 dark:text-white placeholder:text-neutral-400 dark:placeholder:text-neutral-700"
+                                className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-md pl-11 pr-4 py-3.5 text-sm focus:ring-2 focus:ring-lime-500 focus:border-lime-500 outline-none transition-all text-neutral-900 dark:text-white placeholder:text-neutral-400 dark:placeholder:text-neutral-700"
                                 placeholder="••••••••"
                                 autoComplete="current-password"
                                 onChange={(e) => setData('password', e.target.value)}
@@ -118,14 +118,18 @@ export default function Login({ status, canResetPassword }: { status?: string; c
                                 onChange={(e) => setData('remember', e.target.checked)}
                                 className="sr-only"
                             />
-                            <div className={cn(
-                                "w-4 h-4 rounded border transition-all duration-200 flex items-center justify-center",
-                                data.remember ? "bg-lime-600 border-lime-600" : "bg-neutral-50 dark:bg-neutral-950 border-neutral-200 dark:border-neutral-800"
-                            )}>
-                                {data.remember && <div className="w-1.5 h-1.5 bg-white rounded-full shadow-sm" />}
+                            <div
+                                className={cn(
+                                    'w-4 h-4 rounded border transition-all duration-200 flex items-center justify-center',
+                                    data.remember
+                                        ? 'bg-lime-500 border-lime-500'
+                                        : 'bg-neutral-50 dark:bg-neutral-950 border-neutral-300 dark:border-neutral-700'
+                                )}
+                            >
+                                {data.remember && <div className="w-1.5 h-1.5 bg-neutral-950 rounded-full shadow-sm" />}
                             </div>
                         </div>
-                        <span className="ms-3 text-[10px] font-bold text-neutral-500 dark:text-neutral-400 group-hover:text-neutral-600 dark:group-hover:text-neutral-300 transition-colors uppercase tracking-widest">
+                        <span className="ms-3 text-[10px] font-bold text-neutral-600 dark:text-neutral-400 group-hover:text-neutral-900 dark:group-hover:text-neutral-200 transition-colors uppercase tracking-widest">
                             {t('Ingat Sesi Masuk', 'Remember Me')}
                         </span>
                     </label>
@@ -133,21 +137,27 @@ export default function Login({ status, canResetPassword }: { status?: string; c
 
                 <button
                     disabled={processing}
-                    className="w-full py-4 sm:py-5 bg-lime-600 hover:bg-lime-700 text-white rounded-md font-black text-[10px] tracking-[0.3em] transition-all shadow-xl shadow-lime-600/30 flex items-center justify-center gap-3 uppercase group"
+                    className="w-full py-4 bg-lime-500 hover:bg-lime-400 text-neutral-950 rounded-md font-black text-xs tracking-[0.25em] transition-all shadow-xl shadow-lime-500/25 flex items-center justify-center gap-3 uppercase group active:scale-[0.99]"
                 >
                     {processing ? (
                         <Loader2 className="w-5 h-5 animate-spin" />
                     ) : (
                         <>
                             <LogIn size={16} className="group-hover:translate-x-1 transition-transform" />
-                            {t('MASUK', 'SIGN IN')}
+                            {t('MASUK SEKARANG', 'SIGN IN')}
                         </>
                     )}
                 </button>
             </form>
-            <div className="text-[10px] text-center font-bold text-neutral-400 uppercase tracking-widest mt-6">
+
+            <div className="text-[10px] text-center font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-widest mt-6">
                 {t('Lupa atau belum punya akun?', 'Forgot or need an account?')} <br />
-                <a href="https://t.me/V3rGGG" target="_blank" rel="noopener noreferrer" className="text-lime-500 hover:text-lime-400 transition-colors">
+                <a
+                    href="https://t.me/V3rGGG"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-block mt-1 text-lime-600 dark:text-lime-500 hover:text-lime-400 transition-colors font-black"
+                >
                     {t('HUBUNGI ADMIN @V3rGGG', 'CONTACT ADMIN @V3rGGG')}
                 </a>
             </div>

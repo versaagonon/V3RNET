@@ -78,22 +78,24 @@ export default function UpdateProfileInformation({
 
                 {mustVerifyEmail && user.email_verified_at === null && (
                     <div>
-                        <p className="mt-2 text-sm text-gray-800 dark:text-gray-200">
-                            Your email address is unverified.
+                        <p className="mt-2 text-xs sm:text-sm text-neutral-700 dark:text-neutral-300">
+                            {t('Alamat email Anda belum terverifikasi.', 'Your email address is unverified.')}{' '}
                             <Link
                                 href={route('verification.send')}
                                 method="post"
                                 as="button"
-                                className="rounded-md text-sm text-gray-600 underline hover:text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 dark:text-gray-400 dark:hover:text-gray-100 dark:focus:ring-offset-gray-800"
+                                className="rounded-md text-xs sm:text-sm font-bold text-lime-500 underline hover:text-lime-400 focus:outline-none"
                             >
-                                Click here to re-send the verification email.
+                                {t('Klik di sini untuk mengirim ulang email verifikasi.', 'Click here to re-send the verification email.')}
                             </Link>
                         </p>
 
                         {status === 'verification-link-sent' && (
-                            <div className="mt-2 text-sm font-medium text-green-600 dark:text-green-400">
-                                A new verification link has been sent to your
-                                email address.
+                            <div className="mt-2 text-xs sm:text-sm font-medium text-emerald-500 dark:text-emerald-400">
+                                {t(
+                                    'Tautan verifikasi baru telah dikirim ke alamat email Anda.',
+                                    'A new verification link has been sent to your email address.'
+                                )}
                             </div>
                         )}
                     </div>

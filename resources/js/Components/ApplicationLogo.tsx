@@ -2,9 +2,22 @@ import { HTMLAttributes } from 'react';
 
 interface Props extends HTMLAttributes<HTMLDivElement> {
     showText?: boolean;
+    tone?: 'auto' | 'light' | 'dark';
 }
 
-export default function ApplicationLogo({ showText = true, className = '', ...props }: Props) {
+export default function ApplicationLogo({
+    showText = true,
+    tone = 'auto',
+    className = '',
+    ...props
+}: Props) {
+    const primaryTextClass =
+        tone === 'light'
+            ? 'text-white'
+            : tone === 'dark'
+            ? 'text-neutral-900'
+            : 'text-neutral-900 dark:text-white';
+
     return (
         <div {...props} className={`inline-flex items-center gap-2 ${className}`}>
             <img
@@ -14,7 +27,9 @@ export default function ApplicationLogo({ showText = true, className = '', ...pr
             />
             {showText && (
                 <div className="flex flex-col leading-none">
-                    <span className="text-neutral-900 dark:text-white italic font-black tracking-tighter uppercase whitespace-nowrap text-xl sm:text-2xl">
+                    <span
+                        className={`${primaryTextClass} italic font-black tracking-tighter uppercase whitespace-nowrap text-xl sm:text-2xl`}
+                    >
                         V3R<span className="text-lime-500">NET</span>
                     </span>
                 </div>

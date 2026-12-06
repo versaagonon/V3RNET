@@ -75,12 +75,12 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  onSuccess: () => {
  setShowModal(false);
  Swal.fire({
- title: 'PROTOCOL UPDATED',
- text: 'User credentials modified successfully.',
+ title: t('DATA DIPERBARUI', 'PROTOCOL UPDATED'),
+ text: t('Kredensial akun pengguna berhasil diubah.', 'User credentials modified successfully.'),
  icon: 'success',
  background: '#0a0a0a',
  color: '#54cb00',
- confirmButtonText: 'ACKNOWLEDGE',
+ confirmButtonText: t('MENGERTI', 'ACKNOWLEDGE'),
  buttonsStyling: false,
  customClass: {
  popup: 'rounded-md border-2 border-[#54cb00ff] shadow-[0_0_60px_rgba(84,203,0,0.4)] backdrop-blur-xl',
@@ -96,12 +96,12 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  onSuccess: () => {
  setShowModal(false);
  Swal.fire({
- title: 'ACCESS GRANTED',
- text: 'New node initialized in the system.',
+ title: t('AKSES DIBERIKAN', 'ACCESS GRANTED'),
+ text: t('Pengguna baru berhasil ditambahkan ke sistem.', 'New user initialized in the system.'),
  icon: 'success',
  background: '#0a0a0a',
  color: '#54cb00',
- confirmButtonText: 'CONFIRM ACCESS',
+ confirmButtonText: t('KONFIRMASI', 'CONFIRM ACCESS'),
  buttonsStyling: false,
  customClass: {
  popup: 'rounded-md border-2 border-[#54cb00ff] shadow-[0_0_60px_rgba(84,203,0,0.4)] backdrop-blur-xl',
@@ -117,13 +117,14 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
 
  const deleteUser = (id: number) => {
  Swal.fire({
- title: 'TERMINATE ACCESS?',
- text: "This user will lose all protocol privileges.",
+ title: t('HAPUS AKSES PENGGUNA?', 'TERMINATE ACCESS?'),
+ text: t('Pengguna ini tidak akan lagi dapat mengakses V3RNET.', 'This user will lose all system privileges.'),
  icon: 'warning',
  showCancelButton: true,
  confirmButtonColor: '#54cb00',
  cancelButtonColor: '#ef4444',
- confirmButtonText: 'YES, TERMINATE',
+ confirmButtonText: t('YA, HAPUS', 'YES, TERMINATE'),
+ cancelButtonText: t('BATAL', 'CANCEL'),
  background: '#0a0a0a',
  color: '#fff',
  customClass: {
@@ -201,9 +202,9 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  </div>
  )}
 
- <div className="flex justify-between items-center mb-10">
+ <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-8">
  <div className="flex items-center gap-4">
- <div className="w-12 h-12 rounded-md bg-lime-500/10 flex items-center justify-center border border-lime-500/20">
+ <div className="w-12 h-12 rounded-md bg-lime-500/10 flex items-center justify-center border border-lime-500/20 flex-shrink-0">
  <Users className="text-lime-600 w-6 h-6" />
  </div>
  <div>
@@ -214,7 +215,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
 
  <button
  onClick={openCreateModal}
- className="px-6 py-4 bg-lime-600 text-white rounded-md font-black text-[10px] tracking-[0.2em] uppercase hover:bg-lime-700 hover:scale-105 active:scale-95 transition-all shadow-xl shadow-lime-600/20 flex items-center gap-3"
+ className="w-full sm:w-auto px-6 py-4 bg-lime-600 text-white rounded-md font-black text-[10px] tracking-[0.2em] uppercase hover:bg-lime-700 hover:scale-105 active:scale-95 transition-all shadow-xl shadow-lime-600/20 flex items-center justify-center gap-3"
  >
  <UserPlus size={16} />
  {t('Tambah Pengguna Baru', 'Add New User')}
@@ -304,13 +305,13 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  initial={{ scale: 0.9, opacity: 0, y: 20 }}
  animate={{ scale: 1, opacity: 1, y: 0 }}
  exit={{ scale: 0.9, opacity: 0, y: 20 }}
- className="bg-white dark:bg-neutral-900 rounded-md p-10 max-w-lg w-full shadow-3xl border border-neutral-200 dark:border-neutral-800 relative z-10 overflow-hidden"
+ className="bg-white dark:bg-neutral-900 rounded-md p-6 sm:p-10 max-w-lg w-full max-h-[90dvh] overflow-y-auto shadow-3xl border border-neutral-200 dark:border-neutral-800 relative z-10"
  >
- <button onClick={() => setShowModal(false)} className="absolute top-8 right-8 p-2 text-neutral-400 hover:text-red-500 transition-colors">
- <X size={24} />
+ <button onClick={() => setShowModal(false)} className="absolute top-5 right-5 sm:top-8 sm:right-8 p-2 text-neutral-400 hover:text-red-500 transition-colors">
+ <X size={22} />
  </button>
 
- <div className="flex items-center gap-4 mb-10">
+ <div className="flex items-center gap-4 mb-7 sm:mb-10 pr-8">
  <div className="w-14 h-14 bg-lime-600/10 rounded-md flex items-center justify-center text-lime-600 border border-lime-600/20">
  <ShieldCheck size={28} />
  </div>
@@ -322,8 +323,8 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  </div>
  </div>
 
- <form onSubmit={submit} className="space-y-6">
- <div className="grid grid-cols-2 gap-6">
+ <form onSubmit={submit} className="space-y-5 sm:space-y-6">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
  <div className="space-y-2">
  <label className="flex items-center gap-2 text-[10px] font-black text-neutral-500 uppercase tracking-widest ml-1">
  <Users size={12} className="text-lime-600" /> {t('Nama Lengkap', 'Full Name')}
