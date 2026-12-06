@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, ReactNode } from 'react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, usePage } from '@inertiajs/react';
 import axios from 'axios';
@@ -92,27 +92,24 @@ export default function Dashboard() {
  ];
 
  return (
- <AuthenticatedLayout
- header={
- <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
- <div>
- <span className="text-[10px] font-black tracking-[0.3em] text-lime-500 uppercase">{t('PUSAT KENDALI V3RNET', 'V3RNET COMMAND CENTER')}</span>
- <h2 className="text-3xl font-black text-neutral-900 dark:text-white uppercase tracking-tighter italic leading-none mt-1">
- {t('RINGKASAN', 'SYSTEM')} <span className="text-lime-500">{t('SISTEM', 'DASHBOARD')}</span>
- </h2>
- </div>
- <button
- onClick={refreshData}
- disabled={syncing}
- className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-xs font-black uppercase tracking-wider hover:border-lime-500/50 transition-all"
- >
- <RefreshCw size={14} className={syncing ? 'animate-spin text-lime-500' : 'text-lime-500'} />
- {t('Sinkron', 'Synced')}: {snapshot?.synced_at || 'Live'}
- </button>
- </div>
- }
- >
- <Head title={t('Beranda', 'Dashboard')} />
+  <>
+   <Head title={t('Beranda', 'Dashboard')} />
+   <div className="mb-6 sm:mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div>
+     <span className="text-[10px] font-black tracking-[0.3em] text-lime-500 uppercase">{t('PUSAT KENDALI V3RNET', 'V3RNET COMMAND CENTER')}</span>
+     <h2 className="text-3xl font-black text-neutral-900 dark:text-white uppercase tracking-tighter italic leading-none mt-1">
+      {t('RINGKASAN', 'SYSTEM')} <span className="text-lime-500">{t('SISTEM', 'DASHBOARD')}</span>
+     </h2>
+    </div>
+    <button
+     onClick={refreshData}
+     disabled={syncing}
+     className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-xs font-black uppercase tracking-wider hover:border-lime-500/50 transition-all"
+    >
+     <RefreshCw size={14} className={syncing ? 'animate-spin text-lime-500' : 'text-lime-500'} />
+     {t('Sinkron', 'Synced')}: {snapshot?.synced_at || 'Live'}
+    </button>
+   </div>
 
  <div className="space-y-8">
  {/* Live KPI Cards */}
@@ -239,7 +236,9 @@ export default function Dashboard() {
  </div>
  </div>
  </div>
- </div>
- </AuthenticatedLayout>
+  </div>
+  </>
  );
 }
+
+Dashboard.layout = (page: ReactNode) => <AuthenticatedLayout>{page}</AuthenticatedLayout>;

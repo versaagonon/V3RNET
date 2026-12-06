@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, ReactNode } from 'react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, usePage } from '@inertiajs/react';
 import axios from 'axios';
@@ -170,28 +170,25 @@ export default function ConsoleIndex() {
  }, [data, filterText, serviceFilter]);
 
  return (
- <AuthenticatedLayout
- header={
- <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
- <div>
- <span className="text-[10px] font-black tracking-[0.3em] text-lime-500 uppercase">
- {t('ALIRAN TELEMETRI GLOBAL V3RNET', 'V3RNET GLOBAL TELEMETRY STREAM')}
- </span>
- <h2 className="text-3xl font-black text-neutral-900 dark:text-white uppercase tracking-tighter italic leading-none mt-1">
- {t('KONSOL', 'LIVE')} <span className="text-lime-500">{t('LIVE', 'CONSOLE')}</span>
- </h2>
- </div>
+  <>
+   <Head title={t('Konsol Live', 'Live Console')} />
+   <div className="mb-6 sm:mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div>
+     <span className="text-[10px] font-black tracking-[0.3em] text-lime-500 uppercase">
+      {t('ALIRAN TELEMETRI GLOBAL V3RNET', 'V3RNET GLOBAL TELEMETRY STREAM')}
+     </span>
+     <h2 className="text-3xl font-black text-neutral-900 dark:text-white uppercase tracking-tighter italic leading-none mt-1">
+      {t('KONSOL', 'LIVE')} <span className="text-lime-500">{t('LIVE', 'CONSOLE')}</span>
+     </h2>
+    </div>
 
- <div className="flex items-center">
- <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-xs font-black uppercase tracking-wider text-emerald-400">
- <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
- {t('Langsung', 'Live')}
- </span>
- </div>
- </div>
- }
- >
- <Head title={t('Konsol Live', 'Live Console')} />
+    <div className="flex items-center">
+     <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-xs font-black uppercase tracking-wider text-emerald-400">
+      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+      {t('Langsung', 'Live')}
+     </span>
+    </div>
+   </div>
 
  <div className="space-y-6">
  {/* 3-Column Live Analytics Row */}
@@ -492,7 +489,9 @@ export default function ConsoleIndex() {
  )}
  </div>
  </div>
- </div>
- </AuthenticatedLayout>
+  </div>
+  </>
  );
 }
+
+ConsoleIndex.layout = (page: ReactNode) => <AuthenticatedLayout>{page}</AuthenticatedLayout>;

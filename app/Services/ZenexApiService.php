@@ -298,22 +298,10 @@ class ZenexApiService
 
             $res['queue_item'] = $this->formatUserNumber($record, []);
         } else {
-            $fallbackDigits = preg_replace('/\D+/', '', $cleanRange) ?? '';
-            $record = UserNumber::create([
-                'user_id' => $userId,
-                'range_used' => $cleanRange,
-                'number' => $fallbackDigits !== '' ? $fallbackDigits : $cleanRange,
-                'full_number' => $cleanRange,
-                'copy_value' => $cleanRange,
-                'country' => 'Request Failed',
-                'operator' => 'Route Unavailable',
-                'iso' => $this->resolveIsoFromCountryAndRange('', $cleanRange),
-                'status' => 'failed',
-                'error_reason' => (string) ($res['message'] ?? 'Out of stock or invalid prefix'),
-                'requested_at' => now(),
-            ]);
-
-            $res['queue_item'] = $this->formatUserNumber($record, []);
+            // Do NOT persist Out of stock / Invalid Range / Route Unavailable into the queue log;
+            // the frontend displays a floating notification popup instead.
+            $res['skip_queue'] = true;
+            $res['range_used'] = $cleanRange;
         }
 
         return $res;

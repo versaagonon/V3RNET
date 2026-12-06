@@ -1,6 +1,6 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, useForm, router } from '@inertiajs/react';
-import { useState } from 'react';
+import { useState, ReactNode } from 'react';
 import {
  Users,
  Plus,
@@ -148,10 +148,11 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  };
 
  return (
- <AuthenticatedLayout
- header={<h2 className="text-2xl font-bold dark:text-white tracking-tight uppercase italic">{t('Panel Pengelola Pengguna', 'User Management Panel')}</h2>}
- >
- <Head title={t('Kelola Pengguna', 'User Management')} />
+  <>
+   <Head title={t('Kelola Pengguna', 'User Management')} />
+   <div className="mb-6 sm:mb-8">
+    <h2 className="text-2xl font-bold dark:text-white tracking-tight uppercase italic">{t('Panel Pengelola Pengguna', 'User Management Panel')}</h2>
+   </div>
 
  {stats && (
  <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 mb-8">
@@ -520,7 +521,9 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  </motion.div>
  </div>
  )}
- </AnimatePresence>
- </AuthenticatedLayout>
+   </AnimatePresence>
+  </>
  );
 }
+
+Index.layout = (page: ReactNode) => <AuthenticatedLayout>{page}</AuthenticatedLayout>;

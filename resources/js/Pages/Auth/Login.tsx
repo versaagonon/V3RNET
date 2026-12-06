@@ -65,7 +65,7 @@ export default function Login({ status, canResetPassword }: { status?: string; c
                                 name="email"
                                 value={data.email}
                                 className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-md pl-11 pr-4 py-3.5 text-sm focus:ring-2 focus:ring-lime-500 focus:border-lime-500 outline-none transition-all text-neutral-900 dark:text-white placeholder:text-neutral-400 dark:placeholder:text-neutral-700"
-                                placeholder={t('username atau operator@v3rnet.io', 'username or operator@v3rnet.io')}
+                                placeholder={t('username atau email', 'username or email')}
                                 autoComplete="username"
                                 autoCapitalize="none"
                                 autoCorrect="off"

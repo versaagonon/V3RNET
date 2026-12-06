@@ -1,8 +1,9 @@
-import { useState, useEffect, useMemo, useRef, FormEventHandler } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback, FormEventHandler, ReactNode } from 'react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import { useLang } from '@/lib/i18n';
+import FloatingToastStack, { FloatingToastItem } from '@/Components/FloatingToast';
 import {
     AlertCircle,
     Check,
@@ -66,6 +67,8 @@ interface UnifiedNumberRow {
     otp_records: OtpItem[];
     is_local_queue: boolean;
 }
+
+const MAX_BULK_ITEMS = 5;
 
 const LEGACY_STORAGE_KEYS = [
     'v3rnet_number_queue_v1',
@@ -172,6 +175,16 @@ export default function GetNumberIndex() {
     const [copiedKey, setCopiedKey] = useState<string>('');
     const [showClearConfirm, setShowClearConfirm] = useState<boolean>(false);
     const [clearingAll, setClearingAll] = useState<boolean>(false);
+    const [toasts, setToasts] = useState<FloatingToastItem[]>([]);
+
+    const dismissToast = useCallback((id: string) => {
+        setToasts((prev) => prev.filter((item) => item.id !== id));
+    }, []);
+
+    const pushToast = useCallback((toast: Omit<FloatingToastItem, 'id'>) => {
+        const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        setToasts((prev) => [{ ...toast, id }, ...prev].slice(0, 5));
+    }, []);
 
     useEffect(() => {
         if (typeof window === 'undefined') return;
@@ -265,52 +278,49 @@ export default function GetNumberIndex() {
                 if (resp.data?.ok && resp.data?.data) {
                     if (savedItem) {
                         setQueue((prev) => [savedItem, ...prev.filter((x) => x.id !== savedItem.id)]);
+                        pushToast({
+                            type: 'success',
+                            title: t('Berhasil Standby', 'Standby Active'),
+                            subtitle: `+${savedItem.full_number || savedItem.number}`,
+                            detail: `${savedItem.country} • ${savedItem.operator}`,
+                            durationMs: 4500,
+                        });
                     }
                     return true;
                 }
-                const msg = resp.data?.message || t('Gagal mengambil nomor.', 'Failed to request number.');
+                const msg = resp.data?.message || t('Stok habis atau range tidak valid.', 'Out of stock or Invalid Range.');
                 const apiStatus = Number(resp.data?.status || 0);
                 if (attempt < maxAttempts && isRateLimitResponse(apiStatus, msg)) {
                     await new Promise((r) => setTimeout(r, 2000 * attempt));
                     continue;
                 }
                 if (inputMode === 'single') setProvError(msg);
-                if (savedItem) {
-                    setQueue((prev) => [savedItem, ...prev.filter((x) => x.id !== savedItem.id)]);
-                }
+                pushToast({
+                    type: 'error',
+                    title: t('Gagal • Rute Tidak Tersedia', 'Request Failed • Route Unavailable'),
+                    subtitle: cleanRange,
+                    detail: msg,
+                    durationMs: 5000,
+                });
                 return false;
             } catch (err: any) {
                 const httpStatus = Number(err?.response?.status || 0);
                 const msg =
                     err?.response?.data?.message ||
                     err?.message ||
-                    t('Stok kosong atau prefix tidak valid.', 'Out of stock or invalid prefix.');
+                    t('Out of stock or Invalid Range', 'Out of stock or Invalid Range');
                 if (attempt < maxAttempts && isRateLimitResponse(httpStatus, msg)) {
                     await new Promise((r) => setTimeout(r, 2000 * attempt));
                     continue;
                 }
                 if (inputMode === 'single') setProvError(msg);
-                const savedFailed = err?.response?.data?.queue_item as ProvisionedNumber | undefined;
-                if (savedFailed) {
-                    setQueue((prev) => [savedFailed, ...prev.filter((x) => x.id !== savedFailed.id)]);
-                } else {
-                    setQueue((prev) => [
-                        {
-                            id: `f-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                            copy: cleanRange,
-                            country: t('Gagal Ambil Nomor', 'Request Failed'),
-                            full_number: cleanRange,
-                            number: cleanRange,
-                            operator: t('Rute Tidak Tersedia', 'Route Unavailable'),
-                            status: 'failed',
-                            error_reason: msg,
-                            range_used: cleanRange,
-                            requested_at: new Date().toLocaleTimeString(),
-                            requested_ts: Date.now(),
-                        },
-                        ...prev,
-                    ]);
-                }
+                pushToast({
+                    type: 'error',
+                    title: t('Gagal • Rute Tidak Tersedia', 'Request Failed • Route Unavailable'),
+                    subtitle: cleanRange,
+                    detail: msg,
+                    durationMs: 5000,
+                });
                 return false;
             }
         }
@@ -336,6 +346,21 @@ export default function GetNumberIndex() {
         const targets = parseBulkRanges(bulkInput);
         if (targets.length === 0) {
             setProvError(t('Masukkan minimal 1 prefix/nomor pada mode Bulk.', 'Enter at least 1 prefix/number in Bulk mode.'));
+            return;
+        }
+        if (targets.length > MAX_BULK_ITEMS) {
+            const limitMsg = t(
+                `Maksimal ${MAX_BULK_ITEMS} nomor/prefix dalam sekali Bulk Input (terdeteksi ${targets.length}).`,
+                `Maximum ${MAX_BULK_ITEMS} numbers/prefixes per Bulk Input (detected ${targets.length}).`
+            );
+            setProvError(limitMsg);
+            pushToast({
+                type: 'error',
+                title: t('Batas Bulk Input', 'Bulk Limit Exceeded'),
+                subtitle: `${targets.length} / ${MAX_BULK_ITEMS}`,
+                detail: limitMsg,
+                durationMs: 4500,
+            });
             return;
         }
 
@@ -525,20 +550,22 @@ export default function GetNumberIndex() {
         },
     ];
 
+    const bulkTargets = useMemo(() => parseBulkRanges(bulkInput), [bulkInput]);
+    const isBulkOverLimit = bulkTargets.length > MAX_BULK_ITEMS;
+
     return (
-        <AuthenticatedLayout
-            header={
-                <div>
-                    <span className="text-[10px] font-black tracking-[0.3em] text-lime-500 uppercase">
-                        {t('MESIN NOMOR VIRTUAL & OTP REAL-TIME', 'REAL-TIME VIRTUAL NUMBER & OTP ENGINE')}
-                    </span>
-                    <h2 className="text-3xl font-black text-neutral-900 dark:text-white uppercase tracking-tighter italic leading-none mt-1">
-                        {t('AMBIL', 'GET')} <span className="text-lime-500">{t('NOMOR', 'NUMBER')}</span>
-                    </h2>
-                </div>
-            }
-        >
+        <>
             <Head title={t('Ambil Nomor', 'Get Number')} />
+            <FloatingToastStack toasts={toasts} onDismiss={dismissToast} />
+
+            <div className="mb-6 sm:mb-8">
+                <span className="text-[10px] font-black tracking-[0.3em] text-lime-500 uppercase">
+                    {t('MESIN NOMOR VIRTUAL & OTP REAL-TIME', 'REAL-TIME VIRTUAL NUMBER & OTP ENGINE')}
+                </span>
+                <h2 className="text-3xl font-black text-neutral-900 dark:text-white uppercase tracking-tighter italic leading-none mt-1">
+                    {t('AMBIL', 'GET')} <span className="text-lime-500">{t('NOMOR', 'NUMBER')}</span>
+                </h2>
+            </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 {/* Left Column: Request Number Form */}
@@ -605,10 +632,16 @@ export default function GetNumberIndex() {
                             <div>
                                 <div className="flex items-center justify-between mb-2">
                                     <label className="block text-[10px] font-black uppercase tracking-widest text-neutral-500">
-                                        {t('Daftar Prefix / Nomor (1 per baris atau pisah koma)', 'Prefix / Number List (1 per line or comma-separated)')}
+                                        {t('Daftar Prefix / Nomor (Maks 5 • 1 per baris atau pisah koma)', 'Prefix / Number List (Max 5 • 1 per line or comma)')}
                                     </label>
-                                    <span className="text-[10px] font-black px-2 py-0.5 rounded bg-lime-500/15 text-lime-500">
-                                        {parseBulkRanges(bulkInput).length} {t('item', 'items')}
+                                    <span
+                                        className={`text-[10px] font-black px-2 py-0.5 rounded ${
+                                            isBulkOverLimit
+                                                ? 'bg-red-500/20 text-red-400 border border-red-500/40'
+                                                : 'bg-lime-500/15 text-lime-500'
+                                        }`}
+                                    >
+                                        {bulkTargets.length} / {MAX_BULK_ITEMS} {t('item', 'items')}
                                     </span>
                                 </div>
                                 <textarea
@@ -676,8 +709,12 @@ export default function GetNumberIndex() {
 
                         <button
                             type="submit"
-                            disabled={provisioning}
-                            className="w-full py-4 rounded-md bg-lime-500 hover:bg-lime-400 text-neutral-950 font-black text-xs uppercase tracking-[0.2em] flex items-center justify-center gap-2 transition-all shadow-lg shadow-lime-500/20"
+                            disabled={provisioning || (inputMode === 'bulk' && isBulkOverLimit)}
+                            className={`w-full py-4 rounded-md font-black text-xs uppercase tracking-[0.2em] flex items-center justify-center gap-2 transition-all shadow-lg ${
+                                provisioning || (inputMode === 'bulk' && isBulkOverLimit)
+                                    ? 'bg-neutral-300 dark:bg-neutral-800 text-neutral-500 cursor-not-allowed shadow-none'
+                                    : 'bg-lime-500 hover:bg-lime-400 text-neutral-950 shadow-lime-500/20'
+                            }`}
                         >
                             {provisioning ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
                             {provisioning
@@ -1028,6 +1065,8 @@ export default function GetNumberIndex() {
                     </div>
                 </div>
             )}
-        </AuthenticatedLayout>
+        </>
     );
 }
+
+GetNumberIndex.layout = (page: ReactNode) => <AuthenticatedLayout>{page}</AuthenticatedLayout>;

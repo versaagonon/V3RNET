@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, ReactNode } from 'react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, usePage } from '@inertiajs/react';
 import axios from 'axios';
@@ -124,35 +124,32 @@ export default function RangesIndex() {
  }, [uniqueRanges, search, selectedService, sortBy]);
 
  return (
- <AuthenticatedLayout
- header={
- <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
- <div>
- <span className="text-[10px] font-black tracking-[0.3em] text-lime-500 uppercase">
- {t('DIREKTORI JARINGAN GLOBAL REAL-TIME', 'ZERO-LATENCY GLOBAL NETWORK DIRECTORY')}
- </span>
- <h2 className="text-3xl font-black text-neutral-900 dark:text-white uppercase tracking-tighter italic leading-none mt-1">
- {t('LIST', 'LIST')} <span className="text-lime-500">{t('PREFIX', 'PREFIX')}</span>
- </h2>
- </div>
+  <>
+   <Head title={t('List Prefix', 'List Prefix')} />
+   <div className="mb-6 sm:mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div>
+     <span className="text-[10px] font-black tracking-[0.3em] text-lime-500 uppercase">
+      {t('DIREKTORI JARINGAN GLOBAL REAL-TIME', 'ZERO-LATENCY GLOBAL NETWORK DIRECTORY')}
+     </span>
+     <h2 className="text-3xl font-black text-neutral-900 dark:text-white uppercase tracking-tighter italic leading-none mt-1">
+      {t('LIST', 'LIST')} <span className="text-lime-500">{t('PREFIX', 'PREFIX')}</span>
+     </h2>
+    </div>
 
- <div className="flex items-center gap-3">
- <span className="px-3.5 py-2 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-xs font-bold text-neutral-500 dark:text-neutral-300">
- {t('Menampilkan', 'Showing')} <span className="text-lime-500 font-black">{filtered.length}</span> {t('hasil', 'results')}
- </span>
- <button
- onClick={refreshDirectory}
- disabled={loading}
- className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-lime-500 hover:bg-lime-400 text-neutral-950 text-xs font-black uppercase transition-all"
- >
- <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
- {t('Perbarui Data', 'Refresh Live')} ({syncedAt})
- </button>
- </div>
- </div>
- }
- >
- <Head title={t('List Prefix', 'List Prefix')} />
+    <div className="flex items-center gap-3">
+     <span className="px-3.5 py-2 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-xs font-bold text-neutral-500 dark:text-neutral-300">
+      {t('Menampilkan', 'Showing')} <span className="text-lime-500 font-black">{filtered.length}</span> {t('hasil', 'results')}
+     </span>
+     <button
+      onClick={refreshDirectory}
+      disabled={loading}
+      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-lime-500 hover:bg-lime-400 text-neutral-950 text-xs font-black uppercase transition-all"
+     >
+      <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+      {t('Perbarui Data', 'Refresh Live')} ({syncedAt})
+     </button>
+    </div>
+   </div>
 
  <div className="space-y-6">
  {/* Filter & Controls */}
@@ -278,7 +275,9 @@ export default function RangesIndex() {
  </p>
  </div>
  )}
- </div>
- </AuthenticatedLayout>
+  </div>
+  </>
  );
 }
+
+RangesIndex.layout = (page: ReactNode) => <AuthenticatedLayout>{page}</AuthenticatedLayout>;

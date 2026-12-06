@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, ReactNode } from 'react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, usePage } from '@inertiajs/react';
 import axios from 'axios';
@@ -440,9 +440,9 @@ export default function PrefixTrackerIndex() {
  });
 
  return (
-  <AuthenticatedLayout
-   header={
-    <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+  <>
+   <Head title={t('Tracker Prefix & Nomor Harian', 'Daily Prefix & Number Tracker')} />
+   <div className="mb-6 sm:mb-8 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
      <div>
       <div className="flex flex-wrap items-center gap-2">
        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-lime-500/15 border border-lime-500/30 text-[10px] font-black tracking-widest text-lime-400 uppercase">
@@ -498,9 +498,6 @@ export default function PrefixTrackerIndex() {
       </a>
      </div>
     </div>
-   }
-  >
-   <Head title={t('Tracker Prefix & Nomor Harian', 'Daily Prefix & Number Tracker')} />
 
    <div className="space-y-5">
     {syncBanner && (
@@ -1515,6 +1512,8 @@ export default function PrefixTrackerIndex() {
      </div>
     )}
    </div>
-  </AuthenticatedLayout>
+  </>
  );
 }
+
+PrefixTrackerIndex.layout = (page: ReactNode) => <AuthenticatedLayout>{page}</AuthenticatedLayout>;

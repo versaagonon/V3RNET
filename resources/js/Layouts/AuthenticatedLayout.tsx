@@ -229,6 +229,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                             <div className="space-y-1">
                                 <Link
                                     href={route('profile.edit')}
+                                    prefetch
                                     onClick={() => setShowMobileAccount(false)}
                                     className={cn(
                                         'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
@@ -244,6 +245,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                 {user?.is_admin && (
                                     <Link
                                         href={route('users.index')}
+                                        prefetch
                                         onClick={() => setShowMobileAccount(false)}
                                         className={cn(
                                             'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
@@ -283,22 +285,16 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                     isSidebarOpen ? 'lg:pl-72' : 'lg:pl-20 px-0'
                 )}
             >
-                <main className="px-3.5 sm:px-5 lg:px-10 pt-[calc(env(safe-area-inset-top,0px)+5.5rem)] pb-[calc(env(safe-area-inset-bottom,0px)+6.75rem)] lg:pb-14 max-w-[1600px] mx-auto">
+                <main className="px-3.5 sm:px-5 lg:px-10 pt-[calc(env(safe-area-inset-top,0px)+5.5rem)] pb-[calc(env(safe-area-inset-bottom,0px)+7.5rem)] lg:pb-14 max-w-[1600px] mx-auto">
                     {header && <div className="mb-6 sm:mb-8">{header}</div>}
-                    <motion.div
-                        initial={{ opacity: 0, y: 14 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.45 }}
-                    >
-                        {children}
-                    </motion.div>
+                    <div>{children}</div>
                 </main>
             </div>
 
             {/* Mobile Floating Dynamic Glass Bottom Bar */}
             <div className="lg:hidden fixed bottom-[calc(env(safe-area-inset-bottom,0px)+0.85rem)] left-3 right-3 z-[900] flex items-center justify-center pointer-events-none">
                 <LiquidGlass
-                    borderRadius={100}
+                    borderRadius={34}
                     blur={8}
                     contrast={1.15}
                     brightness={1}
@@ -306,24 +302,25 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                     shadowIntensity={0.25}
                     displacementScale={1}
                     elasticity={0.6}
-                    className="pointer-events-auto w-full max-w-lg h-[62px] bg-white/80 dark:bg-neutral-900/80 border border-neutral-200/75 dark:border-neutral-800/80 backdrop-blur-xl shadow-2xl shadow-black/35"
+                    className="pointer-events-auto w-full max-w-lg h-[76px] bg-white/82 dark:bg-neutral-900/82 border border-neutral-200/80 dark:border-neutral-800/85 backdrop-blur-xl shadow-2xl shadow-black/35"
                 >
-                    <div className="grid grid-cols-5 w-full h-full items-center px-1.5 gap-1">
+                    <div className="grid grid-cols-5 w-full h-full items-center px-2 gap-1.5">
                         {mobileDockItems.map((item) => {
                             const Icon = item.icon;
                             return (
                                 <Link
                                     key={item.name}
                                     href={item.href}
+                                    prefetch
                                     className={cn(
-                                        'relative flex flex-col items-center justify-center gap-0.5 h-12 rounded-full transition-all duration-200 active:scale-95',
+                                        'relative flex flex-col items-center justify-center gap-1 h-[60px] rounded-[26px] transition-all duration-200 active:scale-95',
                                         item.active
                                             ? 'bg-lime-500 text-neutral-950 shadow-lg shadow-lime-500/30 font-black'
                                             : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
                                     )}
                                 >
-                                    <Icon className={cn('w-[18px] h-[18px]', item.active && 'stroke-[2.4]')} />
-                                    <span className="text-[9px] font-black uppercase tracking-wider truncate max-w-[58px] leading-none mt-0.5">
+                                    <Icon className={cn('w-5 h-5', item.active && 'stroke-[2.4]')} />
+                                    <span className="text-[10px] font-black uppercase tracking-wider truncate max-w-[64px] leading-none">
                                         {item.shortName}
                                     </span>
                                 </Link>
@@ -370,6 +367,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                             <Link
                                 key={item.name}
                                 href={item.href}
+                                prefetch
                                 className={cn(
                                     'relative flex items-center justify-between px-3.5 py-3.5 rounded-md transition-all duration-200 group',
                                     item.active
