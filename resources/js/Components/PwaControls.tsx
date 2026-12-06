@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, Maximize2, Minimize2, PlusSquare, Share, Smartphone, X } from 'lucide-react';
 import { toggleAppFullscreen, triggerNativeInstall, usePwa } from '@/lib/pwa';
 import { useLang } from '@/lib/i18n';
@@ -97,13 +98,21 @@ export default function PwaControls({ variant = 'navbar', onActionComplete }: Pw
 function IosInstallModal({ onClose }: { onClose: () => void }) {
     const { t } = useLang();
 
-    return (
-        <div className="fixed inset-0 z-[2000] flex items-end sm:items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-            <div className="w-full max-w-sm rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 shadow-2xl relative">
+    if (typeof document === 'undefined') return null;
+
+    return createPortal(
+        <div
+            className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+            onClick={(e) => {
+                if (e.target === e.currentTarget) onClose();
+            }}
+        >
+            <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 shadow-2xl relative mb-[env(safe-area-inset-bottom,0px)]">
                 <button
                     type="button"
                     onClick={onClose}
-                    className="absolute top-4 right-4 p-1.5 rounded-full text-neutral-400 hover:text-red-500"
+                    aria-label={t('Tutup', 'Close')}
+                    className="absolute top-4 right-4 p-1.5 rounded-full text-neutral-400 hover:text-red-500 transition-colors"
                 >
                     <X size={18} />
                 </button>
@@ -144,11 +153,12 @@ function IosInstallModal({ onClose }: { onClose: () => void }) {
                 <button
                     type="button"
                     onClick={onClose}
-                    className="mt-5 w-full py-3 rounded-lg bg-lime-500 text-neutral-950 text-xs font-black uppercase tracking-widest"
+                    className="mt-5 w-full py-3 rounded-lg bg-lime-500 hover:bg-lime-400 text-neutral-950 text-xs font-black uppercase tracking-widest transition-colors"
                 >
                     {t('Mengerti', 'Got It')}
                 </button>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 }

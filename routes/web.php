@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\BroadcastMessageController;
 use App\Http\Controllers\PrefixTrackerController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\UserController;
@@ -55,8 +56,19 @@ Route::middleware(['auth', 'verified', 'check.expiry'])->group(function () {
         ->middleware('throttle:30,1')
         ->name('v3rnet.api.ranges');
 
-    Route::middleware('admin')->group(function () {
-        Route::resource('users', UserController::class);
+    // User Notification Bell APIs
+    Route::get('/v3rnet/api/notifications', [BroadcastMessageController::class, 'apiIndex'])
+        ->middleware('throttle:60,1')
+        ->name('v3rnet.api.notifications');
+    Route::post('/v3rnet/api/notifications/{id}/read', [BroadcastMessageController::class, 'apiMarkRead'])
+        ->whereNumber('id')
+        ->middleware('throttle:120,1')
+        ->name('v3rnet.api.notifications.read');
+    Route::post('/v3rnet/api/notifications/read-all', [BroadcastMessageController::class, 'apiMarkAllRead'])
+        ->middleware('throttle:30,1')
+        ->name('v3rnet.api.notifications.read-all');
+
+    Route::middleware('admin_or_vvip')->group(function () {
         Route::get('/prefix-tracker', [PrefixTrackerController::class, 'index'])->name('prefix-tracker');
         Route::get('/v3rnet/api/prefix-tracker', [PrefixTrackerController::class, 'apiSnapshot'])
             ->middleware('throttle:90,1')
@@ -67,6 +79,13 @@ Route::middleware(['auth', 'verified', 'check.expiry'])->group(function () {
         Route::get('/v3rnet/api/prefix-tracker/export', [PrefixTrackerController::class, 'exportTxt'])
             ->middleware('throttle:30,1')
             ->name('v3rnet.api.prefix-tracker.export');
+    });
+
+    Route::middleware('admin')->group(function () {
+        Route::resource('users', UserController::class);
+        Route::get('/announcements', [BroadcastMessageController::class, 'index'])->name('announcements.index');
+        Route::post('/announcements', [BroadcastMessageController::class, 'store'])->name('announcements.store');
+        Route::delete('/announcements/{broadcastMessage}', [BroadcastMessageController::class, 'destroy'])->name('announcements.destroy');
     });
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');

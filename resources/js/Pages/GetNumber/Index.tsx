@@ -236,7 +236,7 @@ export default function GetNumberIndex() {
             }))
         );
         if (o.id && !o.is_read) {
-            axios.post(route('v3rnet.api.otps.read', o.id)).catch(() => {});
+            axios.post(route('v3rnet.api.otps.read', o.id)).catch(() => { });
         }
     };
 
@@ -469,13 +469,13 @@ export default function GetNumberIndex() {
         }
         if (targets.length > MAX_BULK_ITEMS) {
             const limitMsg = t(
-                `Maksimal ${MAX_BULK_ITEMS} nomor/prefix dalam sekali Bulk Input (terdeteksi ${targets.length}).`,
-                `Maximum ${MAX_BULK_ITEMS} numbers/prefixes per Bulk Input (detected ${targets.length}).`
+                `Maksimal ${MAX_BULK_ITEMS} nomor/prefix dalam sekali Bulk (terdeteksi ${targets.length}).`,
+                `Maximum ${MAX_BULK_ITEMS} numbers/prefixes per Bulk (detected ${targets.length}).`
             );
             setProvError(limitMsg);
             pushToast({
                 type: 'error',
-                title: t('Batas Bulk Input', 'Bulk Limit Exceeded'),
+                title: t('Batas Bulk', 'Bulk Limit Exceeded'),
                 subtitle: `${targets.length} / ${MAX_BULK_ITEMS}`,
                 detail: limitMsg,
                 durationMs: 4500,
@@ -509,16 +509,16 @@ export default function GetNumberIndex() {
             prev.map((item) =>
                 item.id === id
                     ? {
-                          ...item,
-                          status: 'failed',
-                          error_reason: item.error_reason || t('Ditandai gagal / waktu habis', 'Marked as failed / timeout'),
-                      }
+                        ...item,
+                        status: 'failed',
+                        error_reason: item.error_reason || t('Ditandai gagal / waktu habis', 'Marked as failed / timeout'),
+                    }
                     : item
             )
         );
         const numericId = Number(id);
         if (Number.isInteger(numericId) && numericId > 0) {
-            axios.patch(route('v3rnet.api.numbers.fail', numericId)).catch(() => {});
+            axios.patch(route('v3rnet.api.numbers.fail', numericId)).catch(() => { });
         }
     };
 
@@ -526,7 +526,7 @@ export default function GetNumberIndex() {
         setQueue((prev) => prev.filter((item) => item.id !== id));
         const numericId = Number(id);
         if (Number.isInteger(numericId) && numericId > 0) {
-            axios.delete(route('v3rnet.api.numbers.delete', numericId)).catch(() => {});
+            axios.delete(route('v3rnet.api.numbers.delete', numericId)).catch(() => { });
         }
     };
 
@@ -563,8 +563,8 @@ export default function GetNumberIndex() {
             const resolvedStatus: NumberStatus = hasSuccess
                 ? 'SUCCESS'
                 : q.status === 'failed' || isTimedOut
-                ? 'FAILED'
-                : 'PENDING';
+                    ? 'FAILED'
+                    : 'PENDING';
 
             const latestOtp = matchedOtps[0];
             const rawTs =
@@ -723,11 +723,10 @@ export default function GetNumberIndex() {
                                         setInputMode('single');
                                         setProvError('');
                                     }}
-                                    className={`px-3 py-1 rounded text-[10px] font-black uppercase tracking-wider transition-all ${
-                                        inputMode === 'single'
+                                    className={`px-3 py-1 rounded text-[10px] font-black uppercase tracking-wider transition-all ${inputMode === 'single'
                                             ? 'bg-lime-500 text-neutral-950 shadow-sm'
                                             : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
-                                    }`}
+                                        }`}
                                 >
                                     {t('Tunggal', 'Single')}
                                 </button>
@@ -737,13 +736,12 @@ export default function GetNumberIndex() {
                                         setInputMode('bulk');
                                         setProvError('');
                                     }}
-                                    className={`px-3 py-1 rounded text-[10px] font-black uppercase tracking-wider transition-all ${
-                                        inputMode === 'bulk'
+                                    className={`px-3 py-1 rounded text-[10px] font-black uppercase tracking-wider transition-all ${inputMode === 'bulk'
                                             ? 'bg-lime-500 text-neutral-950 shadow-sm'
                                             : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
-                                    }`}
+                                        }`}
                                 >
-                                    {t('Bulk Input', 'Bulk Input')}
+                                    {t('Bulk', 'Bulk')}
                                 </button>
                             </div>
                         </div>
@@ -769,11 +767,10 @@ export default function GetNumberIndex() {
                                         {t('Daftar Prefix / Nomor (Maks 5 • 1 per baris atau pisah koma)', 'Prefix / Number List (Max 5 • 1 per line or comma)')}
                                     </label>
                                     <span
-                                        className={`text-[10px] font-black px-2 py-0.5 rounded ${
-                                            isBulkOverLimit
+                                        className={`text-[10px] font-black px-2 py-0.5 rounded ${isBulkOverLimit
                                                 ? 'bg-red-500/20 text-red-400 border border-red-500/40'
                                                 : 'bg-lime-500/15 text-lime-500'
-                                        }`}
+                                            }`}
                                     >
                                         {bulkTargets.length} / {MAX_BULK_ITEMS} {t('item', 'items')}
                                     </span>
@@ -799,11 +796,10 @@ export default function GetNumberIndex() {
                                                 key={ms}
                                                 type="button"
                                                 onClick={() => setBulkDelayMs(ms)}
-                                                className={`px-2 py-1 rounded font-black border transition-colors ${
-                                                    bulkDelayMs === ms
+                                                className={`px-2 py-1 rounded font-black border transition-colors ${bulkDelayMs === ms
                                                         ? 'bg-lime-500 text-neutral-950 border-lime-500'
                                                         : 'bg-neutral-100 dark:bg-neutral-950 border-neutral-200 dark:border-neutral-800 text-neutral-400 hover:text-neutral-200'
-                                                }`}
+                                                    }`}
                                             >
                                                 {ms >= 1000 ? `${ms / 1000}s` : `${ms}ms`}
                                             </button>
@@ -844,23 +840,22 @@ export default function GetNumberIndex() {
                         <button
                             type="submit"
                             disabled={provisioning || (inputMode === 'bulk' && isBulkOverLimit)}
-                            className={`w-full py-4 rounded-md font-black text-xs uppercase tracking-[0.2em] flex items-center justify-center gap-2 transition-all shadow-lg ${
-                                provisioning || (inputMode === 'bulk' && isBulkOverLimit)
+                            className={`w-full py-4 rounded-md font-black text-xs uppercase tracking-[0.2em] flex items-center justify-center gap-2 transition-all shadow-lg ${provisioning || (inputMode === 'bulk' && isBulkOverLimit)
                                     ? 'bg-neutral-300 dark:bg-neutral-800 text-neutral-500 cursor-not-allowed shadow-none'
                                     : 'bg-lime-500 hover:bg-lime-400 text-neutral-950 shadow-lime-500/20'
-                            }`}
+                                }`}
                         >
                             {provisioning ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
                             {provisioning
                                 ? bulkProgress
                                     ? t(
-                                          `MEMPROSES ${bulkProgress.done}/${bulkProgress.total}...`,
-                                          `PROCESSING ${bulkProgress.done}/${bulkProgress.total}...`
-                                      )
+                                        `MEMPROSES ${bulkProgress.done}/${bulkProgress.total}...`,
+                                        `PROCESSING ${bulkProgress.done}/${bulkProgress.total}...`
+                                    )
                                     : t('MENGAMBIL NOMOR...', 'REQUESTING NUMBER...')
                                 : inputMode === 'bulk'
-                                ? t('AMBIL SEMUA NOMOR (BULK)', 'REQUEST ALL (BULK)')
-                                : t('AMBIL NOMOR SEKARANG', 'GET NUMBER NOW')}
+                                    ? t('AMBIL SEMUA NOMOR (BULK)', 'REQUEST ALL (BULK)')
+                                    : t('AMBIL NOMOR SEKARANG', 'GET NUMBER NOW')}
                         </button>
                     </form>
                 </div>
@@ -930,19 +925,17 @@ export default function GetNumberIndex() {
                                         key={btn.key}
                                         type="button"
                                         onClick={() => setStatusFilter(btn.key)}
-                                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md border text-[11px] font-black uppercase tracking-wider transition-all ${
-                                            isActive
+                                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md border text-[11px] font-black uppercase tracking-wider transition-all ${isActive
                                                 ? btn.activeClass
                                                 : 'bg-neutral-100 dark:bg-neutral-950 border-neutral-200 dark:border-neutral-800 text-neutral-500 dark:text-neutral-300 hover:border-lime-500/40'
-                                        }`}
+                                            }`}
                                     >
                                         <span>{btn.label}</span>
                                         <span
-                                            className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-black ${
-                                                isActive
+                                            className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-black ${isActive
                                                     ? btn.badgeClass
                                                     : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400'
-                                            }`}
+                                                }`}
                                         >
                                             {statusCounts[btn.key]}
                                         </span>
@@ -958,21 +951,21 @@ export default function GetNumberIndex() {
                                 const badge =
                                     row.status === 'SUCCESS'
                                         ? {
-                                              label: t('BERHASIL', 'SUCCESS'),
-                                              cls: 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400',
-                                              icon: CheckCircle2,
-                                          }
+                                            label: t('BERHASIL', 'SUCCESS'),
+                                            cls: 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400',
+                                            icon: CheckCircle2,
+                                        }
                                         : row.status === 'PENDING'
-                                        ? {
-                                              label: t('MENUNGGU', 'PENDING'),
-                                              cls: 'bg-amber-500/15 border-amber-500/30 text-amber-400',
-                                              icon: Clock,
-                                          }
-                                        : {
-                                              label: t('GAGAL', 'FAILED'),
-                                              cls: 'bg-red-500/15 border-red-500/30 text-red-400',
-                                              icon: XCircle,
-                                          };
+                                            ? {
+                                                label: t('MENUNGGU', 'PENDING'),
+                                                cls: 'bg-amber-500/15 border-amber-500/30 text-amber-400',
+                                                icon: Clock,
+                                            }
+                                            : {
+                                                label: t('GAGAL', 'FAILED'),
+                                                cls: 'bg-red-500/15 border-red-500/30 text-red-400',
+                                                icon: XCircle,
+                                            };
                                 const BadgeIcon = badge.icon;
 
                                 return (
@@ -996,9 +989,9 @@ export default function GetNumberIndex() {
                                                     const latestOtp = row.otp_records[0];
                                                     const relTime = formatRelativeTime(
                                                         (latestOtp?.created_ts && latestOtp.created_ts > 0 ? latestOtp.created_ts : 0) ||
-                                                            latestOtp?.created_at_iso ||
-                                                            row.raw_ts ||
-                                                            row.timestamp,
+                                                        latestOtp?.created_at_iso ||
+                                                        row.raw_ts ||
+                                                        row.timestamp,
                                                         nowMs,
                                                         t
                                                     );
@@ -1006,11 +999,10 @@ export default function GetNumberIndex() {
                                                     const isJustNow = relTime === 'now' || relTime === 'baru saja';
                                                     return (
                                                         <span
-                                                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold ${
-                                                                isJustNow
+                                                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold ${isJustNow
                                                                     ? 'bg-lime-500/15 text-lime-500 border border-lime-500/30'
                                                                     : 'bg-neutral-200/70 dark:bg-neutral-800/90 text-neutral-500 dark:text-neutral-400'
-                                                            }`}
+                                                                }`}
                                                         >
                                                             <Clock size={10} />
                                                             {relTime}
@@ -1073,13 +1065,12 @@ export default function GetNumberIndex() {
                                                         <div
                                                             key={`${o.nid}-${idx}`}
                                                             onClick={() => markOtpAsSeen(o)}
-                                                            className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 transition-all duration-200 ${
-                                                                isFreshUnread
+                                                            className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 transition-all duration-200 ${isFreshUnread
                                                                     ? 'bg-lime-500/[0.08] dark:bg-lime-500/[0.09] border-lime-500/50 hover:border-lime-400 hover:bg-lime-500/[0.15] hover:shadow-md hover:shadow-lime-500/15 cursor-pointer'
                                                                     : isNewest
-                                                                    ? 'bg-neutral-50/80 dark:bg-neutral-900/60 border-neutral-200/80 dark:border-neutral-800'
-                                                                    : 'bg-neutral-100/60 dark:bg-neutral-950/60 border-neutral-200/70 dark:border-neutral-800/70 opacity-75'
-                                                            }`}
+                                                                        ? 'bg-neutral-50/80 dark:bg-neutral-900/60 border-neutral-200/80 dark:border-neutral-800'
+                                                                        : 'bg-neutral-100/60 dark:bg-neutral-950/60 border-neutral-200/70 dark:border-neutral-800/70 opacity-75'
+                                                                }`}
                                                         >
                                                             <div className="min-w-0 space-y-1">
                                                                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1108,8 +1099,8 @@ export default function GetNumberIndex() {
                                                                             {(() => {
                                                                                 const otpRel = formatRelativeTime(
                                                                                     (o.created_ts && o.created_ts > 0 ? o.created_ts : 0) ||
-                                                                                        o.created_at_iso ||
-                                                                                        o.created_at,
+                                                                                    o.created_at_iso ||
+                                                                                    o.created_at,
                                                                                     nowMs,
                                                                                     t
                                                                                 );
@@ -1119,13 +1110,12 @@ export default function GetNumberIndex() {
                                                                     )}
                                                                 </div>
                                                                 <p
-                                                                    className={`text-xs font-mono break-all ${
-                                                                        isFreshUnread
+                                                                    className={`text-xs font-mono break-all ${isFreshUnread
                                                                             ? 'text-neutral-900 dark:text-neutral-100 font-semibold'
                                                                             : isNewest
-                                                                            ? 'text-neutral-700 dark:text-neutral-300'
-                                                                            : 'text-neutral-500 dark:text-neutral-400'
-                                                                    }`}
+                                                                                ? 'text-neutral-700 dark:text-neutral-300'
+                                                                                : 'text-neutral-500 dark:text-neutral-400'
+                                                                        }`}
                                                                 >
                                                                     {o.otp}
                                                                 </p>
@@ -1143,13 +1133,12 @@ export default function GetNumberIndex() {
                                                                         markOtpAsSeen(o);
                                                                         handleCopy(o.extracted_code!, `otp-${row.id}-${idx}`);
                                                                     }}
-                                                                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-mono text-xs font-black flex-shrink-0 transition-all ${
-                                                                        isFreshUnread
+                                                                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-mono text-xs font-black flex-shrink-0 transition-all ${isFreshUnread
                                                                             ? 'bg-gradient-to-r from-red-500 via-orange-500 to-amber-500 text-white shadow-md hover:brightness-110'
                                                                             : isNewest
-                                                                            ? 'bg-neutral-800 dark:bg-neutral-800 text-neutral-200 hover:bg-neutral-700'
-                                                                            : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-300 dark:hover:bg-neutral-700'
-                                                                    }`}
+                                                                                ? 'bg-neutral-800 dark:bg-neutral-800 text-neutral-200 hover:bg-neutral-700'
+                                                                                : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-300 dark:hover:bg-neutral-700'
+                                                                        }`}
                                                                     title={t('Salin Kode OTP', 'Copy OTP Code')}
                                                                 >
                                                                     {o.extracted_code}

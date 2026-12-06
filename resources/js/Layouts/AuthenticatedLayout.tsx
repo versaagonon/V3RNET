@@ -15,12 +15,14 @@ import {
     Sun,
     Moon,
     ChevronDown,
+    Megaphone,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import ApplicationLogo from '@/Components/ApplicationLogo';
 import PwaControls from '@/Components/PwaControls';
+import NotificationBellModal from '@/Components/NotificationBellModal';
 import { LiquidGlass } from '@liquidglass/react';
 import { useLang } from '@/lib/i18n';
 import { syncThemeColorMeta } from '@/lib/pwa';
@@ -72,7 +74,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
         { name: t('List Prefix', 'List Prefix'), shortName: t('Prefix', 'Prefix'), icon: Globe, href: route('ranges'), active: route().current('ranges'), badge: '' },
     ];
 
-    if (user?.is_admin) {
+    if (user?.is_admin || user?.role === 'vvip') {
         navItems.push({ name: t('Tracker Prefix', 'Prefix Tracker'), shortName: t('Tracker', 'Tracker'), icon: Radar, href: route('prefix-tracker'), active: route().current('prefix-tracker'), badge: '30S' });
     }
 
@@ -80,6 +82,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
 
     if (user?.is_admin) {
         navItems.push({ name: t('Pengguna', 'Users'), shortName: t('User', 'Users'), icon: Users, href: route('users.index'), active: route().current('users.*'), badge: '' });
+        navItems.push({ name: t('Siaran Pesan', 'Broadcast'), shortName: t('Siaran', 'Broadcast'), icon: Megaphone, href: route('announcements.index'), active: route().current('announcements.*'), badge: '' });
     }
 
     const mobileDockItems = navItems.slice(0, 5);
@@ -146,6 +149,8 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                             >
                                 {isDarkMode ? <Sun size={17} /> : <Moon size={17} />}
                             </button>
+
+                            <NotificationBellModal />
 
                             {/* Mobile Quick Account Button (Profile, Admin Users, Logout) */}
                             <button
@@ -259,20 +264,37 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                 </Link>
 
                                 {user?.is_admin && (
-                                    <Link
-                                        href={route('users.index')}
-                                        prefetch
-                                        onClick={() => setShowMobileAccount(false)}
-                                        className={cn(
-                                            'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
-                                            route().current('users.*')
-                                                ? 'bg-lime-500 text-neutral-950'
-                                                : 'text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
-                                        )}
-                                    >
-                                        <Users size={15} />
-                                        {t('Kelola Pengguna', 'Manage Users')}
-                                    </Link>
+                                    <>
+                                        <Link
+                                            href={route('users.index')}
+                                            prefetch
+                                            onClick={() => setShowMobileAccount(false)}
+                                            className={cn(
+                                                'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
+                                                route().current('users.*')
+                                                    ? 'bg-lime-500 text-neutral-950'
+                                                    : 'text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                                            )}
+                                        >
+                                            <Users size={15} />
+                                            {t('Kelola Pengguna', 'Manage Users')}
+                                        </Link>
+
+                                        <Link
+                                            href={route('announcements.index')}
+                                            prefetch
+                                            onClick={() => setShowMobileAccount(false)}
+                                            className={cn(
+                                                'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
+                                                route().current('announcements.*')
+                                                    ? 'bg-lime-500 text-neutral-950'
+                                                    : 'text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                                            )}
+                                        >
+                                            <Megaphone size={15} />
+                                            {t('Siaran Pesan', 'Broadcast')}
+                                        </Link>
+                                    </>
                                 )}
                             </div>
 

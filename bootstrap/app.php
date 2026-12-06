@@ -17,6 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'check.expiry' => \App\Http\Middleware\CheckAccountExpiry::class,
             'admin' => \App\Http\Middleware\AdminMiddleware::class,
+            'admin_or_vvip' => \App\Http\Middleware\AdminOrVvipMiddleware::class,
         ]);
 
         $middleware->web(append: [

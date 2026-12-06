@@ -269,11 +269,11 @@ class ZenexApiService
     public function provisionNumberForUser(int $userId, string $range, bool $isNational = false, bool $removePlus = false): array
     {
         $cleanRange = trim($range);
-        $res = $this->provisionNumber($cleanRange, $isNational, $removePlus);
-
         if ($cleanRange === '') {
-            return $res;
+            return $this->provisionNumber($cleanRange, $isNational, $removePlus);
         }
+
+        $res = $this->provisionWithSmartWildcard($cleanRange, $isNational, $removePlus);
 
         if ($res['ok'] && !empty($res['data'])) {
             $d = $res['data'];
@@ -302,6 +302,74 @@ class ZenexApiService
             // the frontend displays a floating notification popup instead.
             $res['skip_queue'] = true;
             $res['range_used'] = $cleanRange;
+        }
+
+        return $res;
+    }
+
+    /**
+     * Supports middle/single 'X' pattern masks (e.g. 960999999X99) and partial numeric prefixes
+     * (e.g. 960999999 -> fallback 960999999XXX) when the raw input is rejected as Invalid Range.
+     */
+    protected function provisionWithSmartWildcard(string $cleanRange, bool $isNational, bool $removePlus): array
+    {
+        $normalized = ltrim($cleanRange, '+');
+
+        // Case 1: Single 'X' wildcard in the middle or end (e.g. 960999999X99)
+        if (substr_count(strtoupper($normalized), 'X') === 1 && !str_ends_with(strtoupper($normalized), 'XXX')) {
+            // Try raw first in case upstream handles it natively
+            $firstTry = $this->provisionNumber($cleanRange, $isNational, $removePlus);
+            if ($firstTry['ok'] && !empty($firstTry['data'])) {
+                return $firstTry;
+            }
+
+            $digits = range(0, 9);
+            shuffle($digits);
+            $maxProbes = 5;
+            $lastRes = $firstTry;
+
+            foreach (array_slice($digits, 0, $maxProbes) as $digit) {
+                $candidate = preg_replace('/x/i', (string) $digit, $cleanRange, 1) ?? $cleanRange;
+                $probe = $this->provisionNumber($candidate, $isNational, $removePlus);
+                if ($probe['ok'] && !empty($probe['data'])) {
+                    return $probe;
+                }
+                $lastRes = $probe;
+            }
+
+            return $lastRes;
+        }
+
+        // Default direct request
+        $res = $this->provisionNumber($cleanRange, $isNational, $removePlus);
+        if ($res['ok'] && !empty($res['data'])) {
+            return $res;
+        }
+
+        // Case 2: Pure digits (short/incomplete prefix like 960999999 without 'XXX')
+        $msgLower = strtolower((string) ($res['message'] ?? ''));
+        if (
+            preg_match('/^\+?\d{4,13}$/', $cleanRange)
+            && (str_contains($msgLower, 'invalid') || str_contains($msgLower, 'range') || str_contains($msgLower, 'stock'))
+        ) {
+            // Try appending 'XXX' range wildcard first
+            $fallback = $this->provisionNumber($cleanRange . 'XXX', $isNational, $removePlus);
+            if ($fallback['ok'] && !empty($fallback['data'])) {
+                return $fallback;
+            }
+
+            // If 8+ digits (likely missing 1 trailing digit, e.g. 960999999), probe up to 4 random trailing digits
+            $digitsOnly = ltrim($cleanRange, '+');
+            if (strlen($digitsOnly) >= 8) {
+                $pool = range(0, 9);
+                shuffle($pool);
+                foreach (array_slice($pool, 0, 4) as $d) {
+                    $probe = $this->provisionNumber($cleanRange . $d, $isNational, $removePlus);
+                    if ($probe['ok'] && !empty($probe['data'])) {
+                        return $probe;
+                    }
+                }
+            }
         }
 
         return $res;

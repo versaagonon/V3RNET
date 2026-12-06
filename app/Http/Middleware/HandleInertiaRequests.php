@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Http\Controllers\BroadcastMessageController;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -46,6 +47,7 @@ class HandleInertiaRequests extends Middleware
                     'expired_at' => $user->expired_at?->toIso8601String(),
                 ] : null,
             ],
+            'notifications' => fn () => BroadcastMessageController::buildPayloadForUser($user),
         ];
     }
 }

@@ -18,6 +18,7 @@ class PrefixTrackerController extends Controller
 
     public function index(Request $request): Response
     {
+        $this->ensureAuthorized($request);
         $date = $this->sanitizeDate($request->query('date'));
 
         return Inertia::render('PrefixTracker/Index', [
@@ -27,6 +28,7 @@ class PrefixTrackerController extends Controller
 
     public function apiSnapshot(Request $request): JsonResponse
     {
+        $this->ensureAuthorized($request);
         $date = $this->sanitizeDate($request->query('date'));
 
         // Opportunistic 30-second standby sync (non-blocking if another worker holds the lock)
@@ -37,6 +39,7 @@ class PrefixTrackerController extends Controller
 
     public function apiForceSync(Request $request): JsonResponse
     {
+        $this->ensureAuthorized($request);
         $date = $this->sanitizeDate($request->input('date') ?? $request->query('date'));
         $syncResult = $this->tracker->syncIfDue(0, true, 'manual-sync');
 
@@ -49,6 +52,7 @@ class PrefixTrackerController extends Controller
 
     public function exportTxt(Request $request): SymfonyResponse
     {
+        $this->ensureAuthorized($request);
         $date = $this->sanitizeDate($request->query('date'))
             ?? Carbon::now(PrefixTrackerService::TZ)->format('Y-m-d');
         $service = trim((string) $request->query('service', 'ALL'));
@@ -65,6 +69,14 @@ class PrefixTrackerController extends Controller
             'Content-Disposition' => "attachment; filename=\"{$filename}\"",
             'Cache-Control' => 'no-store, no-cache, must-revalidate',
         ]);
+    }
+
+    private function ensureAuthorized(Request $request): void
+    {
+        $user = $request->user();
+        if (! $user || (! $user->is_admin && strtolower(trim((string) $user->role)) !== 'vvip')) {
+            abort(404);
+        }
     }
 
     private function sanitizeDate(mixed $raw): ?string

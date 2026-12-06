@@ -11,10 +11,29 @@ export interface User {
     role?: 'admin' | 'vvip' | 'user' | string;
 }
 
+export interface NotificationItem {
+    id: number;
+    title: string;
+    body: string;
+    category: 'info' | 'update' | 'important' | 'maintenance' | string;
+    target_audience: 'all' | 'vvip' | 'user' | string;
+    is_pinned: boolean;
+    is_read: boolean;
+    sender_name: string;
+    created_at_iso?: string | null;
+    created_ts: number;
+}
+
+export interface NotificationPayload {
+    unread_count: number;
+    items: NotificationItem[];
+}
+
 export type PageProps<
     T extends Record<string, unknown> = Record<string, unknown>,
 > = T & {
     auth: {
         user: User;
     };
+    notifications?: NotificationPayload;
 };

@@ -113,18 +113,18 @@ export default function Dashboard() {
 
  <div className="space-y-8">
  {/* Live KPI Cards */}
- <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+ <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
  {statCards.map((st, idx) => (
  <div
  key={idx}
- className="p-6 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-lime-500/30 transition-all"
+ className="p-4 sm:p-6 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-lime-500/30 transition-all min-w-0"
  >
- <div className="flex items-center gap-2.5 mb-3">
- <st.icon className={`w-5 h-5 flex-shrink-0 ${st.accent}`} />
- <span className="text-sm font-black uppercase tracking-wider text-neutral-400 leading-none">{st.sub}</span>
+ <div className="flex items-center gap-2 sm:gap-2.5 mb-2 sm:mb-3 min-w-0">
+ <st.icon className={`w-4 h-4 sm:w-5 sm:h-5 flex-shrink-0 ${st.accent}`} />
+ <span className="text-[11px] sm:text-sm font-black uppercase tracking-wider text-neutral-400 leading-none truncate">{st.sub}</span>
  </div>
- <p className="text-[10px] font-black uppercase tracking-widest text-neutral-500 mb-1">{st.label}</p>
- <p className="text-3xl font-black italic tracking-tighter">{st.value.toLocaleString()}</p>
+ <p className="text-[9px] sm:text-[10px] font-black uppercase tracking-widest text-neutral-500 mb-1 truncate">{st.label}</p>
+ <p className="text-2xl sm:text-3xl font-black italic tracking-tighter truncate">{st.value.toLocaleString()}</p>
  </div>
  ))}
  </div>
