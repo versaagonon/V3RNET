@@ -5,6 +5,7 @@ export interface User {
     email: string;
     email_verified_at?: string;
     phone_number?: string;
+    avatar_url?: string | null;
     expired_at?: string;
     is_admin: boolean;
     role?: 'admin' | 'vvip' | 'user' | string;

@@ -4,6 +4,7 @@ import { Head, Link, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import ServiceLogo from '@/Components/ServiceLogo';
 import CountryFlag from '@/Components/CountryFlag';
+import StyledSelect from '@/Components/StyledSelect';
 import { useLang } from '@/lib/i18n';
 import {
  ArrowUpRight,
@@ -175,15 +176,18 @@ export default function RangesIndex() {
  />
  </div>
 
- <select
- value={sortBy}
- onChange={(e) => setSortBy(e.target.value as 'hits' | 'service' | 'prefix')}
- className="px-4 py-3 rounded-md bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-xs font-black uppercase tracking-wider outline-none focus:ring-2 focus:ring-lime-500"
- >
- <option value="hits">{t('Urutkan: Hit Terbanyak', 'Sort: Most Hits')}</option>
- <option value="service">{t('Urutkan: Aplikasi (A–Z)', 'Sort: Service (A–Z)')}</option>
- <option value="prefix">{t('Urutkan: Prefix', 'Sort: Prefix')}</option>
- </select>
+ <StyledSelect
+  value={sortBy}
+  onChange={(val) => setSortBy(val as 'hits' | 'service' | 'prefix')}
+  align="right"
+  className="w-full sm:w-auto"
+  buttonClassName="!py-3"
+  options={[
+   { value: 'hits', label: t('Urutkan: Hit Terbanyak', 'Sort: Most Hits') },
+   { value: 'service', label: t('Urutkan: Aplikasi (A–Z)', 'Sort: Service (A–Z)') },
+   { value: 'prefix', label: t('Urutkan: Prefix', 'Sort: Prefix') },
+  ]}
+ />
  </div>
 
  <div className="flex flex-wrap gap-2">

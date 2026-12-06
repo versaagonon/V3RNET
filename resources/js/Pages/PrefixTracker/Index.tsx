@@ -4,6 +4,8 @@ import { Head, Link, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import ServiceLogo from '@/Components/ServiceLogo';
 import CountryFlag from '@/Components/CountryFlag';
+import StyledSelect from '@/Components/StyledSelect';
+import StyledDatePicker from '@/Components/StyledDatePicker';
 import { useLang } from '@/lib/i18n';
 import {
  ArrowUpRight,
@@ -585,12 +587,11 @@ export default function PrefixTrackerIndex() {
      </div>
 
      <div className="flex items-center gap-2 flex-shrink-0">
-      <input
-       type="date"
+      <StyledDatePicker
        value={selectedDate}
        max={snapshot.today_wib}
-       onChange={(e) => handleDateChange(e.target.value)}
-       className="px-3 py-1.5 rounded-md bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-xs font-mono font-bold text-neutral-800 dark:text-neutral-200 outline-none focus:ring-2 focus:ring-lime-500"
+       onChange={handleDateChange}
+       todayLabel={t('Hari Ini', 'Today')}
       />
       <span className="text-[11px] font-mono font-bold text-neutral-400">
        WIB {snapshot.now_wib}
@@ -599,7 +600,7 @@ export default function PrefixTrackerIndex() {
     </div>
 
     {/* 2. Daily KPI Summary Cards */}
-    <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
      <div className="p-4 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
       <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-neutral-400">
        <span>{t('Total Prefix Harian', 'Daily Unique Prefixes')}</span>
@@ -615,24 +616,6 @@ export default function PrefixTrackerIndex() {
       </div>
       <p className="mt-1 text-[10px] font-bold text-neutral-400">
        +{snapshot.summary.new_last_5m} {t('baru dalam 5 menit terakhir', 'new in last 5 mins')}
-      </p>
-     </div>
-
-     <div className="p-4 rounded-md bg-white dark:bg-neutral-900 border border-cyan-500/30">
-      <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-cyan-400">
-       <span>{t('Nomor > Prefix', 'Captured Numbers')}</span>
-       <PhoneCall size={14} className="text-cyan-400" />
-      </div>
-      <div className="mt-2 flex items-baseline gap-2">
-       <span className="text-2xl font-black text-cyan-400 font-mono">
-        {snapshot.summary.captured_numbers_count}
-       </span>
-       <span className="text-[11px] font-bold text-emerald-400">
-        {snapshot.summary.full_numbers_count} full
-       </span>
-      </div>
-      <p className="mt-1 text-[10px] font-bold text-neutral-400">
-       {snapshot.summary.extended_numbers_count} {t('sub-prefix / masked ekstra', 'extended / masked')}
       </p>
      </div>
 
@@ -690,19 +673,20 @@ export default function PrefixTrackerIndex() {
         {t('Negara Hit Tertinggi (Klik untuk Filter)', 'Top Hit-Rate Countries (Click to Filter)')}
        </span>
        <div className="flex items-center gap-2">
-        <select
+        <StyledSelect
          value={hitratePlatform}
-         onChange={(e) => setHitratePlatform(e.target.value)}
-         aria-label={t('Filter Platform Hit-Rate', 'Filter Hit-Rate Platform')}
-         className="px-2.5 py-1 rounded bg-neutral-100 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[10px] font-black uppercase tracking-wider text-neutral-700 dark:text-neutral-200 focus:ring-1 focus:ring-lime-500 outline-none cursor-pointer"
-        >
-         <option value="ALL">{t('Semua Platform', 'All Platforms')}</option>
-         {snapshot.service_breakdown.map((s) => (
-          <option key={`hr-${s.service}`} value={s.service}>
-           {s.service} ({s.total_hits})
-          </option>
-         ))}
-        </select>
+         onChange={setHitratePlatform}
+         align="right"
+         buttonClassName="!px-2.5 !py-1.5 !text-[10px]"
+         options={[
+          { value: 'ALL', label: t('Semua Platform', 'All Platforms') },
+          ...snapshot.service_breakdown.map((s) => ({
+           value: s.service,
+           label: s.service,
+           badge: s.total_hits,
+          })),
+         ]}
+        />
         {selectedCountry !== 'ALL' && (
          <button
           onClick={() => setSelectedCountry('ALL')}
@@ -851,17 +835,19 @@ export default function PrefixTrackerIndex() {
        />
       </div>
 
-      <select
+      <StyledSelect
        value={sortBy}
-       onChange={(e) => setSortBy(e.target.value as SortOption)}
-       className="px-4 py-2.5 rounded-md bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-xs font-black uppercase tracking-wider outline-none focus:ring-2 focus:ring-lime-500"
-      >
-       <option value="last_active">{t('Urut: Last Detect Terbaru', 'Sort: Latest Activity')}</option>
-       <option value="hits">{t('Urut: Total Hit Terbanyak', 'Sort: Most Total Hits')}</option>
-       <option value="first_seen">{t('Urut: Baru Kedetect (Mulai WIB)', 'Sort: Newest First Seen')}</option>
-       <option value="numbers">{t('Urut: Nomor (>Prefix) Terbanyak', 'Sort: Most Captured Numbers')}</option>
-       <option value="prefix">{t('Urut: Prefix (A-Z)', 'Sort: Prefix (A-Z)')}</option>
-      </select>
+       onChange={(val) => setSortBy(val as SortOption)}
+       align="right"
+       className="w-full md:w-auto"
+       options={[
+        { value: 'last_active', label: t('Urut: Last Detect Terbaru', 'Sort: Latest Activity') },
+        { value: 'hits', label: t('Urut: Total Hit Terbanyak', 'Sort: Most Total Hits') },
+        { value: 'first_seen', label: t('Urut: Baru Kedetect (Mulai WIB)', 'Sort: Newest First Seen') },
+        { value: 'numbers', label: t('Urut: Nomor (>Prefix) Terbanyak', 'Sort: Most Captured Numbers') },
+        { value: 'prefix', label: t('Urut: Prefix (A-Z)', 'Sort: Prefix (A-Z)') },
+       ]}
+      />
      </div>
 
      {/* Service Chips */}

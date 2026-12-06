@@ -27,19 +27,20 @@ class UserController extends Controller
             })
             ->count();
 
-        $totalRequests = UserNumber::whereHas('user', static fn ($q) => $q->where('is_admin', false))->count();
-        $totalSuccess = UserNumber::where('status', 'success')
-            ->whereHas('user', static fn ($q) => $q->where('is_admin', false))
-            ->count();
-        $totalOtps = UserOtp::whereHas('user', static fn ($q) => $q->where('is_admin', false))->count();
+        $totalRequests = UserNumber::count();
+        $totalSuccess = UserNumber::where('status', 'success')->count();
+        $totalOtps = UserOtp::count();
 
         $users = User::where('id', '!=', auth()->id())
-            ->select(['id', 'name', 'username', 'email', 'phone_number', 'is_admin', 'role', 'expired_at', 'created_at'])
+            ->select(['id', 'name', 'username', 'email', 'phone_number', 'avatar_path', 'is_admin', 'role', 'expired_at', 'created_at'])
             ->withCount([
                 'numbers as total_requests_count',
                 'numbers as total_success_count' => static fn ($q) => $q->where('status', 'success'),
+                'numbers as total_failed_count' => static fn ($q) => $q->where('status', 'failed'),
+                'numbers as total_pending_count' => static fn ($q) => $q->where('status', 'pending'),
                 'otps as total_otps_count',
             ])
+            ->withMax('numbers', 'requested_at')
             ->latest('id')
             ->get();
 

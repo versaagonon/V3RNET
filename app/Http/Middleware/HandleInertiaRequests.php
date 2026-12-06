@@ -40,6 +40,7 @@ class HandleInertiaRequests extends Middleware
                     'username' => $user->username,
                     'email' => $user->email,
                     'phone_number' => $user->phone_number,
+                    'avatar_url' => $user->avatar_url,
                     'is_admin' => (bool) $user->is_admin,
                     'role' => $user->is_admin ? 'admin' : ($user->role ?: 'user'),
                     'expired_at' => $user->expired_at?->toIso8601String(),

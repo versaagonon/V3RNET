@@ -80,6 +80,7 @@ interface UnifiedNumberRow {
     status: NumberStatus;
     error_reason?: string;
     timestamp: string;
+    raw_ts: number;
     otp_records: OtpItem[];
     is_local_queue: boolean;
 }
@@ -156,11 +157,11 @@ function formatLocalTimestamp(val: string | undefined, tz: string, fallback = ''
 }
 
 function formatRelativeTime(
-    val: string | undefined,
+    val: string | number | undefined,
     nowMs: number,
     t: (id: string, en: string) => string
 ): string {
-    const ts = parseOtpTimeMs(val);
+    const ts = typeof val === 'number' ? val : parseOtpTimeMs(val);
     if (!ts) return '';
     const diffSec = Math.floor((nowMs - ts) / 1000);
     if (diffSec < 30) return t('baru saja', 'now');
@@ -565,6 +566,13 @@ export default function GetNumberIndex() {
                 ? 'FAILED'
                 : 'PENDING';
 
+            const latestOtp = matchedOtps[0];
+            const rawTs =
+                (latestOtp?.created_ts && latestOtp.created_ts > 0 ? latestOtp.created_ts : 0) ||
+                parseOtpTimeMs(latestOtp?.created_at_iso || latestOtp?.created_at) ||
+                q.requested_ts ||
+                parseOtpTimeMs(q.requested_at_iso || q.requested_at);
+
             rows.push({
                 id: q.id,
                 digits,
@@ -582,6 +590,7 @@ export default function GetNumberIndex() {
                     userTz,
                     matchedOtps[0]?.created_at || q.requested_at
                 ),
+                raw_ts: rawTs,
                 otp_records: matchedOtps,
                 is_local_queue: true,
             });
@@ -610,7 +619,10 @@ export default function GetNumberIndex() {
                 country: first.country,
                 operator: first.operator,
                 status: 'SUCCESS',
-                timestamp: first.created_at,
+                timestamp: formatLocalTimestamp(first.created_at_iso || first.created_at, userTz, first.created_at),
+                raw_ts:
+                    (first.created_ts && first.created_ts > 0 ? first.created_ts : 0) ||
+                    parseOtpTimeMs(first.created_at_iso || first.created_at),
                 otp_records: dedupedList,
                 is_local_queue: false,
             });
@@ -983,7 +995,10 @@ export default function GetNumberIndex() {
                                                 {(() => {
                                                     const latestOtp = row.otp_records[0];
                                                     const relTime = formatRelativeTime(
-                                                        latestOtp?.created_at_iso || latestOtp?.created_at || row.timestamp,
+                                                        (latestOtp?.created_ts && latestOtp.created_ts > 0 ? latestOtp.created_ts : 0) ||
+                                                            latestOtp?.created_at_iso ||
+                                                            row.raw_ts ||
+                                                            row.timestamp,
                                                         nowMs,
                                                         t
                                                     );
@@ -1092,7 +1107,9 @@ export default function GetNumberIndex() {
                                                                             )}
                                                                             {(() => {
                                                                                 const otpRel = formatRelativeTime(
-                                                                                    o.created_at_iso || o.created_at,
+                                                                                    (o.created_ts && o.created_ts > 0 ? o.created_ts : 0) ||
+                                                                                        o.created_at_iso ||
+                                                                                        o.created_at,
                                                                                     nowMs,
                                                                                     t
                                                                                 );

@@ -154,8 +154,16 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                 className="lg:hidden inline-flex items-center gap-1 pl-1 pr-1.5 py-1 rounded-full bg-lime-500/15 border border-lime-500/35 text-lime-500 active:scale-95 transition-all"
                                 aria-label={t('Menu Akun', 'Account Menu')}
                             >
-                                <span className="w-6 h-6 rounded-full bg-lime-500/20 flex items-center justify-center">
-                                    <UserIcon className="w-3.5 h-3.5" />
+                                <span className="w-6 h-6 rounded-full bg-lime-500/20 flex items-center justify-center overflow-hidden">
+                                    {user?.avatar_url ? (
+                                        <img
+                                            src={user.avatar_url}
+                                            alt={user.name}
+                                            className="w-full h-full object-cover"
+                                        />
+                                    ) : (
+                                        <UserIcon className="w-3.5 h-3.5" />
+                                    )}
                                 </span>
                                 <ChevronDown size={12} className={cn('transition-transform duration-200', showMobileAccount && 'rotate-180')} />
                             </button>
@@ -183,8 +191,16 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                             : t('Operator', 'Operator')}
                                     </span>
                                 </div>
-                                <div className="w-7 h-7 rounded-full bg-lime-500/15 flex items-center justify-center border border-lime-500/30">
-                                    <UserIcon className="text-lime-500 w-3.5 h-3.5" />
+                                <div className="w-8 h-8 rounded-full bg-lime-500/15 flex items-center justify-center border border-lime-500/30 overflow-hidden">
+                                    {user?.avatar_url ? (
+                                        <img
+                                            src={user.avatar_url}
+                                            alt={user.name}
+                                            className="w-full h-full object-cover"
+                                        />
+                                    ) : (
+                                        <UserIcon className="text-lime-500 w-4 h-4" />
+                                    )}
                                 </div>
                             </div>
                         </div>

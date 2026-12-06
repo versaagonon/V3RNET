@@ -24,6 +24,7 @@ class User extends Authenticatable
         'email',
         'password',
         'phone_number',
+        'avatar_path',
         'expired_at',
         'is_admin',
         'role',
@@ -58,6 +59,17 @@ class User extends Authenticatable
     {
         if (!$this->expired_at) return false;
         return now()->isAfter($this->expired_at);
+    }
+
+    protected $appends = ['avatar_url'];
+
+    public function getAvatarUrlAttribute(): ?string
+    {
+        if (! $this->avatar_path) {
+            return null;
+        }
+
+        return '/' . ltrim($this->avatar_path, '/');
     }
 
     public function numbers()
