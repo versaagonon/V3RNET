@@ -8,8 +8,11 @@ import {
     AlertCircle,
     Check,
     CheckCircle2,
+    ChevronLeft,
+    ChevronRight,
     Clock,
     Copy,
+    Download,
     Inbox,
     Loader2,
     Phone,
@@ -37,6 +40,7 @@ interface ProvisionedNumber {
     error_reason?: string;
     range_used: string;
     requested_at: string;
+    requested_at_iso?: string;
     requested_ts: number;
     otp_records?: OtpItem[];
 }
@@ -50,7 +54,19 @@ interface OtpItem {
     country: string;
     operator: string;
     created_at: string;
+    created_at_iso?: string;
+    created_ts?: number;
     is_read?: boolean;
+}
+
+interface ArchiveMeta {
+    selected_date: string;
+    today_date: string;
+    is_today: boolean;
+    prev_date: string;
+    next_date: string | null;
+    display_label: string;
+    timezone: string;
 }
 
 interface UnifiedNumberRow {
@@ -93,11 +109,70 @@ function otpContentKey(o: OtpItem): string {
     return `${digits}|${code}`;
 }
 
+function getUserTimeZone(): string {
+    try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jakarta';
+    } catch {
+        return 'Asia/Jakarta';
+    }
+}
+
 function parseOtpTimeMs(val?: string): number {
     if (!val) return 0;
-    const normalized = val.includes('T') ? val : val.replace(' ', 'T');
+    let normalized = val.trim();
+    if (!normalized.includes('T')) {
+        normalized = normalized.replace(' ', 'T');
+    }
+    if (!/[zZ]|[+-]\d{2}:?\d{2}$/.test(normalized)) {
+        normalized += 'Z';
+    }
     const ts = Date.parse(normalized);
     return Number.isNaN(ts) ? 0 : ts;
+}
+
+function formatLocalTimestamp(val: string | undefined, tz: string, fallback = ''): string {
+    const ts = parseOtpTimeMs(val);
+    if (!ts) return fallback || val || '';
+    try {
+        const parts = new Intl.DateTimeFormat('en-CA', {
+            timeZone: tz,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false,
+        }).formatToParts(new Date(ts));
+        const map: Record<string, string> = {};
+        parts.forEach((p) => {
+            map[p.type] = p.value;
+        });
+        const hr = map.hour === '24' ? '00' : map.hour;
+        return `${map.year}-${map.month}-${map.day} ${hr}:${map.minute}:${map.second}`;
+    } catch {
+        return fallback || val || '';
+    }
+}
+
+function formatRelativeTime(
+    val: string | undefined,
+    nowMs: number,
+    t: (id: string, en: string) => string
+): string {
+    const ts = parseOtpTimeMs(val);
+    if (!ts) return '';
+    const diffSec = Math.floor((nowMs - ts) / 1000);
+    if (diffSec < 30) return t('baru saja', 'now');
+    if (diffSec < 60) return t(`${diffSec}d lalu`, `${diffSec}s ago`);
+    const mins = Math.floor(diffSec / 60);
+    if (mins < 60) return t(`${mins}m lalu`, `${mins}m ago`);
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) {
+        return t(`${hours} jam lalu`, hours === 1 ? '1 hour ago' : `${hours} hours ago`);
+    }
+    const days = Math.floor(hours / 24);
+    return t(`${days} hari lalu`, days === 1 ? '1 day ago' : `${days} days ago`);
 }
 
 function mergeOtpLists(incoming: OtpItem[], existing: OtpItem[]): OtpItem[] {
@@ -175,7 +250,20 @@ export default function GetNumberIndex() {
     const [copiedKey, setCopiedKey] = useState<string>('');
     const [showClearConfirm, setShowClearConfirm] = useState<boolean>(false);
     const [clearingAll, setClearingAll] = useState<boolean>(false);
+    const [nowMs, setNowMs] = useState<number>(() => Date.now());
     const [toasts, setToasts] = useState<FloatingToastItem[]>([]);
+    const userTz = useMemo(() => getUserTimeZone(), []);
+    const [archive, setArchive] = useState<ArchiveMeta>(() => ({
+        selected_date: initialOtps?.archive?.selected_date || '',
+        today_date: initialOtps?.archive?.today_date || '',
+        is_today: initialOtps?.archive?.is_today ?? true,
+        prev_date: initialOtps?.archive?.prev_date || '',
+        next_date: initialOtps?.archive?.next_date ?? null,
+        display_label: initialOtps?.archive?.display_label || t('Hari Ini', 'Today'),
+        timezone: initialOtps?.archive?.timezone || getUserTimeZone(),
+    }));
+    const selectedDateRef = useRef<string>(initialOtps?.archive?.selected_date || '');
+    const isTodayRef = useRef<boolean>(initialOtps?.archive?.is_today ?? true);
 
     const dismissToast = useCallback((id: string) => {
         setToasts((prev) => prev.filter((item) => item.id !== id));
@@ -203,18 +291,30 @@ export default function GetNumberIndex() {
 
     const otpInFlightRef = useRef<boolean>(false);
 
-    const pollOtps = async () => {
+    const pollOtps = async (targetDate?: string) => {
         if (otpInFlightRef.current) return;
         otpInFlightRef.current = true;
         setOtpPolling(true);
+        const dateParam = typeof targetDate === 'string' ? targetDate : selectedDateRef.current;
         try {
-            const resp = await axios.get(route('v3rnet.api.otps'), { timeout: 6000 });
+            const resp = await axios.get(route('v3rnet.api.otps'), {
+                params: {
+                    ...(dateParam ? { date: dateParam } : {}),
+                    tz: userTz,
+                },
+                timeout: 6000,
+            });
             if (Array.isArray(resp.data?.queue)) {
                 setQueue(resp.data.queue);
             }
             if (Array.isArray(resp.data?.otps)) {
                 setOtps(mergeOtpLists(resp.data.otps as OtpItem[], []));
                 setOtpFetchedAt(resp.data.fetched_at || '');
+            }
+            if (resp.data?.archive) {
+                setArchive(resp.data.archive);
+                selectedDateRef.current = resp.data.archive.selected_date || '';
+                isTodayRef.current = Boolean(resp.data.archive.is_today);
             }
         } catch {
             // Silent retry next cycle
@@ -225,10 +325,28 @@ export default function GetNumberIndex() {
         }
     };
 
+    const switchArchiveDate = (nextDate: string | null) => {
+        if (!nextDate) return;
+        selectedDateRef.current = nextDate;
+        otpInFlightRef.current = false;
+        pollOtps(nextDate);
+    };
+
+    useEffect(() => {
+        const tick = setInterval(() => {
+            if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+            setNowMs(Date.now());
+        }, 15000);
+        return () => clearInterval(tick);
+    }, []);
+
     useEffect(() => {
         pollOtps();
         const tmr = setInterval(() => {
             if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+                return;
+            }
+            if (!isTodayRef.current) {
                 return;
             }
             setOtpCooldown((prev) => {
@@ -459,7 +577,11 @@ export default function GetNumberIndex() {
                 error_reason: hasSuccess
                     ? undefined
                     : q.error_reason || (isTimedOut ? t('Waktu tunggu OTP habis (>20 menit)', 'OTP Timeout (>20m)') : undefined),
-                timestamp: matchedOtps[0]?.created_at || q.requested_at,
+                timestamp: formatLocalTimestamp(
+                    matchedOtps[0]?.created_at_iso || matchedOtps[0]?.created_at || q.requested_at_iso || q.requested_at,
+                    userTz,
+                    matchedOtps[0]?.created_at || q.requested_at
+                ),
                 otp_records: matchedOtps,
                 is_local_queue: true,
             });
@@ -741,9 +863,11 @@ export default function GetNumberIndex() {
                                     {t('Antrean Nomor & Kotak OTP', 'Live Number & OTP Queue')}
                                 </h3>
                                 <p className="text-[11px] text-neutral-500 font-semibold">
-                                    {otpFetchedAt
-                                        ? `${t('Pembaruan otomatis', 'Auto update')} (${otpCooldown}s) • ${otpFetchedAt}`
-                                        : t('Pembaruan otomatis aktif', 'Auto update active')}
+                                    {archive.is_today
+                                        ? otpFetchedAt
+                                            ? `${t('Pembaruan otomatis', 'Auto update')} (${otpCooldown}s) • ${otpFetchedAt}`
+                                            : t('Pembaruan otomatis aktif', 'Auto update active')
+                                        : `${t('Mode Arsip', 'Archive View')} • ${archive.display_label}`}
                                 </p>
                             </div>
                         </div>
@@ -765,7 +889,7 @@ export default function GetNumberIndex() {
                         <div className="flex items-center gap-2">
                             <button
                                 type="button"
-                                onClick={pollOtps}
+                                onClick={() => pollOtps()}
                                 disabled={otpPolling}
                                 className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md bg-neutral-100 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[11px] font-black uppercase tracking-wider hover:border-lime-500/50 transition-colors"
                             >
@@ -856,6 +980,28 @@ export default function GetNumberIndex() {
                                                     <BadgeIcon size={11} />
                                                     {badge.label}
                                                 </span>
+                                                {(() => {
+                                                    const latestOtp = row.otp_records[0];
+                                                    const relTime = formatRelativeTime(
+                                                        latestOtp?.created_at_iso || latestOtp?.created_at || row.timestamp,
+                                                        nowMs,
+                                                        t
+                                                    );
+                                                    if (!relTime) return null;
+                                                    const isJustNow = relTime === 'now' || relTime === 'baru saja';
+                                                    return (
+                                                        <span
+                                                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold ${
+                                                                isJustNow
+                                                                    ? 'bg-lime-500/15 text-lime-500 border border-lime-500/30'
+                                                                    : 'bg-neutral-200/70 dark:bg-neutral-800/90 text-neutral-500 dark:text-neutral-400'
+                                                            }`}
+                                                        >
+                                                            <Clock size={10} />
+                                                            {relTime}
+                                                        </span>
+                                                    );
+                                                })()}
                                                 <span className="px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-400 text-[10px] font-black">
                                                     {row.country} • {row.operator}
                                                 </span>
@@ -936,10 +1082,22 @@ export default function GetNumberIndex() {
                                                                             {t('OTP LAMA', 'OLD OTP')}
                                                                         </span>
                                                                     )}
-                                                                    {o.created_at && (
+                                                                    {(o.created_at_iso || o.created_at) && (
                                                                         <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-neutral-500 dark:text-neutral-400">
                                                                             <Clock size={10} />
-                                                                            {o.created_at}
+                                                                            {formatLocalTimestamp(
+                                                                                o.created_at_iso || o.created_at,
+                                                                                userTz,
+                                                                                o.created_at
+                                                                            )}
+                                                                            {(() => {
+                                                                                const otpRel = formatRelativeTime(
+                                                                                    o.created_at_iso || o.created_at,
+                                                                                    nowMs,
+                                                                                    t
+                                                                                );
+                                                                                return otpRel ? ` • ${otpRel}` : '';
+                                                                            })()}
                                                                         </span>
                                                                     )}
                                                                 </div>
@@ -1009,9 +1167,53 @@ export default function GetNumberIndex() {
                             })
                         ) : (
                             <div className="py-16 text-center text-xs text-neutral-500">
-                                {t('Belum ada data nomor pada filter ini.', 'No number records match this filter.')}
+                                {archive.is_today
+                                    ? t('Belum ada data nomor untuk hari ini.', 'No number records for today yet.')
+                                    : t('Tidak ada arsip log pada tanggal ini.', 'No archived logs on this date.')}
                             </div>
                         )}
+                    </div>
+
+                    {/* Bottom Daily Archive & .TXT Export Pill */}
+                    <div className="mt-5 pt-4 border-t border-neutral-200/70 dark:border-neutral-800/80 flex items-center justify-center">
+                        <div className="inline-flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-1.5 rounded-full bg-neutral-900/95 dark:bg-neutral-950 border border-neutral-700/80 shadow-lg shadow-black/25">
+                            <button
+                                type="button"
+                                onClick={() => switchArchiveDate(archive.prev_date)}
+                                disabled={!archive.prev_date || otpPolling}
+                                className="p-1.5 rounded-full text-neutral-300 hover:text-white hover:bg-white/10 disabled:opacity-35 transition-colors"
+                                title={t('Hari Sebelumnya', 'Previous Day')}
+                            >
+                                <ChevronLeft size={15} />
+                            </button>
+
+                            <span className="text-xs font-black tracking-wide text-white min-w-[125px] text-center select-none">
+                                {archive.display_label || t('Hari Ini', 'Today')}
+                            </span>
+
+                            <button
+                                type="button"
+                                onClick={() => switchArchiveDate(archive.next_date)}
+                                disabled={archive.is_today || !archive.next_date || otpPolling}
+                                className="p-1.5 rounded-full text-neutral-300 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                                title={t('Hari Berikutnya', 'Next Day')}
+                            >
+                                <ChevronRight size={15} />
+                            </button>
+
+                            <span className="h-5 w-px bg-neutral-700/80" />
+
+                            <a
+                                href={route('v3rnet.api.otps.export', {
+                                    ...(archive.selected_date ? { date: archive.selected_date } : {}),
+                                    tz: userTz,
+                                })}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/15 border border-emerald-500/45 text-emerald-400 hover:bg-emerald-500 hover:text-neutral-950 transition-all"
+                                title={t('Unduh Arsip .TXT ({nomor} } {otp})', 'Download Archive .TXT ({number} } {otp})')}
+                            >
+                                <Download size={14} />
+                            </a>
+                        </div>
                     </div>
                 </div>
             </div>

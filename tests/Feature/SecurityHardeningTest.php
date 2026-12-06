@@ -83,7 +83,7 @@ class SecurityHardeningTest extends TestCase
             'country' => 'Armenia',
             'operator' => 'Orange',
             'status' => 'success',
-            'requested_at' => now()->subDay(),
+            'requested_at' => now()->subMinutes(5),
         ]);
 
         $otp1 = UserOtp::create([
@@ -96,7 +96,7 @@ class SecurityHardeningTest extends TestCase
             'extracted_code' => '56859',
             'country' => 'Armenia',
             'operator' => 'Orange',
-            'otp_created_at' => now()->subDay()->format('Y-m-d H:i:s'),
+            'otp_created_at' => now()->subMinutes(5)->format('Y-m-d H:i:s'),
         ]);
 
         $num2 = UserNumber::create([

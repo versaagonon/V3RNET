@@ -307,14 +307,47 @@ class ZenexApiService
         return $res;
     }
 
-    public function getUserQueueAndOtps(int $userId, bool $cacheOnly = false): array
+    public function resolveUserTimezone(?string $tz): string
     {
-        $syncMeta = $cacheOnly
+        $candidate = trim((string) $tz);
+        if ($candidate !== '' && in_array($candidate, timezone_identifiers_list(), true)) {
+            return $candidate;
+        }
+        return 'Asia/Jakarta';
+    }
+
+    public function getUserQueueAndOtps(
+        int $userId,
+        bool $cacheOnly = false,
+        ?string $date = null,
+        ?string $tz = null
+    ): array {
+        $timezone = $this->resolveUserTimezone($tz);
+        $nowLocal = Carbon::now($timezone);
+        $todayDate = $nowLocal->format('Y-m-d');
+
+        $selectedDate = $todayDate;
+        if (is_string($date) && preg_match('/^\d{4}-\d{2}-\d{2}$/', trim($date))) {
+            $candidate = trim($date);
+            if ($candidate <= $todayDate) {
+                $selectedDate = $candidate;
+            }
+        }
+
+        $selectedCarbon = Carbon::createFromFormat('Y-m-d', $selectedDate, $timezone);
+        $isToday = $selectedDate === $todayDate;
+        $dayStartUtc = $selectedCarbon->copy()->startOfDay()->utc();
+        $dayEndUtc = $selectedCarbon->copy()->endOfDay()->utc();
+        $dayStartStr = $dayStartUtc->format('Y-m-d H:i:s');
+        $dayEndStr = $dayEndUtc->format('Y-m-d H:i:s');
+
+        $syncMeta = ($cacheOnly || !$isToday)
             ? ['ok' => true, 'status' => 200, 'message' => 'Loaded from MySQL history']
             : $this->syncUpstreamOtpsToOwners();
 
         $numbers = UserNumber::where('user_id', $userId)
             ->where('is_cleared', false)
+            ->whereBetween('requested_at', [$dayStartUtc, $dayEndUtc])
             ->with(['otps' => static function ($q) use ($userId) {
                 $q->where('user_id', $userId)
                     ->where('is_cleared', false)
@@ -343,6 +376,10 @@ class ZenexApiService
 
         $otps = UserOtp::where('user_id', $userId)
             ->where('is_cleared', false)
+            ->where(function ($q) use ($dayStartStr, $dayEndStr, $dayStartUtc, $dayEndUtc) {
+                $q->whereBetween('otp_created_at', [$dayStartStr, $dayEndStr])
+                    ->orWhereBetween('created_at', [$dayStartUtc, $dayEndUtc]);
+            })
             ->orderByDesc('otp_created_at')
             ->orderByDesc('id')
             ->limit(300)
@@ -357,7 +394,63 @@ class ZenexApiService
             'message' => $syncMeta['message'],
             'queue' => $queue,
             'otps' => $otps,
-            'fetched_at' => now()->format('h:i:s A'),
+            'fetched_at' => Carbon::now($timezone)->format('H:i:s'),
+            'archive' => [
+                'selected_date' => $selectedDate,
+                'today_date' => $todayDate,
+                'is_today' => $isToday,
+                'prev_date' => $selectedCarbon->copy()->subDay()->format('Y-m-d'),
+                'next_date' => $isToday ? null : $selectedCarbon->copy()->addDay()->format('Y-m-d'),
+                'display_label' => $isToday
+                    ? 'Today, ' . $selectedCarbon->format('j M Y')
+                    : $selectedCarbon->format('j M Y'),
+                'timezone' => $timezone,
+            ],
+        ];
+    }
+
+    public function exportUserOtpsTxt(int $userId, ?string $date = null, ?string $tz = null): array
+    {
+        $timezone = $this->resolveUserTimezone($tz);
+        $todayDate = Carbon::now($timezone)->format('Y-m-d');
+        $selectedDate = (is_string($date) && preg_match('/^\d{4}-\d{2}-\d{2}$/', trim($date)) && trim($date) <= $todayDate)
+            ? trim($date)
+            : $todayDate;
+
+        $selectedCarbon = Carbon::createFromFormat('Y-m-d', $selectedDate, $timezone);
+        $dayStartUtc = $selectedCarbon->copy()->startOfDay()->utc();
+        $dayEndUtc = $selectedCarbon->copy()->endOfDay()->utc();
+
+        $numbers = UserNumber::where('user_id', $userId)
+            ->where('is_cleared', false)
+            ->whereBetween('requested_at', [$dayStartUtc, $dayEndUtc])
+            ->with(['otps' => static function ($q) use ($userId) {
+                $q->where('user_id', $userId)
+                    ->where('is_cleared', false)
+                    ->orderBy('otp_created_at')
+                    ->orderBy('id');
+            }])
+            ->orderBy('requested_at')
+            ->orderBy('id')
+            ->get();
+
+        $lines = [];
+        foreach ($numbers as $numRow) {
+            $numStr = trim((string) ($numRow->full_number ?: $numRow->number));
+            if ($numRow->otps->isEmpty()) {
+                continue;
+            }
+            foreach ($numRow->otps as $otpRow) {
+                $otpVal = trim((string) ($otpRow->extracted_code ?: $otpRow->otp));
+                if ($numStr !== '' && $otpVal !== '') {
+                    $lines[] = "{$numStr} } {$otpVal}";
+                }
+            }
+        }
+
+        return [
+            'filename' => "v3rnet-logs-{$selectedDate}.txt",
+            'content' => empty($lines) ? '' : (implode("\n", $lines) . "\n"),
         ];
     }
 
@@ -513,6 +606,7 @@ class ZenexApiService
             'error_reason' => $n->error_reason ?: null,
             'range_used' => $n->range_used,
             'requested_at' => $n->requested_at ? $n->requested_at->format('Y-m-d H:i:s') : '',
+            'requested_at_iso' => $n->requested_at ? $n->requested_at->copy()->utc()->toIso8601String() : '',
             'requested_ts' => $n->requested_at ? ($n->requested_at->getTimestamp() * 1000) : 0,
             'otp_records' => $otpRecords,
         ];
@@ -520,6 +614,19 @@ class ZenexApiService
 
     private function formatUserOtp(UserOtp $o): array
     {
+        $iso = '';
+        $tsMs = 0;
+        $rawCreated = trim((string) $o->otp_created_at);
+        if ($rawCreated !== '') {
+            try {
+                $parsed = Carbon::parse($rawCreated, 'UTC');
+                $iso = $parsed->toIso8601String();
+                $tsMs = $parsed->getTimestamp() * 1000;
+            } catch (\Throwable) {
+                $iso = '';
+            }
+        }
+
         return [
             'id' => $o->id,
             'nid' => $this->maskNid($o->nid),
@@ -529,6 +636,8 @@ class ZenexApiService
             'country' => $o->country,
             'operator' => $o->operator,
             'created_at' => $o->otp_created_at,
+            'created_at_iso' => $iso,
+            'created_ts' => $tsMs,
             'is_read' => (bool) $o->is_read,
         ];
     }

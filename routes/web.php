@@ -30,6 +30,9 @@ Route::middleware(['auth', 'verified', 'check.expiry'])->group(function () {
     Route::get('/v3rnet/api/otps', [ZenexController::class, 'apiFetchOtps'])
         ->middleware('throttle:60,1')
         ->name('v3rnet.api.otps');
+    Route::get('/v3rnet/api/otps/export', [ZenexController::class, 'apiExportOtpsTxt'])
+        ->middleware('throttle:30,1')
+        ->name('v3rnet.api.otps.export');
     Route::patch('/v3rnet/api/numbers/{id}/fail', [ZenexController::class, 'apiMarkNumberFailed'])
         ->whereNumber('id')
         ->middleware('throttle:60,1')

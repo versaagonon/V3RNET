@@ -172,11 +172,11 @@ export default function PrefixTrackerIndex() {
 
  const [snapshot, setSnapshot] = useState<TrackerSnapshot>(initialTracker);
  const [selectedDate, setSelectedDate] = useState<string>(initialTracker.selected_date);
- const [activeTab, setActiveTab] = useState<'prefixes' | 'numbers'>('prefixes');
  const [selectedService, setSelectedService] = useState<string>('ALL');
+ const [hitratePlatform, setHitratePlatform] = useState<string>('ALL');
  const [selectedCountry, setSelectedCountry] = useState<string>('ALL');
  const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
- const [numberKind, setNumberKind] = useState<NumberKindFilter>('ALL');
+ const numberKind = 'ALL' as NumberKindFilter;
  const [search, setSearch] = useState<string>('');
  const [sortBy, setSortBy] = useState<SortOption>('last_active');
  const [expandedIds, setExpandedIds] = useState<Record<number, boolean>>({});
@@ -429,6 +429,48 @@ export default function PrefixTrackerIndex() {
   return unique.join('\n');
  }, [filteredNumbers]);
 
+ const topHitrateCountries = useMemo(() => {
+  const platformUpper = hitratePlatform.trim().toUpperCase();
+  if (platformUpper === 'ALL') {
+   return snapshot.top_countries;
+  }
+
+  const byCountry = new Map<
+   string,
+   { country: string; iso: string; prefixes_count: number; numbers_count: number; total_hits: number }
+  >();
+  let grandHits = 0;
+
+  snapshot.entries.forEach((e) => {
+   if (e.service.toUpperCase() !== platformUpper) return;
+   const key = e.country || 'Unknown';
+   const hits = Number(e.total_hits || 0);
+   grandHits += hits;
+   const existing = byCountry.get(key);
+   if (existing) {
+    existing.prefixes_count += 1;
+    existing.numbers_count += Number(e.captured_numbers_count || 0);
+    existing.total_hits += hits;
+   } else {
+    byCountry.set(key, {
+     country: key,
+     iso: e.iso || '',
+     prefixes_count: 1,
+     numbers_count: Number(e.captured_numbers_count || 0),
+     total_hits: hits,
+    });
+   }
+  });
+
+  return Array.from(byCountry.values())
+   .sort((a, b) => b.total_hits - a.total_hits)
+   .slice(0, 8)
+   .map((c) => ({
+    ...c,
+    percent: grandHits > 0 ? Number(((c.total_hits / grandHits) * 100).toFixed(1)) : 0,
+   }));
+ }, [snapshot.top_countries, snapshot.entries, hitratePlatform]);
+
  const progressPercent = Math.min(
   100,
   Math.max(4, Math.round(((30 - countdownSec) / 30) * 100))
@@ -448,9 +490,6 @@ export default function PrefixTrackerIndex() {
        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-lime-500/15 border border-lime-500/30 text-[10px] font-black tracking-widest text-lime-400 uppercase">
         <span className="w-2 h-2 rounded-full bg-lime-400 animate-ping" />
         {t('STANDBY OTOMATIS 30 DETIK', '30-SECOND AUTO STANDBY')}
-       </span>
-       <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/25 text-[10px] font-black tracking-wider text-cyan-400 uppercase">
-        WIB (UTC+7) • MYSQL PERSISTENT
        </span>
       </div>
       <h2 className="text-3xl font-black text-neutral-900 dark:text-white uppercase tracking-tighter italic leading-none mt-2">
@@ -646,28 +685,49 @@ export default function PrefixTrackerIndex() {
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
      {/* Top Countries */}
      <div className="xl:col-span-7 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-4">
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
        <span className="text-[10px] font-black uppercase tracking-widest text-neutral-400">
         {t('Negara Hit Tertinggi (Klik untuk Filter)', 'Top Hit-Rate Countries (Click to Filter)')}
        </span>
-       {selectedCountry !== 'ALL' && (
-        <button
-         onClick={() => setSelectedCountry('ALL')}
-         className="text-[10px] font-black uppercase text-lime-500 hover:underline"
+       <div className="flex items-center gap-2">
+        <select
+         value={hitratePlatform}
+         onChange={(e) => setHitratePlatform(e.target.value)}
+         aria-label={t('Filter Platform Hit-Rate', 'Filter Hit-Rate Platform')}
+         className="px-2.5 py-1 rounded bg-neutral-100 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[10px] font-black uppercase tracking-wider text-neutral-700 dark:text-neutral-200 focus:ring-1 focus:ring-lime-500 outline-none cursor-pointer"
         >
-         {t('Reset Negara', 'Clear Country')} ({selectedCountry})
-        </button>
-       )}
+         <option value="ALL">{t('Semua Platform', 'All Platforms')}</option>
+         {snapshot.service_breakdown.map((s) => (
+          <option key={`hr-${s.service}`} value={s.service}>
+           {s.service} ({s.total_hits})
+          </option>
+         ))}
+        </select>
+        {selectedCountry !== 'ALL' && (
+         <button
+          onClick={() => setSelectedCountry('ALL')}
+          className="text-[10px] font-black uppercase text-lime-500 hover:underline"
+         >
+          {t('Reset Negara', 'Clear Country')} ({selectedCountry})
+         </button>
+        )}
+       </div>
       </div>
 
-      {snapshot.top_countries.length > 0 ? (
+      {topHitrateCountries.length > 0 ? (
        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        {snapshot.top_countries.map((c) => {
+        {topHitrateCountries.map((c) => {
          const active = selectedCountry.toUpperCase() === c.country.toUpperCase();
          return (
           <button
            key={c.country}
-           onClick={() => setSelectedCountry(active ? 'ALL' : c.country)}
+           onClick={() => {
+            const nextCountry = active ? 'ALL' : c.country;
+            setSelectedCountry(nextCountry);
+            if (!active && hitratePlatform !== 'ALL') {
+             setSelectedService(hitratePlatform);
+            }
+           }}
            className={`p-2.5 rounded-md border text-left transition-all ${
             active
              ? 'bg-lime-500/15 border-lime-500 text-neutral-900 dark:text-white'
@@ -746,78 +806,33 @@ export default function PrefixTrackerIndex() {
     <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-4 space-y-4">
      {/* View Switcher Tabs + Status Filters */}
      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-neutral-200 dark:border-neutral-800">
-      <div className="inline-flex p-1 rounded-md bg-neutral-100 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800">
-       <button
-        onClick={() => setActiveTab('prefixes')}
-        className={`px-4 py-2 rounded text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 ${
-         activeTab === 'prefixes'
-          ? 'bg-lime-500 text-neutral-950 shadow'
-          : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
-        }`}
-       >
-        <Layers size={14} />
-        {t('Rekapan Prefix', 'Prefix Recap')} ({filteredEntries.length})
-       </button>
-
-       <button
-        onClick={() => setActiveTab('numbers')}
-        className={`px-4 py-2 rounded text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 ${
-         activeTab === 'numbers'
-          ? 'bg-cyan-400 text-neutral-950 shadow'
-          : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
-        }`}
-       >
-        <PhoneCall size={14} />
-        {t('Nomor > Prefix', 'Numbers > Prefix')} ({filteredNumbers.length})
-       </button>
+      <div className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-lime-500 text-neutral-950 text-xs font-black uppercase tracking-wider shadow w-fit">
+       <Layers size={14} />
+       {t('Rekapan Prefix', 'Prefix Recap')} ({filteredEntries.length})
       </div>
 
-      {activeTab === 'prefixes' ? (
-       <div className="flex flex-wrap items-center gap-1.5">
-        {(
-         [
-          ['ALL', t('Semua', 'All')],
-          ['ACTIVE', t('Aktif Live', 'Live Active')],
-          ['WITH_NUMBERS', t('Ada Nomor (>Prefix)', 'Has Numbers (>Prefix)')],
-          ['NEW_5M', t('Baru <5m', 'New <5m')],
-         ] as [StatusFilter, string][]
-        ).map(([key, label]) => (
-         <button
-          key={key}
-          onClick={() => setStatusFilter(key)}
-          className={`px-2.5 py-1.5 rounded text-[10px] font-black uppercase tracking-wider transition-all ${
-           statusFilter === key
-            ? 'bg-neutral-900 dark:bg-white text-white dark:text-neutral-950'
-            : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 hover:text-lime-400'
-          }`}
-         >
-          {label}
-         </button>
-        ))}
-       </div>
-      ) : (
-       <div className="flex flex-wrap items-center gap-1.5">
-        {(
-         [
-          ['ALL', t('Semua Nomor', 'All Numbers')],
-          ['FULL', t('Nomor Full Utuh', 'Full Unmasked')],
-          ['EXTENDED', t('Sub-Prefix / Masked', 'Extended / Masked')],
-         ] as [NumberKindFilter, string][]
-        ).map(([key, label]) => (
-         <button
-          key={key}
-          onClick={() => setNumberKind(key)}
-          className={`px-2.5 py-1.5 rounded text-[10px] font-black uppercase tracking-wider transition-all ${
-           numberKind === key
-            ? 'bg-cyan-400 text-neutral-950'
-            : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 hover:text-cyan-400'
-          }`}
-         >
-          {label}
-         </button>
-        ))}
-       </div>
-      )}
+      <div className="flex flex-wrap items-center gap-1.5">
+       {(
+        [
+         ['ALL', t('Semua', 'All')],
+         ['ACTIVE', t('Aktif Live', 'Live Active')],
+         ['WITH_NUMBERS', t('Ada Nomor (>Prefix)', 'Has Numbers (>Prefix)')],
+         ['NEW_5M', t('Baru <5m', 'New <5m')],
+        ] as [StatusFilter, string][]
+       ).map(([key, label]) => (
+        <button
+         key={key}
+         onClick={() => setStatusFilter(key)}
+         className={`px-2.5 py-1.5 rounded text-[10px] font-black uppercase tracking-wider transition-all ${
+          statusFilter === key
+           ? 'bg-neutral-900 dark:bg-white text-white dark:text-neutral-950'
+           : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 hover:text-lime-400'
+         }`}
+        >
+         {label}
+        </button>
+       ))}
+      </div>
      </div>
 
      {/* Search & Sort Row */}
@@ -889,9 +904,8 @@ export default function PrefixTrackerIndex() {
      </div>
     </div>
 
-    {/* 5A. TAB 1: PREFIX DAILY RECAP (Mobile Cards + Desktop Table) */}
-    {activeTab === 'prefixes' && (
-     <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 overflow-hidden">
+    {/* 5A. PREFIX DAILY RECAP (Mobile Cards + Desktop Table) */}
+    <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 overflow-hidden">
       {filteredEntries.length > 0 ? (
        <>
         {/* Mobile Card View */}
@@ -1284,10 +1298,9 @@ export default function PrefixTrackerIndex() {
        </div>
       )}
      </div>
-    )}
 
-    {/* 5B. TAB 2: CAPTURED NUMBERS LONGER THAN PREFIX */}
-    {activeTab === 'numbers' && (
+    {/* 5B. TAB 2: CAPTURED NUMBERS LONGER THAN PREFIX (hidden per user request) */}
+    {false && (
      <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 overflow-hidden">
       {filteredNumbers.length > 0 ? (
        <>

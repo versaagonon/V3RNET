@@ -32,7 +32,12 @@ class ZenexController extends Controller
 
         return Inertia::render('GetNumber/Index', [
             'prefillRange' => (string) $request->query('range', ''),
-            'initialOtps' => $this->zenex->getUserQueueAndOtps($userId, true),
+            'initialOtps' => $this->zenex->getUserQueueAndOtps(
+                $userId,
+                true,
+                $request->query('date'),
+                $request->query('tz')
+            ),
         ]);
     }
 
@@ -71,8 +76,27 @@ class ZenexController extends Controller
     public function apiFetchOtps(Request $request): JsonResponse
     {
         return response()->json(
-            $this->zenex->getUserQueueAndOtps((int) $request->user()->id, false)
+            $this->zenex->getUserQueueAndOtps(
+                (int) $request->user()->id,
+                false,
+                $request->query('date'),
+                $request->query('tz')
+            )
         );
+    }
+
+    public function apiExportOtpsTxt(Request $request)
+    {
+        $export = $this->zenex->exportUserOtpsTxt(
+            (int) $request->user()->id,
+            $request->query('date'),
+            $request->query('tz')
+        );
+
+        return response($export['content'], 200, [
+            'Content-Type' => 'text/plain; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="' . $export['filename'] . '"',
+        ]);
     }
 
     public function apiMarkNumberFailed(Request $request, int $id): JsonResponse
