@@ -157,19 +157,19 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
         navItems.push({ name: t('Siaran Pesan', 'Broadcast'), shortName: t('Siaran', 'Broadcast'), icon: Megaphone, href: route('announcements.index'), active: Boolean(route().current('announcements.*')), badge: '' });
     }
 
-    const mobileDockItems = navItems.slice(0, 5);
+    const mobileDockItems = navItems.slice(0, 4);
 
     if (!isMounted) return null;
 
     return (
         <div className="min-h-[100dvh] bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 font-sans transition-colors duration-500 overflow-x-hidden relative">
             {/* Safe-Area Top Shield (strictly covers status-bar/notch edge only, stays BELOW navbar z-[200]) */}
-            <div className="fixed top-0 left-0 right-0 h-[calc(env(safe-area-inset-top,0px)+1rem)] z-[90] bg-neutral-50/95 dark:bg-neutral-950/95 backdrop-blur-md pointer-events-none" />
+            <div className="fixed top-0 left-0 right-0 h-[var(--v3r-shield-h)] z-[90] bg-neutral-50/95 dark:bg-neutral-950/95 backdrop-blur-md pointer-events-none" />
 
             {/* Upper Floating Navbar (Dynamic Glass) */}
             <nav
                 className={cn(
-                    'fixed top-[calc(env(safe-area-inset-top,0px)+1.15rem)] left-0 right-0 z-[200] h-12 flex items-center justify-center px-3 sm:px-4 transition-all duration-500',
+                    'fixed top-[var(--v3r-nav-top)] left-0 right-0 z-[200] h-12 flex items-center justify-center px-3 sm:px-4 transition-all duration-500',
                     isSidebarOpen ? 'lg:left-72' : 'lg:left-20'
                 )}
             >
@@ -301,7 +301,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                             animate={{ opacity: 1, y: 0, scale: 1 }}
                             exit={{ opacity: 0, y: -10, scale: 0.96 }}
                             transition={{ duration: 0.16, ease: 'easeOut' }}
-                            className="lg:hidden fixed top-[calc(env(safe-area-inset-top,0px)+4.6rem)] right-3 z-[210] w-64 rounded-2xl bg-white/95 dark:bg-neutral-900/95 backdrop-blur-xl border border-neutral-200 dark:border-neutral-800 shadow-2xl p-3 space-y-2"
+                            className="lg:hidden fixed top-[var(--v3r-popover-top)] right-3 z-[210] w-64 rounded-2xl bg-white/95 dark:bg-neutral-900/95 backdrop-blur-xl border border-neutral-200 dark:border-neutral-800 shadow-2xl p-3 space-y-2"
                         >
                             <div className="px-3 py-2 rounded-xl bg-neutral-100/80 dark:bg-neutral-950/80 border border-neutral-200/70 dark:border-neutral-800/80">
                                 <div className="flex items-center justify-between gap-2">
@@ -395,7 +395,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                     isSidebarOpen ? 'lg:pl-72' : 'lg:pl-20 px-0'
                 )}
             >
-                <main className="px-3.5 sm:px-5 lg:px-10 pt-[calc(env(safe-area-inset-top,0px)+5.5rem)] pb-[calc(env(safe-area-inset-bottom,0px)+7.5rem)] lg:pb-14 max-w-[1600px] mx-auto">
+                <main className="px-3.5 sm:px-5 lg:px-10 pt-[var(--v3r-main-pt)] pb-[calc(env(safe-area-inset-bottom,0px)+7.5rem)] lg:pb-14 max-w-[1600px] mx-auto">
                     {header && <div className="mb-6 sm:mb-8">{header}</div>}
                     <div>{children}</div>
                 </main>
@@ -410,7 +410,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                     }}
                     className="pointer-events-auto w-full max-w-lg h-[76px] rounded-[34px] bg-white/80 dark:bg-neutral-900/80 border border-white/50 dark:border-neutral-700/70 shadow-2xl shadow-black/35 ring-1 ring-black/5 dark:ring-white/10"
                 >
-                    <div className="grid grid-cols-5 w-full h-full items-center px-2 gap-1.5">
+                    <div className="grid grid-cols-4 w-full h-full items-center px-2.5 gap-2">
                         {mobileDockItems.map((item) => {
                             const Icon = item.icon;
                             if (item.children) {

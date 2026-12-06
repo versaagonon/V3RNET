@@ -3,6 +3,20 @@
 @tailwind utilities;
 
 @layer base {
+    :root {
+        --v3r-shield-h: calc(env(safe-area-inset-top, 0px) + 1rem);
+        --v3r-nav-top: calc(env(safe-area-inset-top, 0px) + 1.15rem);
+        --v3r-main-pt: calc(env(safe-area-inset-top, 0px) + 5.5rem);
+        --v3r-popover-top: calc(env(safe-area-inset-top, 0px) + 4.6rem);
+    }
+
+    html.android-pwa {
+        --v3r-shield-h: 0.45rem;
+        --v3r-nav-top: 0.55rem;
+        --v3r-main-pt: 4.45rem;
+        --v3r-popover-top: 3.9rem;
+    }
+
     html {
         min-height: 100%;
         min-height: 100dvh;

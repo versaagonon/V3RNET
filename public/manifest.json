@@ -5,9 +5,8 @@
     "description": "Real-time Virtual Number Provisioning, Live OTP Console & 30-Second Daily Prefix Tracker.",
     "start_url": "/dashboard?source=pwa",
     "scope": "/",
-    "display": "fullscreen",
+    "display": "standalone",
     "display_override": [
-        "fullscreen",
         "standalone",
         "minimal-ui"
     ],

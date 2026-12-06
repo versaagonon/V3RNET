@@ -54,13 +54,22 @@ function detectSupportsFullscreen(): boolean {
     );
 }
 
+export function syncPlatformPwaClass(): void {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const isAndroid = /Android/i.test(window.navigator.userAgent || '');
+    const isStandalonePwa = detectStandalone();
+    document.documentElement.classList.toggle('android-pwa', isAndroid && isStandalonePwa);
+}
+
 function notifyListeners(): void {
+    syncPlatformPwaClass();
     listeners.forEach((fn) => fn());
 }
 
 export function initPwaEngine(): void {
     if (initialized || typeof window === 'undefined') return;
     initialized = true;
+    syncPlatformPwaClass();
 
     window.addEventListener('beforeinstallprompt', (e: Event) => {
         e.preventDefault();

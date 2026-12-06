@@ -16,9 +16,9 @@ export default function Guest({ children }: PropsWithChildren) {
     }, []);
 
     return (
-        <div className="flex min-h-[100dvh] flex-col items-center justify-start relative isolate overflow-x-hidden transition-colors duration-500 pt-[calc(env(safe-area-inset-top,0px)+5.25rem)] bg-neutral-950">
+        <div className="flex min-h-[100dvh] flex-col items-center justify-start relative isolate overflow-x-hidden transition-colors duration-500 pt-[var(--v3r-main-pt)] bg-neutral-950">
             {/* Keep top safe-area & status bar edge clean without shadowing navbar */}
-            <div className="fixed top-0 inset-x-0 h-[calc(env(safe-area-inset-top,0px)+0.85rem)] z-[90] bg-neutral-950/90 backdrop-blur-md pointer-events-none" />
+            <div className="fixed top-0 inset-x-0 h-[var(--v3r-shield-h)] z-[90] bg-neutral-950/90 backdrop-blur-md pointer-events-none" />
 
             <Navbar auth={auth} />
 

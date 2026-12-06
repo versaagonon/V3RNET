@@ -73,6 +73,14 @@
 
                     var savedLang = localStorage.getItem('v3rnet_lang');
                     html.lang = savedLang === 'en' ? 'en' : 'id';
+
+                    var isAndroid = /Android/i.test(navigator.userAgent || '');
+                    var isStandalonePwa =
+                        window.matchMedia &&
+                        (window.matchMedia('(display-mode: standalone)').matches ||
+                            window.matchMedia('(display-mode: fullscreen)').matches ||
+                            window.matchMedia('(display-mode: minimal-ui)').matches);
+                    html.classList.toggle('android-pwa', isAndroid && isStandalonePwa);
                 } catch (e) {}
             })();
         </script>
