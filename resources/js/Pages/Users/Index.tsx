@@ -237,16 +237,159 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  </button>
  </div>
 
- <div className="bg-white dark:bg-neutral-900 rounded-md border border-neutral-200 dark:border-neutral-800 shadow-sm overflow-hidden">
- <div className="overflow-x-auto">
- <table className="w-full text-left">
+ <div className="bg-white dark:bg-neutral-900 rounded-md border border-neutral-200 dark:border-neutral-800 shadow-sm overflow-hidden w-full max-w-full min-w-0">
+ {/* Mobile / Small Tablet Card List (Zero Horizontal Clipping) */}
+ <div className="md:hidden divide-y divide-neutral-200/80 dark:divide-neutral-800">
+ {users.map((user) => {
+ const reqCount = Number(user.total_requests_count ?? 0);
+ const okCount = Number(user.total_success_count ?? 0);
+ const failCount = Number(user.total_failed_count ?? 0);
+ const otpCount = Number(user.total_otps_count ?? 0);
+ const hitRate = reqCount > 0 ? Math.round((okCount / reqCount) * 100) : 0;
+ const isExpired = Boolean(user.expired_at && new Date(user.expired_at).getTime() < Date.now());
+ const daysLeft = user.expired_at
+ ? Math.ceil((new Date(user.expired_at).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
+ : null;
+ const initials = (user.name || 'U')
+ .split(' ')
+ .filter(Boolean)
+ .slice(0, 2)
+ .map((p: string) => p[0]?.toUpperCase() ?? '')
+ .join('');
+ const lastActive = user.numbers_max_requested_at
+ ? new Date(user.numbers_max_requested_at).toLocaleString('id-ID', {
+ day: '2-digit',
+ month: 'short',
+ hour: '2-digit',
+ minute: '2-digit',
+ })
+ : null;
+
+ return (
+ <div key={`m-${user.id}`} className="p-3 space-y-2.5 w-full max-w-full min-w-0">
+ <div className="flex items-start justify-between gap-2 min-w-0">
+ <div className="flex items-center gap-2.5 min-w-0 flex-1">
+ <div className="w-9 h-9 rounded-lg bg-lime-600/10 flex items-center justify-center text-lime-600 border border-lime-600/20 overflow-hidden flex-shrink-0 font-black text-[11px]">
+ {user.avatar_url ? (
+ <img src={user.avatar_url} alt={user.name} className="w-full h-full object-cover" />
+ ) : (
+ <span>{initials || <Users size={15} />}</span>
+ )}
+ </div>
+ <div className="min-w-0 flex-1">
+ <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+ <span className="font-black text-xs dark:text-white uppercase truncate max-w-[140px]">
+ {user.name}
+ </span>
+ {user.is_admin ? (
+ <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-lime-500/15 border border-lime-500/40 text-lime-500 text-[9px] font-black uppercase">
+ <ShieldCheck size={9} />
+ ADMIN
+ </span>
+ ) : user.role === 'vvip' ? (
+ <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/50 text-amber-400 text-[9px] font-black uppercase">
+ <Crown size={9} />
+ VVIP
+ </span>
+ ) : (
+ <span className="px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 text-[9px] font-black uppercase">
+ USER
+ </span>
+ )}
+ {user.username && (
+ <span className="px-1.5 py-0.5 rounded bg-lime-500/15 border border-lime-500/30 text-lime-500 text-[9px] font-mono font-black lowercase truncate max-w-[110px]">
+ @{user.username}
+ </span>
+ )}
+ </div>
+ <div className="text-[10px] font-semibold text-neutral-500 dark:text-neutral-400 truncate mt-0.5">
+ {user.email}
+ </div>
+ </div>
+ </div>
+
+ <div className="flex items-center gap-1.5 flex-shrink-0">
+ <button
+ type="button"
+ onClick={() => openEditModal(user)}
+ className="p-1.5 bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 rounded hover:bg-lime-600 hover:text-white transition-all border border-neutral-200 dark:border-neutral-700"
+ >
+ <Edit3 size={13} />
+ </button>
+ <button
+ type="button"
+ onClick={() => deleteUser(user.id)}
+ className="p-1.5 bg-neutral-100 dark:bg-neutral-800 text-red-500 rounded hover:bg-red-500 hover:text-white transition-all border border-neutral-200 dark:border-neutral-700"
+ >
+ <Trash2 size={13} />
+ </button>
+ </div>
+ </div>
+
+ <div className="flex flex-wrap items-center justify-between gap-1.5 text-[9px] font-bold">
+ <div className="flex items-center gap-1.5">
+ <span
+ className={`px-1.5 py-0.5 rounded font-black uppercase ${
+ isExpired
+ ? 'bg-red-500/15 text-red-500 border border-red-500/30'
+ : 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30'
+ }`}
+ >
+ {isExpired ? t('Kedaluwarsa', 'Expired') : t('Aktif', 'Active')}
+ </span>
+ <span className="font-mono text-neutral-400">{user.phone_number || 'NO NUMBER'}</span>
+ </div>
+
+ <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700">
+ <Clock size={10} className={isExpired ? 'text-red-500' : 'text-lime-600'} />
+ <span className="font-mono text-neutral-700 dark:text-neutral-300">
+ {user.expired_at ? new Date(user.expired_at).toLocaleDateString('id-ID') : t('SEUMUR HIDUP', 'LIFETIME')}
+ </span>
+ {daysLeft !== null && (
+ <span className={`font-mono ${daysLeft <= 0 ? 'text-red-400' : daysLeft <= 7 ? 'text-amber-400' : 'text-neutral-400'}`}>
+ ({daysLeft <= 0 ? t('Exp', 'Exp') : `${daysLeft}d`})
+ </span>
+ )}
+ </div>
+ </div>
+
+ <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-neutral-100 dark:border-neutral-800/80">
+ <div className="flex flex-wrap items-center gap-1">
+ <span className="px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-400 text-[9px] font-mono font-black">
+ Req:{reqCount}
+ </span>
+ <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 text-[9px] font-mono font-black">
+ Ok:{okCount}
+ </span>
+ <span className="px-1.5 py-0.5 rounded bg-red-500/10 text-red-400 text-[9px] font-mono font-black">
+ Fail:{failCount}
+ </span>
+ <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 text-[9px] font-mono font-black">
+ OTP:{otpCount}
+ </span>
+ <span className="px-1.5 py-0.5 rounded bg-lime-500/10 text-lime-500 text-[9px] font-mono font-black">
+ {hitRate}%
+ </span>
+ </div>
+ <span className="text-[9px] font-mono text-neutral-400">
+ {lastActive || t('Belum request', 'No requests')}
+ </span>
+ </div>
+ </div>
+ );
+ })}
+ </div>
+
+ {/* Desktop Compact Table (Fits cleanly without horizontal clipping) */}
+ <div className="hidden md:block overflow-x-auto">
+ <table className="w-full text-left border-collapse">
  <thead>
  <tr className="border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950/50">
- <th className="px-6 py-5 text-[10px] font-black text-neutral-400 uppercase tracking-widest">{t('Operator / Akun', 'Operator / Account')}</th>
- <th className="px-6 py-5 text-[10px] font-black text-neutral-400 uppercase tracking-widest">{t('Email & Status', 'Email & Status')}</th>
- <th className="px-6 py-5 text-[10px] font-black text-neutral-400 uppercase tracking-widest">{t('Telemetri OTP', 'OTP Telemetry')}</th>
- <th className="px-6 py-5 text-[10px] font-black text-neutral-400 uppercase tracking-widest text-center">{t('Masa Berlaku', 'Expires At')}</th>
- <th className="px-6 py-5 text-[10px] font-black text-neutral-400 uppercase tracking-widest text-right">{t('Aksi', 'Actions')}</th>
+ <th className="px-3.5 py-3 text-[9px] font-black text-neutral-400 uppercase tracking-widest">{t('Operator / Akun', 'Operator / Account')}</th>
+ <th className="px-3 py-3 text-[9px] font-black text-neutral-400 uppercase tracking-widest">{t('Email & Status', 'Email & Status')}</th>
+ <th className="px-3 py-3 text-[9px] font-black text-neutral-400 uppercase tracking-widest">{t('Telemetri OTP', 'OTP Telemetry')}</th>
+ <th className="px-3 py-3 text-[9px] font-black text-neutral-400 uppercase tracking-widest text-center">{t('Masa Berlaku', 'Expires At')}</th>
+ <th className="px-3.5 py-3 text-[9px] font-black text-neutral-400 uppercase tracking-widest text-right">{t('Aksi', 'Actions')}</th>
  </tr>
  </thead>
  <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
@@ -277,98 +420,102 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
 
  return (
  <tr key={user.id} className="group hover:bg-neutral-50 dark:hover:bg-neutral-800/30 transition-colors">
- <td className="px-6 py-5">
- <div className="flex items-center gap-3.5">
- <div className="w-11 h-11 rounded-lg bg-lime-600/10 flex items-center justify-center text-lime-600 border border-lime-600/20 overflow-hidden flex-shrink-0 font-black text-xs">
+ <td className="px-3.5 py-2.5 max-w-[230px]">
+ <div className="flex items-center gap-2.5 min-w-0">
+ <div className="w-8 h-8 rounded-md bg-lime-600/10 flex items-center justify-center text-lime-600 border border-lime-600/20 overflow-hidden flex-shrink-0 font-black text-[10px]">
  {user.avatar_url ? (
  <img src={user.avatar_url} alt={user.name} className="w-full h-full object-cover" />
  ) : (
- <span>{initials || <Users size={18} />}</span>
+ <span>{initials || <Users size={14} />}</span>
  )}
  </div>
- <div className="min-w-0">
- <div className="flex items-center gap-2 flex-wrap">
- <span className="font-black text-sm dark:text-white uppercase truncate">{user.name}</span>
+ <div className="min-w-0 flex-1">
+ <div className="flex items-center gap-1 flex-wrap min-w-0">
+ <span className="font-black text-xs dark:text-white uppercase truncate max-w-[115px] xl:max-w-[150px]" title={user.name}>
+ {user.name}
+ </span>
  {user.is_admin ? (
- <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-lime-500/15 border border-lime-500/40 text-lime-500 text-[10px] font-black uppercase tracking-wider">
- <ShieldCheck size={10} />
+ <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-lime-500/15 border border-lime-500/40 text-lime-500 text-[8px] font-black uppercase tracking-wider flex-shrink-0">
+ <ShieldCheck size={9} />
  ADMIN
  </span>
  ) : user.role === 'vvip' ? (
- <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/50 text-amber-400 text-[10px] font-black uppercase tracking-wider shadow-sm shadow-amber-500/15">
- <Crown size={10} />
+ <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/50 text-amber-400 text-[8px] font-black uppercase tracking-wider flex-shrink-0">
+ <Crown size={9} />
  VVIP
  </span>
  ) : (
- <span className="px-2 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 text-[10px] font-black uppercase tracking-wider">
+ <span className="px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 text-[8px] font-black uppercase tracking-wider flex-shrink-0">
  USER
  </span>
  )}
- {user.username && (
- <span className="px-2 py-0.5 rounded bg-lime-500/15 border border-lime-500/30 text-lime-500 text-[10px] font-mono font-black lowercase">
- @{user.username}
- </span>
- )}
  </div>
- <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-neutral-500 font-bold uppercase tracking-wider mt-1">
- <span className="font-mono">{user.phone_number || 'NO NUMBER'}</span>
- {user.created_at && (
- <span className="text-neutral-400">
- • {t('Gabung', 'Joined')}: {new Date(user.created_at).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}
- </span>
+ <div className="flex items-center gap-1.5 text-[9px] text-neutral-500 font-bold mt-0.5 truncate">
+ {user.username && (
+ <span className="text-lime-500 font-mono font-black lowercase">@{user.username}</span>
  )}
+ <span className="font-mono text-neutral-400 truncate">
+ • {user.phone_number || 'NO #'}
+ </span>
  </div>
  </div>
  </div>
  </td>
- <td className="px-6 py-5">
- <div className="text-xs font-bold text-neutral-700 dark:text-neutral-200">{user.email}</div>
- <div className="flex items-center gap-2 mt-1.5">
+ <td className="px-3 py-2.5 max-w-[185px]">
+ <div className="text-[11px] font-bold text-neutral-700 dark:text-neutral-200 truncate" title={user.email}>
+ {user.email}
+ </div>
+ <div className="flex items-center gap-1.5 mt-1">
  <span
- className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-widest ${
+ className={`inline-flex items-center px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider ${
  isExpired
  ? 'bg-red-500/15 text-red-500 border border-red-500/30'
  : 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30'
  }`}
  >
- {isExpired ? t('Status: Kedaluwarsa', 'Status: Expired') : t('Status: Aktif', 'Status: Active')}
+ {isExpired ? t('Kedaluwarsa', 'Expired') : t('Aktif', 'Active')}
  </span>
+ {user.created_at && (
+ <span className="text-[9px] font-mono text-neutral-400 truncate">
+ {new Date(user.created_at).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: '2-digit' })}
+ </span>
+ )}
  </div>
  </td>
- <td className="px-6 py-5">
- <div className="flex flex-wrap items-center gap-1.5">
- <span className="px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-400 text-[10px] font-mono font-black">
- Req: {reqCount}
+ <td className="px-3 py-2.5">
+ <div className="flex flex-wrap items-center gap-1">
+ <span className="px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-400 text-[9px] font-mono font-black whitespace-nowrap">
+ Req:{reqCount}
  </span>
- <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 text-[10px] font-mono font-black">
- Ok: {okCount}
+ <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 text-[9px] font-mono font-black whitespace-nowrap">
+ Ok:{okCount}
  </span>
- <span className="px-2 py-0.5 rounded bg-red-500/10 text-red-400 text-[10px] font-mono font-black">
- Fail: {failCount}
+ <span className="px-1.5 py-0.5 rounded bg-red-500/10 text-red-400 text-[9px] font-mono font-black whitespace-nowrap">
+ Fail:{failCount}
  </span>
- <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 text-[10px] font-mono font-black">
- OTP: {otpCount}
+ <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 text-[9px] font-mono font-black whitespace-nowrap">
+ OTP:{otpCount}
  </span>
- <span className="px-2 py-0.5 rounded bg-lime-500/10 text-lime-500 text-[10px] font-mono font-black">
+ <span className="px-1.5 py-0.5 rounded bg-lime-500/10 text-lime-500 text-[9px] font-mono font-black whitespace-nowrap">
  {hitRate}%
  </span>
  </div>
- <div className="text-[10px] font-mono text-neutral-400 mt-1.5">
+ <div className="text-[9px] font-mono text-neutral-400 mt-1 truncate max-w-[210px]">
  {lastActive
- ? `${t('Aktivitas Terakhir', 'Last Active')}: ${lastActive}`
- : t('Belum ada request nomor', 'No number requests yet')}
+ ? `${t('Terakhir', 'Last')}: ${lastActive}`
+ : t('Belum ada request', 'No requests yet')}
  </div>
  </td>
- <td className="px-6 py-5 text-center">
- <div className="inline-flex flex-col items-center gap-1">
- <div className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-neutral-100 dark:bg-neutral-800 rounded-full border border-neutral-200 dark:border-neutral-700">
- <Clock size={12} className={isExpired ? 'text-red-500' : 'text-lime-600'} />
- <span className="text-[10px] font-black text-neutral-700 dark:text-neutral-300 uppercase tracking-widest">
+ <td className="px-3 py-2.5 text-center whitespace-nowrap">
+ <div className="inline-flex flex-col items-center gap-0.5">
+ <div className="inline-flex items-center gap-1 px-2 py-1 bg-neutral-100 dark:bg-neutral-800 rounded-full border border-neutral-200 dark:border-neutral-700">
+ <Clock size={10} className={isExpired ? 'text-red-500' : 'text-lime-600'} />
+ <span className="text-[9px] font-black text-neutral-700 dark:text-neutral-300 uppercase tracking-wider">
  {user.expired_at ? new Date(user.expired_at).toLocaleDateString('id-ID') : t('SEUMUR HIDUP', 'LIFETIME')}
  </span>
  </div>
  {daysLeft !== null && (
- <span className={`text-[9px] font-mono font-bold ${daysLeft <= 0 ? 'text-red-400' : daysLeft <= 7 ? 'text-amber-400' : 'text-neutral-400'}`}>
+ <span className={`text-[8px] font-mono font-bold ${daysLeft <= 0 ? 'text-red-400' : daysLeft <= 7 ? 'text-amber-400' : 'text-neutral-400'}`}>
  {daysLeft <= 0
  ? t('Expired', 'Expired')
  : t(`${daysLeft} hari lagi`, `${daysLeft}d left`)}
@@ -376,17 +523,17 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  )}
  </div>
  </td>
- <td className="px-6 py-5 text-right">
- <div className="flex items-center justify-end gap-2.5">
+ <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+ <div className="flex items-center justify-end gap-1.5">
  <button
  onClick={() => openEditModal(user)}
- className="p-2.5 bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 rounded-md hover:bg-lime-600 hover:text-white transition-all border border-neutral-200 dark:border-neutral-700"
+ className="p-1.5 bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 rounded hover:bg-lime-600 hover:text-white transition-all border border-neutral-200 dark:border-neutral-700"
  >
- <Edit3 size={15} />
+ <Edit3 size={13} />
  </button>
  <button
  onClick={() => deleteUser(user.id)}
- className="p-2.5 bg-neutral-100 dark:bg-neutral-800 text-red-500 rounded-md hover:bg-red-500 hover:text-white transition-all border border-neutral-200 dark:border-neutral-700"
+ className="p-1.5 bg-neutral-100 dark:bg-neutral-800 text-red-500 rounded hover:bg-red-500 hover:text-white transition-all border border-neutral-200 dark:border-neutral-700"
  >
  <Trash2 size={15} />
  </button>
