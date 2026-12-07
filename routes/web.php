@@ -84,14 +84,14 @@ Route::middleware(['auth', 'verified', 'check.expiry'])->group(function () {
         Route::get('/v3rnet/api/prefix-tracker/export', [PrefixTrackerController::class, 'exportTxt'])
             ->middleware('throttle:30,1')
             ->name('v3rnet.api.prefix-tracker.export');
+    });
 
+    Route::middleware('admin')->group(function () {
         Route::get('/prefix-analytics', [PrefixTrackerController::class, 'analytics'])->name('prefix-analytics');
         Route::get('/v3rnet/api/prefix-analytics', [PrefixTrackerController::class, 'apiAnalytics'])
             ->middleware('throttle:90,1')
             ->name('v3rnet.api.prefix-analytics');
-    });
 
-    Route::middleware('admin')->group(function () {
         Route::resource('users', UserController::class);
         Route::get('/announcements', [BroadcastMessageController::class, 'index'])->name('announcements.index');
         Route::post('/announcements', [BroadcastMessageController::class, 'store'])->name('announcements.store');

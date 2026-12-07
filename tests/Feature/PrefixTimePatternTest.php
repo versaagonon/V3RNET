@@ -15,7 +15,7 @@ class PrefixTimePatternTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_prefix_analytics_is_restricted_to_admin_and_vvip_only(): void
+    public function test_prefix_analytics_is_strictly_admin_only_and_blocks_vvip_and_regular_users(): void
     {
         $regularUser = User::factory()->create([
             'is_admin' => false,
@@ -35,13 +35,27 @@ class PrefixTimePatternTest extends TestCase
             'role' => 'vvip',
         ]);
 
+        // VVIP MUST ALSO BE BLOCKED (404)
         $this->actingAs($vvipUser)
+            ->get('/prefix-analytics')
+            ->assertNotFound();
+
+        $this->actingAs($vvipUser)
+            ->getJson('/v3rnet/api/prefix-analytics')
+            ->assertNotFound();
+
+        $adminUser = User::factory()->create([
+            'is_admin' => true,
+            'role' => 'admin',
+        ]);
+
+        $this->actingAs($adminUser)
             ->get('/prefix-analytics')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->component('PrefixTracker/Analytics'));
     }
 
-    public function test_probability_engine_detects_active_bursts_cooling_down_and_hides_full_numbers_from_non_admin(): void
+    public function test_probability_engine_detects_active_bursts_cooling_down_and_next_hour_forecast_for_admin(): void
     {
         $nowWib = Carbon::now(PrefixTrackerService::TZ);
         $today = $nowWib->format('Y-m-d');
@@ -63,7 +77,7 @@ class PrefixTimePatternTest extends TestCase
             'api_hits_delta' => 12,
             'otp_broadcast_hits' => 21,
             'unique_numbers_count' => 3,
-            'slot_5m_mask' => 0b000000000011, // 2 x 5-min slots (~10m brief burst)
+            'slot_5m_mask' => 0b000000000011,
             'sample_number' => null,
             'sample_otp_code' => '30937',
             'first_hit_at' => $twoMinAgo,
@@ -111,7 +125,6 @@ class PrefixTimePatternTest extends TestCase
             'last_hit_at' => "{$yesterday} " . sprintf('%02d:45:00', $nextHour),
         ]);
 
-        // Prevent live external HTTP sync during API test
         $this->mock(ZenexApiService::class, function ($mock) {
             $mock->shouldReceive('pullFreshUpstreamForTracker')->andReturn([
                 'ranges_ok' => false,
@@ -122,36 +135,25 @@ class PrefixTimePatternTest extends TestCase
             ]);
         });
 
-        $vvip = User::factory()->create(['is_admin' => false, 'role' => 'vvip']);
         $admin = User::factory()->create(['is_admin' => true, 'role' => 'admin']);
 
-        // VVIP must NOT see admin_full_number
-        $vvipResp = $this->actingAs($vvip)
+        $resp = $this->actingAs($admin)
             ->getJson('/v3rnet/api/prefix-analytics?days=7&service=ALL')
             ->assertOk()
             ->json();
 
-        $this->assertTrue($vvipResp['ok']);
-        $this->assertCount(3, $vvipResp['patterns']);
-        foreach ($vvipResp['patterns'] as $row) {
-            $this->assertNull($row['admin_full_number']);
-        }
+        $this->assertTrue($resp['ok']);
+        $this->assertCount(3, $resp['patterns']);
 
-        $byRange = collect($vvipResp['patterns'])->keyBy('prefix_range');
+        $byRange = collect($resp['patterns'])->keyBy('prefix_range');
         $this->assertGreaterThanOrEqual(70, $byRange['263777XXX']['now_probability']);
         $this->assertContains($byRange['263777XXX']['momentum_status'], ['flash_burst', 'hot_now']);
+        $this->assertSame('26377777777', $byRange['263777XXX']['admin_full_number']);
+
         $this->assertSame('cooling_down', $byRange['225070XXX']['momentum_status']);
+        $this->assertSame('22507000000', $byRange['225070XXX']['admin_full_number']);
+
         $this->assertGreaterThanOrEqual(50, $byRange['968996XXX']['next_hour_probability']);
-
-        // Admin MUST receive admin_full_number
-        $adminResp = $this->actingAs($admin)
-            ->getJson('/v3rnet/api/prefix-analytics?days=7&service=TELEGRAM')
-            ->assertOk()
-            ->json();
-
-        $adminByRange = collect($adminResp['patterns'])->keyBy('prefix_range');
-        $this->assertSame('26377777777', $adminByRange['263777XXX']['admin_full_number']);
-        $this->assertSame('22507000000', $adminByRange['225070XXX']['admin_full_number']);
     }
 
     public function test_sync_cycle_populates_hourly_stats_buckets_and_bitmask(): void

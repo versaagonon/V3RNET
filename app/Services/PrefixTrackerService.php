@@ -1996,7 +1996,7 @@ class PrefixTrackerService
                     'top_now_prefix' => $topNow,
                     'top_next_prefix' => $topNext,
                 ],
-                'patterns' => $patterns,
+                'patterns' => array_slice($patterns, 0, 500),
             ];
         } catch (\Throwable $e) {
             Log::error('V3RNET PrefixTrackerService getTimePatternAnalytics error', [

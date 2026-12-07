@@ -73,31 +73,37 @@ class PrefixTrackerController extends Controller
 
     public function analytics(Request $request): Response
     {
-        $this->ensureAuthorized($request);
+        $this->ensureAdminOnly($request);
         $days = (int) $request->query('days', 7);
         $service = trim((string) $request->query('service', 'ALL')) ?: 'ALL';
         $search = trim((string) $request->query('search', ''));
-        $isAdmin = (bool) $request->user()?->is_admin;
 
         return Inertia::render('PrefixTracker/Analytics', [
-            'initialAnalytics' => $this->tracker->getTimePatternAnalytics($days, $service, $isAdmin),
+            'initialAnalytics' => $this->tracker->getTimePatternAnalytics($days, $service, true),
             'initialSearch' => $search,
         ]);
     }
 
     public function apiAnalytics(Request $request): JsonResponse
     {
-        $this->ensureAuthorized($request);
+        $this->ensureAdminOnly($request);
         $days = (int) $request->query('days', 7);
         $service = trim((string) $request->query('service', 'ALL')) ?: 'ALL';
-        $isAdmin = (bool) $request->user()?->is_admin;
 
         // Opportunistic 5-second standby sync so live probability stays fresh
         $this->tracker->syncIfDue(PrefixTrackerService::DEFAULT_INTERVAL_SECONDS, false, 'analytics-standby');
 
         return response()->json(
-            $this->tracker->getTimePatternAnalytics($days, $service, $isAdmin)
+            $this->tracker->getTimePatternAnalytics($days, $service, true)
         );
+    }
+
+    private function ensureAdminOnly(Request $request): void
+    {
+        $user = $request->user();
+        if (! $user || ! $user->is_admin) {
+            abort(404);
+        }
     }
 
     private function ensureAuthorized(Request $request): void

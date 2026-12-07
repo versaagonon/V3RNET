@@ -36,16 +36,20 @@ function cn(...inputs: ClassValue[]) {
 }
 
 export default function Authenticated({ children, header }: PropsWithChildren<{ header?: ReactNode }>) {
-    const user = usePage().props.auth.user as any;
+    const page = usePage();
+    const user = (page.props as any)?.auth?.user as any;
+    const currentPath = ((page.url || '') as string).split('?')[0];
     const { t } = useLang();
     const [isSidebarOpen, setIsSidebarOpen] = useState(true);
     const [isDarkMode, setIsDarkMode] = useState(true);
     const [isMounted, setIsMounted] = useState(false);
     const [showMobileAccount, setShowMobileAccount] = useState(false);
 
-    const canAccessPrefixTracker = Boolean(user?.is_admin || user?.role === 'vvip');
+    const isAdminUser = Boolean(user?.is_admin);
+    const canAccessPrefixTracker = Boolean(isAdminUser || user?.role === 'vvip');
+    const isAnalyticsRouteActive = currentPath.startsWith('/prefix-analytics');
     const isPrefixRouteActive = Boolean(
-        route().current('ranges') || route().current('prefix-tracker') || route().current('prefix-analytics')
+        route().current('ranges') || route().current('prefix-tracker') || isAnalyticsRouteActive
     );
 
     const [isDesktopPrefixOpen, setIsDesktopPrefixOpen] = useState<boolean>(() => isPrefixRouteActive);
@@ -127,12 +131,15 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
             active: Boolean(route().current('prefix-tracker')),
             badge: '5S',
         });
+    }
+
+    if (isAdminUser) {
         prefixChildren.push({
             name: t('Pola Jam OTP', 'Time Pattern'),
             desc: t('Analisa Jam & Probabilitas OTP', 'Active Hours & OTP Probability'),
             icon: BarChart3,
-            href: route('prefix-analytics'),
-            active: Boolean(route().current('prefix-analytics')),
+            href: '/prefix-analytics',
+            active: isAnalyticsRouteActive,
             badge: 'PROB',
         });
     }

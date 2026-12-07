@@ -237,6 +237,18 @@ function analyzeRepeatPrefix(digitsPrefix: string, prefixRange?: string): Repeat
  return { isRepeat: true, candidates };
 }
 
+function buildAnalyticsUrl(service?: string, search?: string): string {
+ const params = new URLSearchParams();
+ if (service && service !== 'ALL') {
+  params.set('service', service);
+ }
+ if (search) {
+  params.set('search', search);
+ }
+ const qs = params.toString();
+ return qs ? `/prefix-analytics?${qs}` : '/prefix-analytics';
+}
+
 export default function PrefixTrackerIndex() {
  const pageProps = usePage().props as unknown as {
   initialTracker: TrackerSnapshot;
@@ -531,20 +543,22 @@ export default function PrefixTrackerIndex() {
 
       {/* Top Mode & Analytics Navigation Row */}
       <div className="mt-3.5 flex flex-wrap items-center gap-2">
-       <div className="inline-flex items-center p-1 rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 gap-1">
-        <span className="px-3 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider bg-neutral-900 dark:bg-white text-white dark:text-neutral-950 flex items-center gap-1.5">
-         <Radar size={12} />
-         <span>{t('Live Tracker', 'Live Tracker')}</span>
-        </span>
-        <Link
-         href={route('prefix-analytics', selectedService !== 'ALL' ? { service: selectedService } : {})}
-         prefetch
-         className="px-3 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider text-neutral-600 dark:text-neutral-300 hover:text-lime-500 dark:hover:text-lime-400 transition-colors flex items-center gap-1.5"
-        >
-         <BarChart3 size={12} className="text-lime-500" />
-         <span>{t('Pola Jam OTP', 'Time Pattern')}</span>
-        </Link>
-       </div>
+       {isAdmin && (
+        <div className="inline-flex items-center p-1 rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 gap-1">
+         <span className="px-3 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider bg-neutral-900 dark:bg-white text-white dark:text-neutral-950 flex items-center gap-1.5">
+          <Radar size={12} />
+          <span>{t('Live Tracker', 'Live Tracker')}</span>
+         </span>
+         <Link
+          href={buildAnalyticsUrl(selectedService)}
+          prefetch
+          className="px-3 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider text-neutral-600 dark:text-neutral-300 hover:text-lime-500 dark:hover:text-lime-400 transition-colors flex items-center gap-1.5"
+         >
+          <BarChart3 size={12} className="text-lime-500" />
+          <span>{t('Pola Jam OTP', 'Time Pattern')}</span>
+         </Link>
+        </div>
+       )}
 
        <div className="inline-flex items-center p-1 rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 gap-1">
        <button
@@ -1084,14 +1098,16 @@ export default function PrefixTrackerIndex() {
              </div>
 
              <div className="flex items-center gap-1.5">
-              <Link
-               href={route('prefix-analytics', { service: entry.service, search: entry.digits_prefix })}
-               title={t('Lihat Pola Jam & Probabilitas', 'View Time Pattern & Probability')}
-               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-neutral-100 dark:bg-neutral-800 hover:border-lime-500/40 border border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-200 text-[10px] font-black uppercase"
-              >
-               <BarChart3 size={11} className="text-lime-500" />
-               <span>{t('Pola', 'Pattern')}</span>
-              </Link>
+              {isAdmin && (
+               <Link
+                href={buildAnalyticsUrl(entry.service, entry.digits_prefix)}
+                title={t('Lihat Pola Jam & Probabilitas', 'View Time Pattern & Probability')}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-neutral-100 dark:bg-neutral-800 hover:border-lime-500/40 border border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-200 text-[10px] font-black uppercase"
+               >
+                <BarChart3 size={11} className="text-lime-500" />
+                <span>{t('Pola', 'Pattern')}</span>
+               </Link>
+              )}
 
               <Link
                href={route('get-number', { range: entry.prefix_range })}
@@ -1340,13 +1356,15 @@ export default function PrefixTrackerIndex() {
                  {copiedKey === `r-${entry.id}` ? <Check size={13} className="text-lime-400" /> : <Copy size={13} />}
                 </button>
 
-                <Link
-                 href={route('prefix-analytics', { service: entry.service, search: entry.digits_prefix })}
-                 className="p-1.5 rounded bg-neutral-100 dark:bg-neutral-800 hover:text-lime-400 transition-colors"
-                 title={t('Lihat Pola Jam & Probabilitas', 'View Time Pattern & Probability')}
-                >
-                 <BarChart3 size={13} />
-                </Link>
+                {isAdmin && (
+                 <Link
+                  href={buildAnalyticsUrl(entry.service, entry.digits_prefix)}
+                  className="p-1.5 rounded bg-neutral-100 dark:bg-neutral-800 hover:text-lime-400 transition-colors"
+                  title={t('Lihat Pola Jam & Probabilitas', 'View Time Pattern & Probability')}
+                 >
+                  <BarChart3 size={13} />
+                 </Link>
+                )}
 
                 <Link
                  href={route('get-number', { range: entry.prefix_range })}

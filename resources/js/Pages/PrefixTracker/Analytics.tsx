@@ -162,9 +162,116 @@ function cellBgColor(prob: number, isCurrent: boolean, isFocused: boolean): stri
     return `bg-neutral-200/80 dark:bg-neutral-800/90 ${ring}`;
 }
 
+function buildDefaultHeatmap(currentHour = 0): HeatmapBarItem[] {
+    const nextHour = (currentHour + 1) % 24;
+    return Array.from({ length: 24 }, (_, h) => ({
+        hour: h,
+        label: `${String(h).padStart(2, '0')}:00`,
+        window_label: `${String(h).padStart(2, '0')}:00 - ${String((h + 1) % 24).padStart(2, '0')}:00 WIB`,
+        otp_hits: 0,
+        api_hits: 0,
+        active_prefixes: 0,
+        intensity_pct: 0,
+        is_current: h === currentHour,
+        is_next: h === nextHour,
+    }));
+}
+
+function buildDefaultHours(): HourlyCell[] {
+    return Array.from({ length: 24 }, (_, h) => ({
+        hour: h,
+        label: `${String(h).padStart(2, '0')}:00`,
+        probability: 0,
+        otp_hits: 0,
+        api_hits: 0,
+        days_active: 0,
+    }));
+}
+
+function normalizePayload(raw: unknown): TimePatternPayload {
+    const obj = raw && typeof raw === 'object' ? (raw as Partial<TimePatternPayload>) : {};
+    const currHr = typeof obj.current_hour_wib === 'number' ? obj.current_hour_wib : 0;
+    const nextHr = typeof obj.next_hour_wib === 'number' ? obj.next_hour_wib : (currHr + 1) % 24;
+
+    const heatmap =
+        Array.isArray(obj.hourly_heatmap) && obj.hourly_heatmap.length === 24
+            ? obj.hourly_heatmap
+            : buildDefaultHeatmap(currHr);
+
+    const patternsRaw = Array.isArray(obj.patterns) ? obj.patterns : [];
+    const patterns: PrefixPatternRow[] = patternsRaw.map((p, idx) => {
+        const hours = Array.isArray(p?.hours) && p.hours.length === 24 ? p.hours : buildDefaultHours();
+        const peakHours = Array.isArray(p?.peak_hours) ? p.peak_hours : [];
+        return {
+            key: p?.key || `${p?.service || 'OTHER'}|${p?.prefix_range || idx}`,
+            service: p?.service || 'OTHER',
+            prefix_range: p?.prefix_range || '',
+            digits_prefix: p?.digits_prefix || '',
+            copy_prefix: p?.copy_prefix || '',
+            admin_full_number: p?.admin_full_number ?? null,
+            country: p?.country || 'International',
+            iso: p?.iso || 'UN',
+            operator: p?.operator || 'Mobile Carrier',
+            now_probability: Number(p?.now_probability ?? 0),
+            next_hour_probability: Number(p?.next_hour_probability ?? 0),
+            peak_probability: Number(p?.peak_probability ?? 0),
+            momentum_status: (p?.momentum_status as MomentumStatus) || 'scheduled',
+            pattern_type: (p?.pattern_type as PatternType) || 'wave',
+            est_window_minutes: Number(p?.est_window_minutes ?? 15),
+            active_days_count: Number(p?.active_days_count ?? 1),
+            total_otp_hits: Number(p?.total_otp_hits ?? 0),
+            total_api_hits: Number(p?.total_api_hits ?? 0),
+            sample_otp_code: p?.sample_otp_code ?? null,
+            last_hit_at: p?.last_hit_at || '',
+            last_hit_time_wib: p?.last_hit_time_wib || '--:--:--',
+            minutes_since_last_hit:
+                typeof p?.minutes_since_last_hit === 'number' ? p.minutes_since_last_hit : null,
+            peak_hours: peakHours,
+            hours,
+        };
+    });
+
+    const sum = (obj.summary && typeof obj.summary === 'object' ? obj.summary : {}) as Partial<
+        TimePatternPayload['summary']
+    >;
+
+    return {
+        ok: Boolean(obj.ok),
+        now_wib: obj.now_wib || '--:--:--',
+        today_wib: obj.today_wib || '',
+        current_hour_wib: currHr,
+        current_hour_label:
+            obj.current_hour_label ||
+            `${String(currHr).padStart(2, '0')}:00 - ${String(nextHr).padStart(2, '0')}:00 WIB`,
+        next_hour_wib: nextHr,
+        next_hour_label:
+            obj.next_hour_label ||
+            `${String(nextHr).padStart(2, '0')}:00 - ${String((nextHr + 1) % 24).padStart(2, '0')}:00 WIB`,
+        window_days: Number(obj.window_days || 7),
+        observed_days: Number(obj.observed_days || 1),
+        selected_service: obj.selected_service || 'ALL',
+        available_services: Array.isArray(obj.available_services) ? obj.available_services : [],
+        hourly_heatmap: heatmap,
+        summary: {
+            total_tracked_prefixes: Number(sum.total_tracked_prefixes ?? patterns.length),
+            hot_now_count: Number(sum.hot_now_count ?? 0),
+            flash_burst_count: Number(sum.flash_burst_count ?? 0),
+            likely_next_hour_count: Number(sum.likely_next_hour_count ?? 0),
+            cooling_down_count: Number(sum.cooling_down_count ?? 0),
+            best_global_hour_wib: Number(sum.best_global_hour_wib ?? currHr),
+            best_global_hour_label:
+                sum.best_global_hour_label ||
+                `${String(currHr).padStart(2, '0')}:00 - ${String(nextHr).padStart(2, '0')}:00 WIB`,
+            top_now_prefix: sum.top_now_prefix ?? null,
+            top_next_prefix: sum.top_next_prefix ?? null,
+        },
+        patterns,
+    };
+}
+
 export default function PrefixTimePatternAnalytics() {
     const pageProps = usePage().props as unknown as {
-        initialAnalytics: TimePatternPayload;
+        initialAnalytics?: TimePatternPayload;
         initialSearch?: string;
         auth?: { user?: { is_admin?: boolean } };
     };
@@ -172,12 +279,14 @@ export default function PrefixTimePatternAnalytics() {
     const isAdmin = Boolean(pageProps.auth?.user?.is_admin);
     const { t } = useLang();
 
-    const [data, setData] = useState<TimePatternPayload>(pageProps.initialAnalytics);
-    const [windowDays, setWindowDays] = useState<number>(pageProps.initialAnalytics.window_days || 7);
-    const [selectedService, setSelectedService] = useState<string>(pageProps.initialAnalytics.selected_service || 'ALL');
+    const initialNormalized = useMemo(() => normalizePayload(pageProps.initialAnalytics), [pageProps.initialAnalytics]);
+    const [data, setData] = useState<TimePatternPayload>(initialNormalized);
+    const [windowDays, setWindowDays] = useState<number>(initialNormalized.window_days || 7);
+    const [selectedService, setSelectedService] = useState<string>(initialNormalized.selected_service || 'ALL');
     const [statusFilter, setStatusFilter] = useState<'ALL' | MomentumStatus>('ALL');
     const [focusedHour, setFocusedHour] = useState<number | null>(null);
     const [search, setSearch] = useState<string>(pageProps.initialSearch || '');
+    const [visibleCount, setVisibleCount] = useState<number>(60);
     const [copiedKey, setCopiedKey] = useState<string>('');
     const [refreshing, setRefreshing] = useState<boolean>(false);
 
@@ -203,14 +312,19 @@ export default function PrefixTimePatternAnalytics() {
         const targetService = serviceOverride ?? paramsRef.current.service;
 
         try {
-            const resp = await axios.get<TimePatternPayload>(route('v3rnet.api.prefix-analytics'), {
+            const resp = await axios.get<TimePatternPayload>('/v3rnet/api/prefix-analytics', {
                 params: {
                     days: targetDays,
                     service: targetService,
                 },
+                timeout: 10000,
             });
-            if (resp.data) {
-                setData(resp.data);
+            if (
+                resp.data &&
+                typeof resp.data === 'object' &&
+                Array.isArray((resp.data as TimePatternPayload).patterns)
+            ) {
+                setData(normalizePayload(resp.data));
             }
         } catch {
             // Keep last valid snapshot on transient network hiccup
@@ -364,6 +478,15 @@ export default function PrefixTimePatternAnalytics() {
         return counts;
     }, [data.patterns]);
 
+    useEffect(() => {
+        setVisibleCount(60);
+    }, [selectedService, statusFilter, focusedHour, search, windowDays]);
+
+    const visiblePatterns = useMemo(
+        () => filteredPatterns.slice(0, visibleCount),
+        [filteredPatterns, visibleCount]
+    );
+
     return (
         <>
             <Head title={t('Pola Jam & Probabilitas OTP', 'Prefix Time Pattern & OTP Probability')} />
@@ -390,7 +513,7 @@ export default function PrefixTimePatternAnalytics() {
                     <div className="mt-3.5 flex flex-wrap items-center gap-2">
                         <div className="inline-flex items-center p-1 rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 gap-1">
                             <Link
-                                href={route('prefix-tracker')}
+                                href="/prefix-tracker"
                                 prefetch
                                 className="px-3 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider text-neutral-600 dark:text-neutral-300 hover:text-lime-500 dark:hover:text-lime-400 transition-colors flex items-center gap-1.5"
                             >
@@ -762,7 +885,7 @@ export default function PrefixTimePatternAnalytics() {
                         <>
                             {/* Mobile PWA Card View */}
                             <div className="md:hidden divide-y divide-neutral-200/80 dark:divide-neutral-800">
-                                {filteredPatterns.map((p) => {
+                                {visiblePatterns.map((p) => {
                                     const activeProb =
                                         focusedHour !== null
                                             ? p.hours[focusedHour]?.probability ?? 0
@@ -917,7 +1040,7 @@ export default function PrefixTimePatternAnalytics() {
                                                     </button>
 
                                                     <Link
-                                                        href={route('get-number', { range: p.prefix_range })}
+                                                        href={`/get-number?range=${encodeURIComponent(p.prefix_range)}`}
                                                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-lime-500 text-neutral-950 text-[10px] font-black uppercase"
                                                     >
                                                         <span>{t('Pakai', 'Use')}</span>
@@ -945,7 +1068,7 @@ export default function PrefixTimePatternAnalytics() {
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-neutral-200/70 dark:divide-neutral-800/80 text-sm">
-                                        {filteredPatterns.map((p) => {
+                                        {visiblePatterns.map((p) => {
                                             const activeProb =
                                                 focusedHour !== null
                                                     ? p.hours[focusedHour]?.probability ?? 0
@@ -1143,7 +1266,7 @@ export default function PrefixTimePatternAnalytics() {
                                                             </button>
 
                                                             <Link
-                                                                href={route('get-number', { range: p.prefix_range })}
+                                                                href={`/get-number?range=${encodeURIComponent(p.prefix_range)}`}
                                                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-lime-500 hover:bg-lime-400 text-neutral-950 text-[10px] font-black uppercase tracking-wider transition-colors"
                                                             >
                                                                 <span>{t('Pakai', 'Use')}</span>
@@ -1157,6 +1280,21 @@ export default function PrefixTimePatternAnalytics() {
                                     </tbody>
                                 </table>
                             </div>
+
+                            {filteredPatterns.length > visibleCount && (
+                                <div className="p-3.5 border-t border-neutral-200 dark:border-neutral-800 flex items-center justify-center">
+                                    <button
+                                        type="button"
+                                        onClick={() => setVisibleCount((prev) => prev + 60)}
+                                        className="px-4 py-2 rounded-md bg-neutral-100 dark:bg-neutral-800 hover:border-lime-500/50 border border-neutral-200 dark:border-neutral-700 text-xs font-black uppercase tracking-wider text-neutral-800 dark:text-neutral-100 transition-colors"
+                                    >
+                                        {t(
+                                            `Tampilkan Lebih Banyak (${visiblePatterns.length}/${filteredPatterns.length})`,
+                                            `Load More (${visiblePatterns.length}/${filteredPatterns.length})`
+                                        )}
+                                    </button>
+                                </div>
+                            )}
                         </>
                     )}
                 </div>

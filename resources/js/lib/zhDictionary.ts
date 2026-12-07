@@ -494,6 +494,7 @@ export function translateToZh(enText: string, idText?: string): string {
     if ((m = enText.match(/^Window ~(\d+)m \(Sustained\)$/))) return `持续 ~${m[1]}分钟（持续稳定）`;
     if ((m = enText.match(/^Hour (\d{2}:00) • Reset$/))) return `时段 ${m[1]} • 重置`;
     if ((m = enText.match(/^Probability Ranking for (\d{2}:00) WIB$/))) return `${m[1]} WIB 时段来码概率排行`;
+    if ((m = enText.match(/^Load More \((\d+)\/(\d+)\)$/))) return `加载更多 (${m[1]}/${m[2]})`;
     if ((m = enText.match(/^(\d+)h ago$/))) return `${m[1]}小时前`;
     if ((m = enText.match(/^(\d+)d ago$/))) return `${m[1]}天前`;
     if ((m = enText.match(/^(\d+)s ago$/))) return `${m[1]}秒前`;

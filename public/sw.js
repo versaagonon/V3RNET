@@ -1,6 +1,6 @@
 /* V3RNET Service Worker — Real-Time Safe PWA Engine */
-const SHELL_CACHE = 'v3rnet-shell-v3';
-const STATIC_CACHE = 'v3rnet-static-v3';
+const SHELL_CACHE = 'v3rnet-shell-v4';
+const STATIC_CACHE = 'v3rnet-static-v4';
 const OFFLINE_URL = '/offline.html';
 
 const PRECACHE_URLS = [
