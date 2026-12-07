@@ -218,6 +218,7 @@ export default function GetNumberIndex() {
     );
 
     const [seenLocalKeys, setSeenLocalKeys] = useState<string[]>([]);
+    const [expandedOtpKeys, setExpandedOtpKeys] = useState<Record<string, boolean>>({});
     const seenLocalSet = useMemo(() => new Set(seenLocalKeys), [seenLocalKeys]);
 
     const markOtpAsSeen = (o: OtpItem) => {
@@ -985,7 +986,7 @@ export default function GetNumberIndex() {
                                 return (
                                     <div
                                         key={row.id}
-                                        className="p-4 sm:p-5 rounded-md bg-neutral-50 dark:bg-neutral-950 border border-neutral-200/80 dark:border-neutral-800 hover:border-lime-500/40 transition-all"
+                                        className="p-3 sm:p-4 rounded-md bg-neutral-50 dark:bg-neutral-950 border border-neutral-200/80 dark:border-neutral-800 hover:border-lime-500/40 transition-all"
                                     >
                                         <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                                             <div className="flex items-center gap-2.5 flex-wrap">
@@ -1056,7 +1057,7 @@ export default function GetNumberIndex() {
                                         </div>
 
                                         {row.otp_records.length > 0 ? (
-                                            <div className="space-y-2 pt-2 border-t border-neutral-200/60 dark:border-neutral-800/70">
+                                            <div className="space-y-1.5 pt-1.5 border-t border-neutral-200/60 dark:border-neutral-800/70">
                                                 {row.otp_records.map((o, idx) => {
                                                     const isNewest = idx === 0;
                                                     const hasMultiple = row.otp_records.length > 1;
@@ -1064,19 +1065,23 @@ export default function GetNumberIndex() {
                                                     const ck = otpContentKey(o);
                                                     const isSeen = Boolean(o.is_read) || seenLocalSet.has(rk) || seenLocalSet.has(ck);
                                                     const isFreshUnread = isNewest && !isSeen;
+                                                    const isExpanded = Boolean(expandedOtpKeys[rk]);
                                                     const displayNid = (o.nid || '').replace(/^ZX_/i, 'V3R_');
                                                     return (
                                                         <div
                                                             key={`${o.nid}-${idx}`}
-                                                            onClick={() => markOtpAsSeen(o)}
-                                                            className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 transition-all duration-200 ${isFreshUnread
-                                                                    ? 'bg-lime-500/[0.08] dark:bg-lime-500/[0.09] border-lime-500/50 hover:border-lime-400 hover:bg-lime-500/[0.15] hover:shadow-md hover:shadow-lime-500/15 cursor-pointer'
+                                                            onClick={() => {
+                                                                markOtpAsSeen(o);
+                                                                setExpandedOtpKeys((prev) => ({ ...prev, [rk]: !prev[rk] }));
+                                                            }}
+                                                            className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 sm:px-3 sm:py-2 transition-all duration-200 cursor-pointer ${isFreshUnread
+                                                                    ? 'bg-lime-500/[0.08] dark:bg-lime-500/[0.09] border-lime-500/50 hover:border-lime-400 hover:bg-lime-500/[0.15] hover:shadow-md hover:shadow-lime-500/15'
                                                                     : isNewest
                                                                         ? 'bg-neutral-50/80 dark:bg-neutral-900/60 border-neutral-200/80 dark:border-neutral-800'
                                                                         : 'bg-neutral-100/60 dark:bg-neutral-950/60 border-neutral-200/70 dark:border-neutral-800/70 opacity-75'
                                                                 }`}
                                                         >
-                                                            <div className="min-w-0 space-y-1">
+                                                            <div className="min-w-0 flex-1 space-y-0.5">
                                                                 <div className="flex flex-wrap items-center gap-1.5">
                                                                     {isFreshUnread ? (
                                                                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-lime-500/20 border border-lime-500/40 text-[9px] font-black uppercase tracking-wider text-lime-600 dark:text-lime-400">
@@ -1093,7 +1098,7 @@ export default function GetNumberIndex() {
                                                                         </span>
                                                                     )}
                                                                     {(o.created_at_iso || o.created_at) && (
-                                                                        <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-neutral-500 dark:text-neutral-400">
+                                                                        <span className="inline-flex items-center gap-1 text-[9.5px] sm:text-[10px] font-mono font-bold text-neutral-500 dark:text-neutral-400">
                                                                             <Clock size={10} />
                                                                             {formatLocalTimestamp(
                                                                                 o.created_at_iso || o.created_at,
@@ -1112,9 +1117,14 @@ export default function GetNumberIndex() {
                                                                             })()}
                                                                         </span>
                                                                     )}
+                                                                    {displayNid && (
+                                                                        <span className="text-[9px] font-mono text-neutral-500/90 truncate max-w-[110px] sm:max-w-none">
+                                                                            • {displayNid}
+                                                                        </span>
+                                                                    )}
                                                                 </div>
                                                                 <p
-                                                                    className={`text-xs font-mono break-all ${isFreshUnread
+                                                                    className={`text-[10.5px] sm:text-xs leading-tight sm:leading-snug font-mono break-words ${isExpanded ? '' : 'line-clamp-2 sm:line-clamp-none'} ${isFreshUnread
                                                                             ? 'text-neutral-900 dark:text-neutral-100 font-semibold'
                                                                             : isNewest
                                                                                 ? 'text-neutral-700 dark:text-neutral-300'
@@ -1123,11 +1133,6 @@ export default function GetNumberIndex() {
                                                                 >
                                                                     {o.otp}
                                                                 </p>
-                                                                {displayNid && (
-                                                                    <span className="block text-[10px] font-mono text-neutral-500">
-                                                                        ID: {displayNid}
-                                                                    </span>
-                                                                )}
                                                             </div>
                                                             {o.extracted_code && (
                                                                 <button
@@ -1137,7 +1142,7 @@ export default function GetNumberIndex() {
                                                                         markOtpAsSeen(o);
                                                                         handleCopy(o.extracted_code!, `otp-${row.id}-${idx}`);
                                                                     }}
-                                                                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-mono text-xs font-black flex-shrink-0 transition-all ${isFreshUnread
+                                                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-md font-mono text-[11px] sm:text-xs font-black flex-shrink-0 transition-all ${isFreshUnread
                                                                             ? 'bg-gradient-to-r from-red-500 via-orange-500 to-amber-500 text-white shadow-md hover:brightness-110'
                                                                             : isNewest
                                                                                 ? 'bg-neutral-800 dark:bg-neutral-800 text-neutral-200 hover:bg-neutral-700'
