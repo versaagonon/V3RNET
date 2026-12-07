@@ -7,6 +7,7 @@ import {
     Terminal,
     Globe,
     Radar,
+    BarChart3,
     Users,
     LogOut,
     User as UserIcon,
@@ -43,7 +44,9 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
     const [showMobileAccount, setShowMobileAccount] = useState(false);
 
     const canAccessPrefixTracker = Boolean(user?.is_admin || user?.role === 'vvip');
-    const isPrefixRouteActive = Boolean(route().current('ranges') || route().current('prefix-tracker'));
+    const isPrefixRouteActive = Boolean(
+        route().current('ranges') || route().current('prefix-tracker') || route().current('prefix-analytics')
+    );
 
     const [isDesktopPrefixOpen, setIsDesktopPrefixOpen] = useState<boolean>(() => isPrefixRouteActive);
     const [showCollapsedPrefixPopup, setShowCollapsedPrefixPopup] = useState(false);
@@ -123,6 +126,14 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
             href: route('prefix-tracker'),
             active: Boolean(route().current('prefix-tracker')),
             badge: '5S',
+        });
+        prefixChildren.push({
+            name: t('Pola Jam OTP', 'Time Pattern'),
+            desc: t('Analisa Jam & Probabilitas OTP', 'Active Hours & OTP Probability'),
+            icon: BarChart3,
+            href: route('prefix-analytics'),
+            active: Boolean(route().current('prefix-analytics')),
+            badge: 'PROB',
         });
     }
 
@@ -385,18 +396,18 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
 
             <div
                 className={cn(
-                    'relative transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] min-h-[100dvh]',
+                    'relative transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] min-h-[100dvh] w-full min-w-0',
                     isSidebarOpen ? 'lg:pl-72' : 'lg:pl-20 px-0'
                 )}
             >
-                <main className="px-3.5 sm:px-5 lg:px-10 pt-[var(--v3r-main-pt)] pb-[calc(env(safe-area-inset-bottom,0px)+7.5rem)] lg:pb-14 max-w-[1600px] mx-auto">
-                    {header && <div className="mb-6 sm:mb-8">{header}</div>}
-                    <div>{children}</div>
+                <main className="px-3.5 sm:px-5 lg:px-10 pt-[var(--v3r-main-pt)] pb-[calc(var(--v3r-dock-bottom)+6.4rem)] lg:pb-14 w-full max-w-[1600px] min-w-0 mx-auto">
+                    {header && <div className="mb-6 sm:mb-8 w-full max-w-full min-w-0">{header}</div>}
+                    <div className="w-full max-w-full min-w-0">{children}</div>
                 </main>
             </div>
 
             {/* Mobile Floating Dynamic Glass Bottom Bar */}
-            <div className="lg:hidden fixed bottom-[calc(env(safe-area-inset-bottom,0px)+0.85rem)] left-3 right-3 z-[900] flex items-center justify-center pointer-events-none">
+            <div className="lg:hidden fixed bottom-[var(--v3r-dock-bottom)] left-3 right-3 z-[900] flex items-center justify-center pointer-events-none">
                 <div
                     style={{
                         WebkitBackdropFilter: 'blur(22px) saturate(160%)',
@@ -675,7 +686,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                     onClick={() => setShowMobilePrefixPopup(false)}
                                     className="lg:hidden fixed inset-0 z-[940] bg-black/40 backdrop-blur-[2px]"
                                 />
-                                <div className="lg:hidden fixed bottom-[calc(env(safe-area-inset-bottom,0px)+6.15rem)] left-3 right-3 z-[950] flex justify-center pointer-events-none">
+                                <div className="lg:hidden fixed bottom-[calc(var(--v3r-dock-bottom)+5.35rem)] left-3 right-3 z-[950] flex justify-center pointer-events-none">
                                     <motion.div
                                         initial={{ opacity: 0, y: 14, scale: 0.96 }}
                                         animate={{ opacity: 1, y: 0, scale: 1 }}

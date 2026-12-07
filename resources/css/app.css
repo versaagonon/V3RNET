@@ -8,6 +8,7 @@
         --v3r-nav-top: calc(env(safe-area-inset-top, 0px) + 1.15rem);
         --v3r-main-pt: calc(env(safe-area-inset-top, 0px) + 6rem);
         --v3r-popover-top: calc(env(safe-area-inset-top, 0px) + 5.15rem);
+        --v3r-dock-bottom: max(0.75rem, calc(env(safe-area-inset-bottom, 0px) * 0.45));
     }
 
     html.android-pwa {

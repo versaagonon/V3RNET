@@ -429,7 +429,7 @@ export default function LeaderboardIndex() {
 
             {/* Sticky Bottom "Your Current Position" Bar */}
             {me && (
-                <div className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+6.4rem)] lg:bottom-4 z-[150] px-3 sm:px-6 pointer-events-none">
+                <div className="fixed inset-x-0 bottom-[calc(var(--v3r-dock-bottom)+5.5rem)] lg:bottom-4 z-[150] px-3 sm:px-6 pointer-events-none">
                     <div className="max-w-4xl mx-auto pointer-events-auto rounded-xl bg-white/95 dark:bg-neutral-900/95 backdrop-blur-md border border-lime-500/50 shadow-[0_12px_40px_rgba(0,0,0,0.45)] p-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
                             <div className="px-2.5 py-1.5 rounded-lg bg-lime-500 text-neutral-950 flex flex-col items-center justify-center leading-none flex-shrink-0">

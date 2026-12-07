@@ -9,10 +9,14 @@ import StyledDatePicker from '@/Components/StyledDatePicker';
 import { useLang } from '@/lib/i18n';
 import {
  ArrowUpRight,
+ BarChart3,
  Calendar,
  Check,
  ChevronDown,
+ ChevronLeft,
+ ChevronRight,
  ChevronUp,
+ Clock,
  Copy,
  Database,
  Download,
@@ -98,10 +102,31 @@ interface CapturedNumberRow {
 interface AvailableDate {
  date: string;
  label: string;
+ short_date?: string;
+ day_kind?: 'today' | 'yesterday' | 'archive';
  prefixes_count: number;
  numbers_count: number;
  total_hits: number;
  is_today: boolean;
+}
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function formatCompactDate(isoDate: string): string {
+ const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+ if (!m) return isoDate;
+ const monthIdx = Math.max(0, Math.min(11, Number(m[2]) - 1));
+ return `${m[3]} ${SHORT_MONTHS[monthIdx]}`;
+}
+
+function shiftIsoDate(isoDate: string, deltaDays: number): string {
+ const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+ if (!m) return isoDate;
+ const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays));
+ const y = dt.getUTCFullYear();
+ const mo = String(dt.getUTCMonth() + 1).padStart(2, '0');
+ const da = String(dt.getUTCDate()).padStart(2, '0');
+ return `${y}-${mo}-${da}`;
 }
 
 interface ServiceBreakdownItem {
@@ -238,6 +263,7 @@ export default function PrefixTrackerIndex() {
  const [countdownSec, setCountdownSec] = useState<number>(initialTracker.engine.next_sync_in_sec || intervalSec);
 
  const inFlightRef = useRef<boolean>(false);
+ const dateStripRef = useRef<HTMLDivElement | null>(null);
  const selectedDateRef = useRef<string>(selectedDate);
  selectedDateRef.current = selectedDate;
 
@@ -306,10 +332,23 @@ export default function PrefixTrackerIndex() {
 
  const handleDateChange = (newDate: string) => {
   if (!newDate) return;
-  setSelectedDate(newDate);
-  selectedDateRef.current = newDate;
-  fetchSnapshot(newDate);
+  const clamped = newDate > snapshot.today_wib ? snapshot.today_wib : newDate;
+  setSelectedDate(clamped);
+  selectedDateRef.current = clamped;
+  fetchSnapshot(clamped);
  };
+
+ const canStepNextDate = selectedDate < snapshot.today_wib;
+ const yesterdayWib = useMemo(() => shiftIsoDate(snapshot.today_wib, -1), [snapshot.today_wib]);
+
+ useEffect(() => {
+  const container = dateStripRef.current;
+  if (!container) return;
+  const activeBtn = container.querySelector<HTMLElement>('[data-active-date="true"]');
+  if (activeBtn) {
+   activeBtn.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+  }
+ }, [selectedDate]);
 
  // Immediate first sync if engine has never synced yet, plus 3-second real-time polling
  useEffect(() => {
@@ -490,8 +529,24 @@ export default function PrefixTrackerIndex() {
        PREFIX &amp; NUMBER <span className="text-lime-500">TRACKER</span>
       </h2>
 
-      {/* Switch: All Prefix vs Repeat Prefix */}
-      <div className="mt-3.5 inline-flex items-center p-1 rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 gap-1">
+      {/* Top Mode & Analytics Navigation Row */}
+      <div className="mt-3.5 flex flex-wrap items-center gap-2">
+       <div className="inline-flex items-center p-1 rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 gap-1">
+        <span className="px-3 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider bg-neutral-900 dark:bg-white text-white dark:text-neutral-950 flex items-center gap-1.5">
+         <Radar size={12} />
+         <span>{t('Live Tracker', 'Live Tracker')}</span>
+        </span>
+        <Link
+         href={route('prefix-analytics', selectedService !== 'ALL' ? { service: selectedService } : {})}
+         prefetch
+         className="px-3 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider text-neutral-600 dark:text-neutral-300 hover:text-lime-500 dark:hover:text-lime-400 transition-colors flex items-center gap-1.5"
+        >
+         <BarChart3 size={12} className="text-lime-500" />
+         <span>{t('Pola Jam OTP', 'Time Pattern')}</span>
+        </Link>
+       </div>
+
+       <div className="inline-flex items-center p-1 rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 gap-1">
        <button
         type="button"
         onClick={() => setPrefixMode('ALL')}
@@ -534,6 +589,7 @@ export default function PrefixTrackerIndex() {
          {repeatPrefixesCount}
         </span>
        </button>
+       </div>
       </div>
      </div>
 
@@ -578,7 +634,7 @@ export default function PrefixTrackerIndex() {
      </div>
     </div>
 
-   <div className="space-y-5">
+   <div className="space-y-5 w-full max-w-full min-w-0">
     {syncBanner && (
      <div className="px-4 py-2.5 rounded-md bg-lime-500/15 border border-lime-500/40 text-lime-600 dark:text-lime-300 text-xs font-black flex items-center justify-between">
       <span className="flex items-center gap-2">
@@ -591,51 +647,96 @@ export default function PrefixTrackerIndex() {
      </div>
     )}
 
-    {/* 1. Daily Recap Date Selector (Rekapan Harian WIB) */}
-    <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-3.5 sm:p-4 space-y-3">
-     <div className="flex items-center justify-between gap-2">
-      <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-neutral-400">
-       <Calendar size={13} className="text-lime-500" />
-       {t('Rekapan Harian:', 'Daily Recap:')}
-      </span>
+    {/* 1. Daily Recap Date Selector (Rekapan Harian WIB — Strict Viewport Bounded + Swipe Strip) */}
+    <div className="w-full max-w-full min-w-0 overflow-hidden rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-3 sm:p-4 space-y-2.5">
+     <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+      <div className="flex items-center gap-2 min-w-0">
+       <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-neutral-500 dark:text-neutral-400 truncate">
+        <Calendar size={13} className="text-lime-500 flex-shrink-0" />
+        <span className="truncate">{t('Rekapan Harian', 'Daily Recap')}</span>
+       </span>
+       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-neutral-100 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[10px] font-mono font-bold text-neutral-500 dark:text-neutral-400 flex-shrink-0">
+        <Clock size={10} className="text-lime-500" />
+        WIB {snapshot.now_wib}
+       </span>
+      </div>
 
-      <div className="flex items-center gap-2 flex-shrink-0">
+      <div className="flex items-center gap-1 flex-shrink-0">
+       <button
+        type="button"
+        onClick={() => handleDateChange(shiftIsoDate(selectedDate, -1))}
+        title={t('Hari Sebelumnya', 'Previous Day')}
+        className="w-8 h-8 rounded-md bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 hover:border-lime-500/60 text-neutral-600 dark:text-neutral-300 hover:text-lime-500 flex items-center justify-center transition-colors active:scale-95"
+       >
+        <ChevronLeft size={14} />
+       </button>
+
        <StyledDatePicker
         value={selectedDate}
         max={snapshot.today_wib}
         onChange={handleDateChange}
         todayLabel={t('Hari Ini', 'Today')}
        />
-       <span className="text-[11px] font-mono font-bold text-neutral-400 hidden sm:inline">
-        WIB {snapshot.now_wib}
-       </span>
+
+       <button
+        type="button"
+        disabled={!canStepNextDate}
+        onClick={() => canStepNextDate && handleDateChange(shiftIsoDate(selectedDate, 1))}
+        title={t('Hari Berikutnya', 'Next Day')}
+        className="w-8 h-8 rounded-md bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 hover:border-lime-500/60 disabled:opacity-35 disabled:pointer-events-none text-neutral-600 dark:text-neutral-300 hover:text-lime-500 flex items-center justify-center transition-colors active:scale-95"
+       >
+        <ChevronRight size={14} />
+       </button>
       </div>
      </div>
 
-     <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-      {snapshot.available_dates.slice(0, 7).map((d) => {
-       const active = d.date === selectedDate;
-       return (
-        <button
-         key={d.date}
-         onClick={() => handleDateChange(d.date)}
-         className={`px-3 py-1.5 rounded-md text-xs font-black whitespace-nowrap transition-all flex items-center gap-2 border flex-shrink-0 ${
-          active
-           ? 'bg-lime-500 text-neutral-950 border-lime-400 shadow-md shadow-lime-500/20'
-           : 'bg-neutral-50 dark:bg-neutral-950 text-neutral-600 dark:text-neutral-300 border-neutral-200 dark:border-neutral-800 hover:border-lime-500/50'
-         }`}
-        >
-         <span>{d.label}</span>
-         <span
-          className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
-           active ? 'bg-neutral-950/20 text-neutral-950' : 'bg-neutral-200 dark:bg-neutral-800 text-lime-500'
+     <div className="relative w-full max-w-full min-w-0">
+      <div
+       ref={dateStripRef}
+       className="flex items-center gap-1.5 overflow-x-auto overscroll-x-contain snap-x snap-mandatory touch-pan-x no-scrollbar pb-0.5 pr-7 w-full max-w-full"
+      >
+       {snapshot.available_dates.slice(0, 14).map((d) => {
+        const active = d.date === selectedDate;
+        const isTodayPill = d.is_today || d.date === snapshot.today_wib;
+        const isYesterdayPill = !isTodayPill && (d.day_kind === 'yesterday' || d.date === yesterdayWib);
+        const shortDt = d.short_date || formatCompactDate(d.date);
+
+        return (
+         <button
+          key={d.date}
+          type="button"
+          data-active-date={active ? 'true' : 'false'}
+          onClick={() => handleDateChange(d.date)}
+          className={`snap-start px-2.5 py-1.5 rounded-md text-[11px] font-black whitespace-nowrap transition-all flex items-center gap-1.5 border flex-shrink-0 ${
+           active
+            ? 'bg-lime-500 text-neutral-950 border-lime-400 shadow-sm shadow-lime-500/25'
+            : 'bg-neutral-50 dark:bg-neutral-950 text-neutral-600 dark:text-neutral-300 border-neutral-200 dark:border-neutral-800 hover:border-lime-500/50'
           }`}
          >
-          {d.numbers_count > 0 ? `${d.prefixes_count}P / ${d.numbers_count}N` : `${d.prefixes_count}P`}
-         </span>
-        </button>
-       );
-      })}
+          <span>
+           {isTodayPill
+            ? t('Hari Ini', 'Today')
+            : isYesterdayPill
+            ? t('Kemarin', 'Yesterday')
+            : shortDt}
+          </span>
+          {(isTodayPill || isYesterdayPill) && (
+           <span className={`text-[10px] font-mono ${active ? 'text-neutral-900/75' : 'text-neutral-400'}`}>
+            {shortDt}
+           </span>
+          )}
+          <span
+           className={`px-1.5 py-0.5 rounded text-[10px] font-mono leading-none ${
+            active ? 'bg-neutral-950/20 text-neutral-950' : 'bg-neutral-200/80 dark:bg-neutral-800 text-lime-500'
+           }`}
+          >
+           {d.numbers_count > 0 ? `${d.prefixes_count}P/${d.numbers_count}N` : `${d.prefixes_count}P`}
+          </span>
+         </button>
+        );
+       })}
+      </div>
+      <div className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-white dark:from-neutral-900 to-transparent" />
      </div>
     </div>
 
@@ -982,13 +1083,24 @@ export default function PrefixTrackerIndex() {
               )}
              </div>
 
-             <Link
-              href={route('get-number', { range: entry.prefix_range })}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-lime-500 text-neutral-950 text-[10px] font-black uppercase"
-             >
-              {t('Pakai', 'Use')}
-              <ArrowUpRight size={12} />
-             </Link>
+             <div className="flex items-center gap-1.5">
+              <Link
+               href={route('prefix-analytics', { service: entry.service, search: entry.digits_prefix })}
+               title={t('Lihat Pola Jam & Probabilitas', 'View Time Pattern & Probability')}
+               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-neutral-100 dark:bg-neutral-800 hover:border-lime-500/40 border border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-200 text-[10px] font-black uppercase"
+              >
+               <BarChart3 size={11} className="text-lime-500" />
+               <span>{t('Pola', 'Pattern')}</span>
+              </Link>
+
+              <Link
+               href={route('get-number', { range: entry.prefix_range })}
+               className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-lime-500 text-neutral-950 text-[10px] font-black uppercase"
+              >
+               {t('Pakai', 'Use')}
+               <ArrowUpRight size={12} />
+              </Link>
+             </div>
             </div>
 
             {isExpanded && entry.numbers.length > 0 && (
@@ -1227,6 +1339,14 @@ export default function PrefixTrackerIndex() {
                 >
                  {copiedKey === `r-${entry.id}` ? <Check size={13} className="text-lime-400" /> : <Copy size={13} />}
                 </button>
+
+                <Link
+                 href={route('prefix-analytics', { service: entry.service, search: entry.digits_prefix })}
+                 className="p-1.5 rounded bg-neutral-100 dark:bg-neutral-800 hover:text-lime-400 transition-colors"
+                 title={t('Lihat Pola Jam & Probabilitas', 'View Time Pattern & Probability')}
+                >
+                 <BarChart3 size={13} />
+                </Link>
 
                 <Link
                  href={route('get-number', { range: entry.prefix_range })}

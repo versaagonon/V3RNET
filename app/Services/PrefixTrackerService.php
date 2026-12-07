@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\PrefixTrackerEntry;
+use App\Models\PrefixTrackerHourlyStat;
 use App\Models\PrefixTrackerNumber;
 use App\Models\PrefixTrackerState;
 use Carbon\Carbon;
@@ -139,6 +140,7 @@ class PrefixTrackerService
                 }
 
                 $dirtyEntryIds = [];
+                $hourlyBuckets = [];
 
                 // 1) Process /v1/active-ranges
                 if ($rangesOk) {
@@ -212,6 +214,19 @@ class PrefixTrackerService
                             ]);
                             $entriesByKey[$aggKey] = $entry;
                             $newPrefixes++;
+                            $this->queueHourlyBucket(
+                                buckets: $hourlyBuckets,
+                                trackedDate: $todayDate,
+                                hourWib: (int) $nowWib->format('G'),
+                                minuteWib: (int) $nowWib->format('i'),
+                                entry: $entry,
+                                apiDelta: max(1, (int) $item['hits']),
+                                otpDelta: 0,
+                                numDelta: 0,
+                                hitAtStr: $nowStr,
+                                sampleNumber: null,
+                                sampleOtpCode: null
+                            );
                         } else {
                             $prevApiHits = (int) $entry->api_hits;
                             $snapHits = (int) $item['hits'];
@@ -224,6 +239,19 @@ class PrefixTrackerService
                                 $entry->api_hits = $snapHits;
                                 $entry->total_hits = max($snapHits, (int) $entry->total_hits + $delta);
                                 $entry->last_detected_at = $nowStr;
+                                $this->queueHourlyBucket(
+                                    buckets: $hourlyBuckets,
+                                    trackedDate: $todayDate,
+                                    hourWib: (int) $nowWib->format('G'),
+                                    minuteWib: (int) $nowWib->format('i'),
+                                    entry: $entry,
+                                    apiDelta: $delta,
+                                    otpDelta: 0,
+                                    numDelta: 0,
+                                    hitAtStr: $nowStr,
+                                    sampleNumber: null,
+                                    sampleOtpCode: null
+                                );
                             } elseif ($snapHits > (int) $entry->total_hits) {
                                 $entry->total_hits = $snapHits;
                             }
@@ -398,6 +426,7 @@ class PrefixTrackerService
                         || strlen($numInfo['clean_digits']) > strlen($entry->digits_prefix)
                         || strlen($numInfo['clean_digits']) > $basePrefixLen;
 
+                    $created = false;
                     if ($hasMoreThanPrefix) {
                         $created = $this->upsertCapturedNumber(
                             entry: $entry,
@@ -417,6 +446,24 @@ class PrefixTrackerService
                         }
                         $dirtyEntryIds[$entry->id] = $entry;
                     }
+
+                    $sampleNumForHour = ($numInfo['is_full_number'] && $numInfo['clean_digits'] !== '')
+                        ? $numInfo['clean_digits']
+                        : ($hasMoreThanPrefix ? $numInfo['display'] : null);
+
+                    $this->queueHourlyBucket(
+                        buckets: $hourlyBuckets,
+                        trackedDate: $evDate,
+                        hourWib: (int) $evWib->format('G'),
+                        minuteWib: (int) $evWib->format('i'),
+                        entry: $entry,
+                        apiDelta: 0,
+                        otpDelta: 1,
+                        numDelta: $created ? 1 : 0,
+                        hitAtStr: $evStr,
+                        sampleNumber: $sampleNumForHour,
+                        sampleOtpCode: $otpCode ? (string) $otpCode : null
+                    );
 
                     if ($evId !== '') {
                         $seenLookup[$evId] = true;
@@ -441,6 +488,8 @@ class PrefixTrackerService
                     }
                     $touchedEntry->save();
                 }
+
+                $this->flushHourlyBuckets($hourlyBuckets);
             });
         } catch (\Throwable $e) {
             Log::error('V3RNET PrefixTrackerService syncCycle DB error', ['error' => $e->getMessage()]);
@@ -502,14 +551,15 @@ class PrefixTrackerService
         try {
             $state = $this->getOrCreateState();
 
-        // Available daily recap dates (up to 30 recent days)
+        // Available daily recap dates (up to 60 recent days)
         $dateRows = PrefixTrackerEntry::query()
             ->selectRaw('tracked_date, COUNT(*) as prefixes_count, SUM(captured_numbers_count) as numbers_count, SUM(total_hits) as total_hits')
             ->groupBy('tracked_date')
             ->orderByDesc('tracked_date')
-            ->limit(30)
+            ->limit(60)
             ->get();
 
+        $yesterdayWib = Carbon::createFromFormat('Y-m-d', $todayWib, self::TZ)->subDay()->format('Y-m-d');
         $availableDates = [];
         $hasToday = false;
         foreach ($dateRows as $dr) {
@@ -517,9 +567,12 @@ class PrefixTrackerService
             if ($dStr === $todayWib) {
                 $hasToday = true;
             }
+            $shortDate = Carbon::createFromFormat('Y-m-d', $dStr, self::TZ)->format('d M');
             $availableDates[] = [
                 'date' => $dStr,
                 'label' => $this->formatDateLabel($dStr, $todayWib),
+                'short_date' => $shortDate,
+                'day_kind' => $dStr === $todayWib ? 'today' : ($dStr === $yesterdayWib ? 'yesterday' : 'archive'),
                 'prefixes_count' => (int) $dr->prefixes_count,
                 'numbers_count' => (int) $dr->numbers_count,
                 'total_hits' => (int) $dr->total_hits,
@@ -527,9 +580,12 @@ class PrefixTrackerService
             ];
         }
         if (!$hasToday) {
+            $shortToday = Carbon::createFromFormat('Y-m-d', $todayWib, self::TZ)->format('d M');
             array_unshift($availableDates, [
                 'date' => $todayWib,
                 'label' => $this->formatDateLabel($todayWib, $todayWib),
+                'short_date' => $shortToday,
+                'day_kind' => 'today',
                 'prefixes_count' => 0,
                 'numbers_count' => 0,
                 'total_hits' => 0,
@@ -1262,5 +1318,826 @@ class PrefixTrackerService
         } catch (\Throwable) {
             return '0s';
         }
+    }
+
+    private function hourlyTableReady(): bool
+    {
+        try {
+            return Schema::hasTable('prefix_tracker_hourly_stats');
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    private function queueHourlyBucket(
+        array &$buckets,
+        string $trackedDate,
+        int $hourWib,
+        int $minuteWib,
+        PrefixTrackerEntry $entry,
+        int $apiDelta,
+        int $otpDelta,
+        int $numDelta,
+        string $hitAtStr,
+        ?string $sampleNumber,
+        ?string $sampleOtpCode
+    ): void {
+        if ($apiDelta <= 0 && $otpDelta <= 0) {
+            return;
+        }
+
+        $hr = max(0, min(23, $hourWib));
+        $slotBit = 1 << min(11, max(0, intdiv($minuteWib, 5)));
+        $key = "{$trackedDate}|{$hr}|{$entry->service}|{$entry->prefix_range}";
+
+        if (!isset($buckets[$key])) {
+            $buckets[$key] = [
+                'tracked_date' => $trackedDate,
+                'hour_wib' => $hr,
+                'service' => (string) $entry->service,
+                'prefix_range' => (string) $entry->prefix_range,
+                'digits_prefix' => (string) $entry->digits_prefix,
+                'country' => (string) ($entry->country ?: 'International'),
+                'iso' => (string) ($entry->iso ?: 'UN'),
+                'operator' => (string) ($entry->operator ?: 'Mobile Carrier'),
+                'api_hits_delta' => max(0, $apiDelta),
+                'otp_broadcast_hits' => max(0, $otpDelta),
+                'unique_numbers_count' => max(0, $numDelta),
+                'slot_5m_mask' => $slotBit,
+                'sample_number' => $sampleNumber ?: $entry->sample_number,
+                'sample_otp_code' => $sampleOtpCode ?: $entry->sample_otp_code,
+                'first_hit_at' => $hitAtStr,
+                'last_hit_at' => $hitAtStr,
+            ];
+            return;
+        }
+
+        $buckets[$key]['api_hits_delta'] += max(0, $apiDelta);
+        $buckets[$key]['otp_broadcast_hits'] += max(0, $otpDelta);
+        $buckets[$key]['unique_numbers_count'] += max(0, $numDelta);
+        $buckets[$key]['slot_5m_mask'] |= $slotBit;
+
+        if ($sampleNumber) {
+            $buckets[$key]['sample_number'] = $sampleNumber;
+        }
+        if ($sampleOtpCode) {
+            $buckets[$key]['sample_otp_code'] = $sampleOtpCode;
+        }
+        if (strcmp($hitAtStr, $buckets[$key]['first_hit_at']) < 0) {
+            $buckets[$key]['first_hit_at'] = $hitAtStr;
+        }
+        if (strcmp($hitAtStr, $buckets[$key]['last_hit_at']) > 0) {
+            $buckets[$key]['last_hit_at'] = $hitAtStr;
+        }
+    }
+
+    private function flushHourlyBuckets(array $buckets): void
+    {
+        if (empty($buckets) || !$this->hourlyTableReady()) {
+            return;
+        }
+
+        $dates = [];
+        $hours = [];
+        foreach ($buckets as $b) {
+            $dates[$b['tracked_date']] = true;
+            $hours[$b['hour_wib']] = true;
+        }
+
+        $existingRows = PrefixTrackerHourlyStat::query()
+            ->whereIn('tracked_date', array_keys($dates))
+            ->whereIn('hour_wib', array_keys($hours))
+            ->get();
+
+        $existingMap = [];
+        foreach ($existingRows as $row) {
+            $dStr = substr((string) $row->tracked_date, 0, 10);
+            $existingMap["{$dStr}|{$row->hour_wib}|{$row->service}|{$row->prefix_range}"] = $row;
+        }
+
+        foreach ($buckets as $key => $b) {
+            /** @var PrefixTrackerHourlyStat|null $row */
+            $row = $existingMap[$key] ?? null;
+            if (!$row) {
+                PrefixTrackerHourlyStat::create([
+                    'tracked_date' => $b['tracked_date'],
+                    'hour_wib' => $b['hour_wib'],
+                    'service' => $b['service'],
+                    'prefix_range' => $b['prefix_range'],
+                    'digits_prefix' => $b['digits_prefix'],
+                    'country' => $b['country'],
+                    'iso' => $b['iso'],
+                    'operator' => $b['operator'],
+                    'api_hits_delta' => $b['api_hits_delta'],
+                    'otp_broadcast_hits' => $b['otp_broadcast_hits'],
+                    'unique_numbers_count' => $b['unique_numbers_count'],
+                    'slot_5m_mask' => $b['slot_5m_mask'],
+                    'sample_number' => $b['sample_number'] ? mb_substr((string) $b['sample_number'], 0, 48) : null,
+                    'sample_otp_code' => $b['sample_otp_code'] ? mb_substr((string) $b['sample_otp_code'], 0, 24) : null,
+                    'first_hit_at' => $b['first_hit_at'],
+                    'last_hit_at' => $b['last_hit_at'],
+                ]);
+                continue;
+            }
+
+            $row->api_hits_delta = (int) $row->api_hits_delta + $b['api_hits_delta'];
+            $row->otp_broadcast_hits = (int) $row->otp_broadcast_hits + $b['otp_broadcast_hits'];
+            $row->unique_numbers_count = (int) $row->unique_numbers_count + $b['unique_numbers_count'];
+            $row->slot_5m_mask = ((int) $row->slot_5m_mask) | $b['slot_5m_mask'];
+
+            if ($b['country'] !== 'International' && $b['country'] !== 'Unknown') {
+                $row->country = $b['country'];
+            }
+            if ($b['iso'] !== 'UN') {
+                $row->iso = $b['iso'];
+            }
+            if ($b['operator'] !== 'Mobile' && $b['operator'] !== 'Mobile Carrier') {
+                $row->operator = $b['operator'];
+            }
+            if ($b['sample_number']) {
+                $row->sample_number = mb_substr((string) $b['sample_number'], 0, 48);
+            }
+            if ($b['sample_otp_code']) {
+                $row->sample_otp_code = mb_substr((string) $b['sample_otp_code'], 0, 24);
+            }
+            if (strcmp($b['first_hit_at'], (string) $row->first_hit_at) < 0) {
+                $row->first_hit_at = $b['first_hit_at'];
+            }
+            if (strcmp($b['last_hit_at'], (string) $row->last_hit_at) > 0) {
+                $row->last_hit_at = $b['last_hit_at'];
+            }
+            $row->save();
+        }
+    }
+
+    private function countMaskBits(int $mask): int
+    {
+        $count = 0;
+        $v = $mask & 0x0FFF;
+        while ($v > 0) {
+            $count += ($v & 1);
+            $v >>= 1;
+        }
+        return $count;
+    }
+
+    private function resolveRepeatFullNumber(string $digitsPrefix, ?string $sampleNumber): ?string
+    {
+        if ($sampleNumber) {
+            $clean = preg_replace('/\D+/', '', $sampleNumber) ?? '';
+            if (strlen($clean) >= 8 && !preg_match('/[X*?]/i', $sampleNumber)) {
+                return $clean;
+            }
+        }
+        $cleanPrefix = preg_replace('/\D+/', '', $digitsPrefix) ?? '';
+        if ($cleanPrefix === '') {
+            return null;
+        }
+        $lastDigit = substr($cleanPrefix, -1);
+        return strlen($cleanPrefix) >= 11
+            ? $cleanPrefix
+            : str_pad($cleanPrefix, 11, $lastDigit);
+    }
+
+    /**
+     * Computes 24-hour WIB time-pattern intelligence & real-time OTP appearance probability per prefix.
+     */
+    public function getTimePatternAnalytics(
+        int $windowDays = 7,
+        string $serviceFilter = 'ALL',
+        bool $includeFullNumbers = false
+    ): array {
+        $nowWib = Carbon::now(self::TZ);
+        $todayWib = $nowWib->format('Y-m-d');
+        $currentHour = (int) $nowWib->format('G');
+        $currentMinute = (int) $nowWib->format('i');
+        $nextHour = ($currentHour + 1) % 24;
+
+        $allowedWindows = [1, 3, 7, 14, 30];
+        $days = in_array($windowDays, $allowedWindows, true) ? $windowDays : 7;
+        $startDate = $nowWib->copy()->subDays($days - 1)->format('Y-m-d');
+        $svcFilter = strtoupper(trim($serviceFilter)) ?: 'ALL';
+
+        if (!$this->tablesReady()) {
+            return $this->emptyAnalytics($nowWib, $todayWib, $currentHour, $nextHour, $days, $svcFilter);
+        }
+
+        try {
+            $rawRows = [];
+            if ($this->hourlyTableReady()) {
+                $statRows = PrefixTrackerHourlyStat::query()
+                    ->where('tracked_date', '>=', $startDate)
+                    ->where('tracked_date', '<=', $todayWib)
+                    ->get();
+
+                if ($statRows->isEmpty() && PrefixTrackerEntry::where('tracked_date', '>=', $startDate)->exists()) {
+                    $rawRows = $this->deriveHourlyRowsFromEntries($startDate, $todayWib);
+                } else {
+                    foreach ($statRows as $sr) {
+                        $rawRows[] = [
+                            'tracked_date' => substr((string) $sr->tracked_date, 0, 10),
+                            'hour_wib' => (int) $sr->hour_wib,
+                            'service' => (string) $sr->service,
+                            'prefix_range' => (string) $sr->prefix_range,
+                            'digits_prefix' => (string) $sr->digits_prefix,
+                            'country' => (string) $sr->country,
+                            'iso' => (string) $sr->iso,
+                            'operator' => (string) $sr->operator,
+                            'api_hits_delta' => (int) $sr->api_hits_delta,
+                            'otp_broadcast_hits' => (int) $sr->otp_broadcast_hits,
+                            'slot_5m_mask' => (int) $sr->slot_5m_mask,
+                            'sample_number' => $sr->sample_number,
+                            'sample_otp_code' => $sr->sample_otp_code,
+                            'last_hit_at' => (string) $sr->last_hit_at,
+                        ];
+                    }
+                }
+            } else {
+                $rawRows = $this->deriveHourlyRowsFromEntries($startDate, $todayWib);
+            }
+
+            // First aggregate service counts across ALL services so the service filter pills stay populated
+            $observedDatesAll = [];
+            $serviceMetaMap = [];
+            $grouped = [];
+
+            foreach ($rawRows as $r) {
+                $observedDatesAll[$r['tracked_date']] = true;
+                $svc = $r['service'];
+                $pKey = "{$svc}|{$r['prefix_range']}";
+
+                if (!isset($serviceMetaMap[$svc])) {
+                    $serviceMetaMap[$svc] = [
+                        'service' => $svc,
+                        'prefixes' => [],
+                        'otp_hits' => 0,
+                        'api_hits' => 0,
+                    ];
+                }
+                $serviceMetaMap[$svc]['prefixes'][$r['prefix_range']] = true;
+                $serviceMetaMap[$svc]['otp_hits'] += $r['otp_broadcast_hits'];
+                $serviceMetaMap[$svc]['api_hits'] += $r['api_hits_delta'];
+
+                if ($svcFilter !== 'ALL' && $svc !== $svcFilter) {
+                    continue;
+                }
+
+                if (!isset($grouped[$pKey])) {
+                    $emptyHours = [];
+                    for ($h = 0; $h < 24; $h++) {
+                        $emptyHours[$h] = [
+                            'days' => [],
+                            'otp_days' => [],
+                            'otp_hits' => 0,
+                            'api_hits' => 0,
+                            'slots_sum' => 0,
+                            'rows_cnt' => 0,
+                        ];
+                    }
+
+                    $grouped[$pKey] = [
+                        'service' => $svc,
+                        'prefix_range' => $r['prefix_range'],
+                        'digits_prefix' => $r['digits_prefix'],
+                        'country' => $r['country'] ?: 'International',
+                        'iso' => $r['iso'] ?: 'UN',
+                        'operator' => $r['operator'] ?: 'Mobile Carrier',
+                        'active_dates' => [],
+                        'total_otp_hits' => 0,
+                        'total_api_hits' => 0,
+                        'today_current_hr_otp' => 0,
+                        'today_current_hr_api' => 0,
+                        'sample_number' => $r['sample_number'],
+                        'sample_otp_code' => $r['sample_otp_code'],
+                        'last_hit_at' => $r['last_hit_at'],
+                        'hours' => $emptyHours,
+                    ];
+                }
+
+                $g = &$grouped[$pKey];
+                $hr = max(0, min(23, (int) $r['hour_wib']));
+                $dStr = $r['tracked_date'];
+
+                $g['active_dates'][$dStr] = true;
+                $g['total_otp_hits'] += $r['otp_broadcast_hits'];
+                $g['total_api_hits'] += $r['api_hits_delta'];
+
+                if ($dStr === $todayWib && $hr === $currentHour) {
+                    $g['today_current_hr_otp'] += $r['otp_broadcast_hits'];
+                    $g['today_current_hr_api'] += $r['api_hits_delta'];
+                }
+
+                if ($r['country'] !== 'International' && $r['country'] !== 'Unknown' && ($g['country'] === 'International' || $g['country'] === 'Unknown')) {
+                    $g['country'] = $r['country'];
+                }
+                if ($r['iso'] !== 'UN' && $g['iso'] === 'UN') {
+                    $g['iso'] = $r['iso'];
+                }
+                if ($r['operator'] !== 'Mobile' && $r['operator'] !== 'Mobile Carrier' && ($g['operator'] === 'Mobile' || $g['operator'] === 'Mobile Carrier')) {
+                    $g['operator'] = $r['operator'];
+                }
+                if ($r['sample_number']) {
+                    $g['sample_number'] = $r['sample_number'];
+                }
+                if ($r['sample_otp_code']) {
+                    $g['sample_otp_code'] = $r['sample_otp_code'];
+                }
+                if (strcmp($r['last_hit_at'], $g['last_hit_at']) > 0) {
+                    $g['last_hit_at'] = $r['last_hit_at'];
+                }
+
+                $g['hours'][$hr]['days'][$dStr] = true;
+                if ($r['otp_broadcast_hits'] > 0) {
+                    $g['hours'][$hr]['otp_days'][$dStr] = true;
+                }
+                $g['hours'][$hr]['otp_hits'] += $r['otp_broadcast_hits'];
+                $g['hours'][$hr]['api_hits'] += $r['api_hits_delta'];
+                $g['hours'][$hr]['slots_sum'] += max(1, $this->countMaskBits($r['slot_5m_mask']));
+                $g['hours'][$hr]['rows_cnt']++;
+                unset($g);
+            }
+
+            $observedDaysCount = max(1, count($observedDatesAll));
+            $effectiveWindowDenom = max(1, min($days, $observedDaysCount));
+
+            // Global 24-hour heatmap accumulators (for currently selected service filter)
+            $globalHeatmap = [];
+            for ($h = 0; $h < 24; $h++) {
+                $globalHeatmap[$h] = [
+                    'hour' => $h,
+                    'label' => str_pad((string) $h, 2, '0', STR_PAD_LEFT) . ':00',
+                    'window_label' => sprintf('%02d:00 - %02d:00 WIB', $h, ($h + 1) % 24),
+                    'otp_hits' => 0,
+                    'api_hits' => 0,
+                    'active_prefixes' => 0,
+                    'intensity_pct' => 0,
+                    'is_current' => $h === $currentHour,
+                    'is_next' => $h === $nextHour,
+                ];
+            }
+
+            $patterns = [];
+            $hotNowCount = 0;
+            $flashBurstCount = 0;
+            $likelyNextCount = 0;
+            $coolingDownCount = 0;
+
+            foreach ($grouped as $pKey => $g) {
+                $prefixActiveDays = max(1, count($g['active_dates']));
+                $totalSlotsAcrossActiveHours = 0;
+                $activeHourBucketsCnt = 0;
+
+                // Pass 1: compute raw hourly scores & global heatmap totals
+                $baseHourProbs = array_fill(0, 24, 0);
+                for ($h = 0; $h < 24; $h++) {
+                    $hb = $g['hours'][$h];
+                    $daysInHour = count($hb['days']);
+                    $otpInHour = $hb['otp_hits'];
+                    $apiInHour = $hb['api_hits'];
+
+                    if ($daysInHour === 0 && $otpInHour === 0 && $apiInHour === 0) {
+                        $baseHourProbs[$h] = 0;
+                        continue;
+                    }
+
+                    $globalHeatmap[$h]['otp_hits'] += $otpInHour;
+                    $globalHeatmap[$h]['api_hits'] += $apiInHour;
+                    $globalHeatmap[$h]['active_prefixes']++;
+
+                    $avgSlots = $hb['rows_cnt'] > 0 ? ($hb['slots_sum'] / $hb['rows_cnt']) : 1.0;
+                    $totalSlotsAcrossActiveHours += $avgSlots;
+                    $activeHourBucketsCnt++;
+
+                    // Multi-factor historical probability for hour h:
+                    // 1) Recurrence across observed days (40%)
+                    $recurrenceGlobal = min(1.0, $daysInHour / $effectiveWindowDenom);
+                    $recurrenceSelf = min(1.0, $daysInHour / $prefixActiveDays);
+                    $recurrenceScore = ($recurrenceGlobal * 0.65) + ($recurrenceSelf * 0.35);
+
+                    // 2) Signal volume (OTP weighted 4x over passive range hits) (30%)
+                    $weightedSignal = ($otpInHour * 4.0) + ($apiInHour * 0.85);
+                    $volumeScore = min(1.0, log(1 + $weightedSignal) / log(1 + 55));
+
+                    // 3) Verified live OTP realization bonus (20%)
+                    $otpRealization = $otpInHour > 0
+                        ? min(1.0, 0.50 + (($otpInHour / ($otpInHour + 6.0)) * 0.50))
+                        : 0.16;
+
+                    // 4) Intra-hour slot continuity (10%)
+                    $continuityScore = min(1.0, $avgSlots / 6.0);
+
+                    $rawProb = (
+                        ($recurrenceScore * 0.40)
+                        + ($volumeScore * 0.30)
+                        + ($otpRealization * 0.20)
+                        + ($continuityScore * 0.10)
+                    ) * 94.0;
+
+                    $baseHourProbs[$h] = (int) max(10, min(95, round($rawProb)));
+                }
+
+                // Pass 2: slight neighbor smoothing (+4..8%) for spillover around midnight/hour boundaries
+                $hoursOutput = [];
+                $peakProb = 0;
+                for ($h = 0; $h < 24; $h++) {
+                    $prevH = ($h + 23) % 24;
+                    $nextH = ($h + 1) % 24;
+                    $p = $baseHourProbs[$h];
+                    if ($p === 0) {
+                        $neighborMax = max($baseHourProbs[$prevH], $baseHourProbs[$nextH]);
+                        if ($neighborMax >= 65) {
+                            $p = (int) round($neighborMax * 0.14);
+                        }
+                    }
+                    $peakProb = max($peakProb, $p);
+
+                    $hoursOutput[$h] = [
+                        'hour' => $h,
+                        'label' => str_pad((string) $h, 2, '0', STR_PAD_LEFT) . ':00',
+                        'probability' => $p,
+                        'otp_hits' => $g['hours'][$h]['otp_hits'],
+                        'api_hits' => $g['hours'][$h]['api_hits'],
+                        'days_active' => count($g['hours'][$h]['days']),
+                    ];
+                }
+
+                // Burst duration & pattern classification from average 5-minute slots
+                $overallAvgSlots = $activeHourBucketsCnt > 0
+                    ? ($totalSlotsAcrossActiveHours / $activeHourBucketsCnt)
+                    : 1.0;
+
+                if ($overallAvgSlots <= 2.2) {
+                    $patternType = 'flash_burst';
+                    $estWindowMin = max(5, (int) round($overallAvgSlots * 5.5));
+                } elseif ($overallAvgSlots <= 5.5) {
+                    $patternType = 'wave';
+                    $estWindowMin = (int) round($overallAvgSlots * 5.0);
+                } else {
+                    $patternType = 'sustained';
+                    $estWindowMin = min(60, (int) round($overallAvgSlots * 5.0));
+                }
+
+                // Live recency calculation in minutes relative to nowWib
+                $minutesSinceLastHit = null;
+                if (!empty($g['last_hit_at']) && strlen($g['last_hit_at']) >= 16) {
+                    try {
+                        $lastDt = Carbon::parse($g['last_hit_at'], self::TZ);
+                        $diffMin = (int) floor($lastDt->diffInSeconds($nowWib, false) / 60);
+                        $minutesSinceLastHit = max(0, $diffMin);
+                    } catch (\Throwable) {
+                        $minutesSinceLastHit = null;
+                    }
+                }
+
+                $isBurstingNow = $minutesSinceLastHit !== null && $minutesSinceLastHit <= 10;
+                $isWarmNow = $minutesSinceLastHit !== null && $minutesSinceLastHit > 10 && $minutesSinceLastHit <= 22;
+                $justCooledDown = $minutesSinceLastHit !== null && $minutesSinceLastHit > 12 && $minutesSinceLastHit <= 75;
+
+                // Calibrate live current-hour probability with real-time momentum
+                $nowProb = $hoursOutput[$currentHour]['probability'];
+                if ($isBurstingNow) {
+                    $liveBoost = min(26, ($g['today_current_hr_otp'] * 3) + ($g['today_current_hr_api'] > 0 ? 8 : 4));
+                    $nowProb = min(98, max($nowProb, 66) + $liveBoost);
+                    $hoursOutput[$currentHour]['probability'] = $nowProb;
+                    $peakProb = max($peakProb, $nowProb);
+                } elseif ($justCooledDown) {
+                    // Crucial: hit earlier, but stopped >12m ago -> drop live probability so user knows burst ended
+                    $nowProb = (int) max(12, round($nowProb * 0.46));
+                } elseif (
+                    $g['today_current_hr_otp'] === 0
+                    && $g['today_current_hr_api'] === 0
+                    && $currentMinute >= 25
+                    && $nowProb > 0
+                ) {
+                    $nowProb = (int) max(8, round($nowProb * 0.65));
+                }
+
+                // Next-hour probability (+1h WIB)
+                $nextProb = $hoursOutput[$nextHour]['probability'];
+                if ($isBurstingNow && $currentMinute >= 45) {
+                    $nextProb = min(95, max($nextProb, (int) round($nowProb * 0.74)));
+                }
+
+                // Assign clear momentum status (rendered strictly with vector icons on UI)
+                if ($isBurstingNow && $patternType === 'flash_burst') {
+                    $momentumStatus = 'flash_burst';
+                    $flashBurstCount++;
+                    $hotNowCount++;
+                } elseif ($nowProb >= 65 && ($isBurstingNow || $isWarmNow || $g['today_current_hr_otp'] > 0)) {
+                    $momentumStatus = 'hot_now';
+                    $hotNowCount++;
+                } elseif ($justCooledDown) {
+                    $momentumStatus = 'cooling_down';
+                    $coolingDownCount++;
+                } elseif ($nextProb >= 50) {
+                    $momentumStatus = 'likely_next';
+                    $likelyNextCount++;
+                } elseif ($nowProb >= 68) {
+                    $momentumStatus = 'hot_now';
+                    $hotNowCount++;
+                } else {
+                    $momentumStatus = 'scheduled';
+                }
+
+                if ($nextProb >= 50 && $momentumStatus !== 'likely_next') {
+                    $likelyNextCount++;
+                }
+
+                // Top 3 peak hours WIB for this prefix
+                $sortedHours = $hoursOutput;
+                usort($sortedHours, static function (array $a, array $b) {
+                    if ($b['probability'] !== $a['probability']) {
+                        return $b['probability'] <=> $a['probability'];
+                    }
+                    return $b['otp_hits'] <=> $a['otp_hits'];
+                });
+
+                $peakHours = [];
+                foreach (array_slice($sortedHours, 0, 3) as $sh) {
+                    if ($sh['probability'] < 18) {
+                        continue;
+                    }
+                    $hVal = $sh['hour'];
+                    $peakHours[] = [
+                        'hour' => $hVal,
+                        'label' => sprintf('%02d:00', $hVal),
+                        'window' => sprintf('%02d:00-%02d:00', $hVal, ($hVal + 1) % 24),
+                        'probability' => $sh['probability'],
+                        'otp_hits' => $sh['otp_hits'],
+                    ];
+                }
+
+                $lastHitStr = (string) ($g['last_hit_at'] ?? '');
+                $lastHitTimeWib = strlen($lastHitStr) >= 19 ? substr($lastHitStr, 11, 8) : '--:--:--';
+
+                $patterns[] = [
+                    'key' => $pKey,
+                    'service' => $g['service'],
+                    'prefix_range' => $g['prefix_range'],
+                    'digits_prefix' => $g['digits_prefix'],
+                    'copy_prefix' => '+' . $g['digits_prefix'],
+                    'admin_full_number' => $includeFullNumbers
+                        ? $this->resolveRepeatFullNumber($g['digits_prefix'], $g['sample_number'])
+                        : null,
+                    'country' => $g['country'],
+                    'iso' => $g['iso'],
+                    'operator' => $g['operator'],
+                    'now_probability' => $nowProb,
+                    'next_hour_probability' => $nextProb,
+                    'peak_probability' => $peakProb,
+                    'momentum_status' => $momentumStatus,
+                    'pattern_type' => $patternType,
+                    'est_window_minutes' => $estWindowMin,
+                    'active_days_count' => $prefixActiveDays,
+                    'total_otp_hits' => $g['total_otp_hits'],
+                    'total_api_hits' => $g['total_api_hits'],
+                    'sample_otp_code' => $g['sample_otp_code'],
+                    'last_hit_at' => $lastHitStr,
+                    'last_hit_time_wib' => $lastHitTimeWib,
+                    'minutes_since_last_hit' => $minutesSinceLastHit,
+                    'peak_hours' => $peakHours,
+                    'hours' => array_values($hoursOutput),
+                ];
+            }
+
+            // Normalize global 24h heatmap intensity (0..100%) and locate best global hour
+            $maxHeatScore = 1;
+            $bestGlobalHour = $currentHour;
+            $bestGlobalScore = -1;
+            for ($h = 0; $h < 24; $h++) {
+                $score = ($globalHeatmap[$h]['otp_hits'] * 3) + $globalHeatmap[$h]['api_hits'];
+                if ($score > $maxHeatScore) {
+                    $maxHeatScore = $score;
+                }
+                if ($score > $bestGlobalScore) {
+                    $bestGlobalScore = $score;
+                    $bestGlobalHour = $h;
+                }
+            }
+
+            for ($h = 0; $h < 24; $h++) {
+                $score = ($globalHeatmap[$h]['otp_hits'] * 3) + $globalHeatmap[$h]['api_hits'];
+                $globalHeatmap[$h]['intensity_pct'] = $score > 0
+                    ? (int) max(8, min(100, round(($score / $maxHeatScore) * 100)))
+                    : 0;
+            }
+
+            // Sort patterns by real-time operational usefulness: Now Prob -> Next Hour Prob -> Total OTP Hits
+            usort($patterns, static function (array $a, array $b) {
+                if ($b['now_probability'] !== $a['now_probability']) {
+                    return $b['now_probability'] <=> $a['now_probability'];
+                }
+                if ($b['next_hour_probability'] !== $a['next_hour_probability']) {
+                    return $b['next_hour_probability'] <=> $a['next_hour_probability'];
+                }
+                return $b['total_otp_hits'] <=> $a['total_otp_hits'];
+            });
+
+            // Build sorted available_services filter list
+            $availableServices = [];
+            foreach ($serviceMetaMap as $svc => $meta) {
+                $availableServices[] = [
+                    'service' => $svc,
+                    'prefixes_count' => count($meta['prefixes']),
+                    'otp_hits' => $meta['otp_hits'],
+                    'api_hits' => $meta['api_hits'],
+                ];
+            }
+            usort($availableServices, function (array $a, array $b) {
+                $pa = self::PRIORITY_SERVICES[$a['service']] ?? 99;
+                $pb = self::PRIORITY_SERVICES[$b['service']] ?? 99;
+                if ($pa !== $pb) {
+                    return $pa <=> $pb;
+                }
+                return ($b['otp_hits'] * 3 + $b['api_hits']) <=> ($a['otp_hits'] * 3 + $a['api_hits']);
+            });
+
+            $topNow = null;
+            if (!empty($patterns)) {
+                $first = $patterns[0];
+                $topNow = [
+                    'service' => $first['service'],
+                    'prefix_range' => $first['prefix_range'],
+                    'probability' => $first['now_probability'],
+                    'country' => $first['country'],
+                ];
+            }
+
+            $byNext = $patterns;
+            usort($byNext, static fn ($a, $b) => $b['next_hour_probability'] <=> $a['next_hour_probability']);
+            $topNext = !empty($byNext) ? [
+                'service' => $byNext[0]['service'],
+                'prefix_range' => $byNext[0]['prefix_range'],
+                'probability' => $byNext[0]['next_hour_probability'],
+                'country' => $byNext[0]['country'],
+            ] : null;
+
+            return [
+                'ok' => true,
+                'now_wib' => $nowWib->format('H:i:s'),
+                'today_wib' => $todayWib,
+                'current_hour_wib' => $currentHour,
+                'current_hour_label' => sprintf('%02d:00 - %02d:00 WIB', $currentHour, $nextHour),
+                'next_hour_wib' => $nextHour,
+                'next_hour_label' => sprintf('%02d:00 - %02d:00 WIB', $nextHour, ($nextHour + 1) % 24),
+                'window_days' => $days,
+                'observed_days' => $observedDaysCount,
+                'selected_service' => $svcFilter,
+                'available_services' => $availableServices,
+                'hourly_heatmap' => array_values($globalHeatmap),
+                'summary' => [
+                    'total_tracked_prefixes' => count($patterns),
+                    'hot_now_count' => $hotNowCount,
+                    'flash_burst_count' => $flashBurstCount,
+                    'likely_next_hour_count' => $likelyNextCount,
+                    'cooling_down_count' => $coolingDownCount,
+                    'best_global_hour_wib' => $bestGlobalHour,
+                    'best_global_hour_label' => sprintf('%02d:00 - %02d:00 WIB', $bestGlobalHour, ($bestGlobalHour + 1) % 24),
+                    'top_now_prefix' => $topNow,
+                    'top_next_prefix' => $topNext,
+                ],
+                'patterns' => $patterns,
+            ];
+        } catch (\Throwable $e) {
+            Log::error('V3RNET PrefixTrackerService getTimePatternAnalytics error', [
+                'error' => $e->getMessage(),
+            ]);
+            return $this->emptyAnalytics($nowWib, $todayWib, $currentHour, $nextHour, $days, $svcFilter);
+        }
+    }
+
+    /**
+     * Fallback derivation directly from prefix_tracker_entries when hourly stats table is newly created or pre-migration.
+     */
+    private function deriveHourlyRowsFromEntries(string $startDate, string $todayWib): array
+    {
+        $entries = PrefixTrackerEntry::query()
+            ->where('tracked_date', '>=', $startDate)
+            ->where('tracked_date', '<=', $todayWib)
+            ->get();
+
+        $rows = [];
+        foreach ($entries as $e) {
+            $firstStr = (string) $e->first_detected_at;
+            $lastStr = (string) ($e->last_detected_at ?: $firstStr);
+            if (strlen($firstStr) < 16) {
+                continue;
+            }
+            $dStr = substr((string) $e->tracked_date, 0, 10);
+            $fh = max(0, min(23, (int) substr($firstStr, 11, 2)));
+            $fm = max(0, min(59, (int) substr($firstStr, 14, 2)));
+            $lh = max(0, min(23, (int) substr($lastStr, 11, 2)));
+            $lm = max(0, min(59, (int) substr($lastStr, 14, 2)));
+
+            $fBit = 1 << min(11, intdiv($fm, 5));
+            $lBit = 1 << min(11, intdiv($lm, 5));
+
+            if ($fh === $lh) {
+                $rows[] = [
+                    'tracked_date' => $dStr,
+                    'hour_wib' => $fh,
+                    'service' => (string) $e->service,
+                    'prefix_range' => (string) $e->prefix_range,
+                    'digits_prefix' => (string) $e->digits_prefix,
+                    'country' => (string) $e->country,
+                    'iso' => (string) $e->iso,
+                    'operator' => (string) $e->operator,
+                    'api_hits_delta' => max(1, (int) $e->api_hits),
+                    'otp_broadcast_hits' => (int) $e->broadcast_hits,
+                    'slot_5m_mask' => $fBit | $lBit,
+                    'sample_number' => $e->sample_number,
+                    'sample_otp_code' => $e->sample_otp_code,
+                    'last_hit_at' => $lastStr,
+                ];
+            } else {
+                $firstApi = (int) ceil(((int) $e->api_hits) * 0.45);
+                $firstOtp = (int) floor(((int) $e->broadcast_hits) * 0.45);
+                $rows[] = [
+                    'tracked_date' => $dStr,
+                    'hour_wib' => $fh,
+                    'service' => (string) $e->service,
+                    'prefix_range' => (string) $e->prefix_range,
+                    'digits_prefix' => (string) $e->digits_prefix,
+                    'country' => (string) $e->country,
+                    'iso' => (string) $e->iso,
+                    'operator' => (string) $e->operator,
+                    'api_hits_delta' => max(1, $firstApi),
+                    'otp_broadcast_hits' => $firstOtp,
+                    'slot_5m_mask' => $fBit,
+                    'sample_number' => $e->sample_number,
+                    'sample_otp_code' => $e->sample_otp_code,
+                    'last_hit_at' => $firstStr,
+                ];
+                $rows[] = [
+                    'tracked_date' => $dStr,
+                    'hour_wib' => $lh,
+                    'service' => (string) $e->service,
+                    'prefix_range' => (string) $e->prefix_range,
+                    'digits_prefix' => (string) $e->digits_prefix,
+                    'country' => (string) $e->country,
+                    'iso' => (string) $e->iso,
+                    'operator' => (string) $e->operator,
+                    'api_hits_delta' => max(1, ((int) $e->api_hits) - $firstApi),
+                    'otp_broadcast_hits' => max(0, ((int) $e->broadcast_hits) - $firstOtp),
+                    'slot_5m_mask' => $lBit,
+                    'sample_number' => $e->sample_number,
+                    'sample_otp_code' => $e->sample_otp_code,
+                    'last_hit_at' => $lastStr,
+                ];
+            }
+        }
+
+        return $rows;
+    }
+
+    private function emptyAnalytics(
+        Carbon $nowWib,
+        string $todayWib,
+        int $currentHour,
+        int $nextHour,
+        int $days,
+        string $svcFilter
+    ): array {
+        $heatmap = [];
+        for ($h = 0; $h < 24; $h++) {
+            $heatmap[] = [
+                'hour' => $h,
+                'label' => sprintf('%02d:00', $h),
+                'window_label' => sprintf('%02d:00 - %02d:00 WIB', $h, ($h + 1) % 24),
+                'otp_hits' => 0,
+                'api_hits' => 0,
+                'active_prefixes' => 0,
+                'intensity_pct' => 0,
+                'is_current' => $h === $currentHour,
+                'is_next' => $h === $nextHour,
+            ];
+        }
+
+        return [
+            'ok' => false,
+            'now_wib' => $nowWib->format('H:i:s'),
+            'today_wib' => $todayWib,
+            'current_hour_wib' => $currentHour,
+            'current_hour_label' => sprintf('%02d:00 - %02d:00 WIB', $currentHour, $nextHour),
+            'next_hour_wib' => $nextHour,
+            'next_hour_label' => sprintf('%02d:00 - %02d:00 WIB', $nextHour, ($nextHour + 1) % 24),
+            'window_days' => $days,
+            'observed_days' => 1,
+            'selected_service' => $svcFilter,
+            'available_services' => [],
+            'hourly_heatmap' => $heatmap,
+            'summary' => [
+                'total_tracked_prefixes' => 0,
+                'hot_now_count' => 0,
+                'flash_burst_count' => 0,
+                'likely_next_hour_count' => 0,
+                'cooling_down_count' => 0,
+                'best_global_hour_wib' => $currentHour,
+                'best_global_hour_label' => sprintf('%02d:00 - %02d:00 WIB', $currentHour, $nextHour),
+                'top_now_prefix' => null,
+                'top_next_prefix' => null,
+            ],
+            'patterns' => [],
+        ];
     }
 }

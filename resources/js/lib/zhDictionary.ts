@@ -421,6 +421,59 @@ export const ZH_DICTIONARY: Record<string, string> = {
     'All core engine requests are proxied through the backend server so keys never leak to browsers.': '所有核心引擎请求均经由后端服务器代理转发，密钥绝不暴露给浏览器。',
     'User': '用户',
     'User / Admin': '用户 / 管理员',
+
+    // Prefix Time-Pattern & OTP Probability Analytics + Daily Recap Stepper
+    'Time Pattern': '时段规律',
+    'Active Hours & OTP Probability': '活跃时段与来码概率分析',
+    'Prefix Time Pattern & OTP Probability': '号段活跃时段与来码概率分析',
+    'HOURLY PATTERN & OTP PROBABILITY ENGINE': '24小时活跃规律与来码概率引擎',
+    'Live Tracker': '实时追踪',
+    'Daily Recap': '每日汇总',
+    'Yesterday': '昨天',
+    'Pattern': '规律',
+    'View Time Pattern & Probability': '查看活跃时段与来码概率',
+    '3 Days': '近 3 天',
+    '14 Days': '近 14 天',
+    'Hot This Hour': '当前时段高热',
+    'Hot Now': '当前高热',
+    'Waiting for active burst': '等待活跃流量爆发',
+    'Next Hour Forecast': '下一小时预测',
+    'Likely Next Hour': '下时段高概率',
+    'Likely +1h': '下时段潜力',
+    'Based on next-hour history': '基于下一时段历史数据',
+    'Flash Burst & Cooled': '短时爆发与冷却',
+    'Flash Burst': '短时爆发',
+    'cooled down': '刚冷却',
+    'Cooling Down': '刚消退',
+    'Other Hours': '其他时段活跃',
+    'Detects >12m silent drop-offs': '自动识别超过12分钟的停码断层',
+    'Peak OTP Window': '全天最高峰时段',
+    'prefixes across': '个前缀，覆盖',
+    'days': '天',
+    '24-Hour Activity Heatmap (WIB)': '24小时活跃度热力图 (WIB)',
+    'Tap any hour block to inspect prefixes active at that hour': '点击任意小时方块查看该时段高概率来码前缀',
+    'Current Hour (WIB)': '当前小时 (WIB)',
+    'High OTP Volume': '高验证码流量',
+    'Moderate Volume': '中等流量',
+    'Timezone: Asia/Jakarta (UTC+7)': '时区：雅加达时间 (UTC+7)',
+    'All Services': '全部应用',
+    'All Status': '全部状态',
+    'Search prefix, service, country...': '搜索前缀、应用、国家...',
+    'Prefix Probability & Active Hour Patterns': '前缀来码概率与活跃时段排行',
+    'prefixes': '个前缀',
+    'No prefix time patterns match the selected filter or hour yet.': '当前筛选或所选时段暂无匹配的前缀规律数据。',
+    'Now Prob.': '当前概率',
+    'Next +1h': '下1小时',
+    'Next +1h:': '下1小时：',
+    'This Hour': '当前小时',
+    'Service & Prefix': '应用与前缀',
+    'Momentum & Window': '状态与持续时长',
+    'OTP Probability': '来码概率',
+    '24h Pattern (00-23 WIB)': '24小时分布 (00-23 WIB)',
+    'Best Hours (WIB)': '最佳活跃时段 (WIB)',
+    'Copy full number (Admin)': '复制完整号码（管理员）',
+    'Last hit:': '最近命中：',
+    'Just now (<1m)': '刚刚 (<1分钟)',
 };
 
 export function translateToZh(enText: string, idText?: string): string {
@@ -435,6 +488,12 @@ export function translateToZh(enText: string, idText?: string): string {
     let m: RegExpMatchArray | null;
 
     if ((m = enText.match(/^(\d+)m ago$/))) return `${m[1]}分钟前`;
+    if ((m = enText.match(/^(\d+)h (\d+)m ago$/))) return `${m[1]}小时${m[2]}分钟前`;
+    if ((m = enText.match(/^Window ~(\d+)m \(Brief\)$/))) return `持续 ~${m[1]}分钟（短促爆发）`;
+    if ((m = enText.match(/^Window ~(\d+)m \(Wave\)$/))) return `持续 ~${m[1]}分钟（波段活跃）`;
+    if ((m = enText.match(/^Window ~(\d+)m \(Sustained\)$/))) return `持续 ~${m[1]}分钟（持续稳定）`;
+    if ((m = enText.match(/^Hour (\d{2}:00) • Reset$/))) return `时段 ${m[1]} • 重置`;
+    if ((m = enText.match(/^Probability Ranking for (\d{2}:00) WIB$/))) return `${m[1]} WIB 时段来码概率排行`;
     if ((m = enText.match(/^(\d+)h ago$/))) return `${m[1]}小时前`;
     if ((m = enText.match(/^(\d+)d ago$/))) return `${m[1]}天前`;
     if ((m = enText.match(/^(\d+)s ago$/))) return `${m[1]}秒前`;
