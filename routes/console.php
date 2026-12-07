@@ -9,6 +9,6 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('v3rnet:track-prefixes --once')
-    ->everyTenSeconds()
+    ->everyFiveSeconds()
     ->withoutOverlapping(1)
     ->runInBackground();

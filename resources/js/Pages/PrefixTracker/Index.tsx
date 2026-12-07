@@ -234,7 +234,7 @@ export default function PrefixTrackerIndex() {
  const [copiedKey, setCopiedKey] = useState<string>('');
  const [syncingManual, setSyncingManual] = useState<boolean>(false);
  const [syncBanner, setSyncBanner] = useState<string>('');
- const intervalSec = snapshot.engine.standby_interval_sec || 10;
+ const intervalSec = snapshot.engine.standby_interval_sec || 5;
  const [countdownSec, setCountdownSec] = useState<number>(initialTracker.engine.next_sync_in_sec || intervalSec);
 
  const inFlightRef = useRef<boolean>(false);
@@ -321,7 +321,7 @@ export default function PrefixTrackerIndex() {
    if (document.visibilityState === 'visible') {
     fetchSnapshot(selectedDateRef.current);
    }
-  }, 3000);
+  }, 2500);
 
   return () => clearInterval(pollTimer);
  }, []);

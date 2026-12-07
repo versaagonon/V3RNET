@@ -117,11 +117,11 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
     if (canAccessPrefixTracker) {
         prefixChildren.push({
             name: t('Prefix Tracker', 'Prefix Tracker'),
-            desc: t('Auto Standby 30 Detik', '30-Second Auto Standby'),
+            desc: t('Auto Standby 5 Detik', '5-Second Auto Standby'),
             icon: Radar,
             href: route('prefix-tracker'),
             active: Boolean(route().current('prefix-tracker')),
-            badge: '30S',
+            badge: '5S',
         });
     }
 

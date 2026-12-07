@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Schema;
 class PrefixTrackerService
 {
     public const TZ = 'Asia/Jakarta';
-    public const DEFAULT_INTERVAL_SECONDS = 10;
+    public const DEFAULT_INTERVAL_SECONDS = 5;
     private const SEEN_IDS_CACHE_KEY = 'v3rnet_prefix_tracker_seen_ids_v1';
     private const MAX_SEEN_IDS = 4000;
 
@@ -69,7 +69,7 @@ class PrefixTrackerService
         }
 
         try {
-            $lock = Cache::lock('v3rnet_prefix_tracker_sync_lock', 15);
+            $lock = Cache::lock('v3rnet_prefix_tracker_sync_lock', 10);
             if (!$lock->get()) {
                 return [
                     'synced' => false,
@@ -83,7 +83,7 @@ class PrefixTrackerService
 
         try {
             if ($force) {
-                Cache::put('v3rnet_prefix_tracker_manual_cooldown', true, now()->addSeconds(5));
+                Cache::put('v3rnet_prefix_tracker_manual_cooldown', true, now()->addSeconds(3));
             }
             return $this->syncCycle($trigger);
         } finally {
