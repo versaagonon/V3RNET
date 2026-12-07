@@ -11,9 +11,9 @@ class TrackPrefixesCommand extends Command
     protected $signature = 'v3rnet:track-prefixes
                             {--once : Run a single sync cycle and exit (used by scheduler)}
                             {--daemon : Run continuously in standby mode (default when --once is not set)}
-                            {--interval=30 : Polling interval in seconds for standby mode}';
+                            {--interval=10 : Polling interval in seconds for standby mode}';
 
-    protected $description = 'Standby 30-second V3RNET Prefix & Number Tracker engine (stores daily WIB recap & full/extra numbers in MySQL)';
+    protected $description = 'Standby 10-second V3RNET Prefix & Number Tracker engine (stores daily WIB recap & full/extra numbers in MySQL)';
 
     public function handle(PrefixTrackerService $tracker): int
     {

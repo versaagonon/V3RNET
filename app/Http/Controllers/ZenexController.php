@@ -23,14 +23,15 @@ class ZenexController extends Controller
 
         return Inertia::render('Dashboard', [
             'initialConsole' => $this->zenex->buildConsoleSnapshot(false, true),
-            'initialOtps' => $this->zenex->getUserQueueAndOtps($userId, true),
+            'initialOtps' => $this->zenex->getUserQueueAndOtps($userId, true, null, null, (bool) $user->is_admin),
             'initialLeaderboard' => LeaderboardController::buildLeaderboardPayload($user, 5, 'all'),
         ]);
     }
 
     public function getNumber(Request $request): Response
     {
-        $userId = (int) $request->user()->id;
+        $user = $request->user();
+        $userId = (int) $user->id;
 
         return Inertia::render('GetNumber/Index', [
             'prefillRange' => (string) $request->query('range', ''),
@@ -38,7 +39,8 @@ class ZenexController extends Controller
                 $userId,
                 true,
                 $request->query('date'),
-                $request->query('tz')
+                $request->query('tz'),
+                (bool) $user->is_admin
             ),
         ]);
     }
@@ -77,12 +79,15 @@ class ZenexController extends Controller
 
     public function apiFetchOtps(Request $request): JsonResponse
     {
+        $user = $request->user();
+
         return response()->json(
             $this->zenex->getUserQueueAndOtps(
-                (int) $request->user()->id,
+                (int) $user->id,
                 false,
                 $request->query('date'),
-                $request->query('tz')
+                $request->query('tz'),
+                (bool) $user->is_admin
             )
         );
     }

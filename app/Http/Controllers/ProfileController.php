@@ -60,9 +60,12 @@ class ProfileController extends Controller
         }
 
         if ($user->avatar_path) {
-            $oldPath = public_path(ltrim($user->avatar_path, '/'));
-            if (File::exists($oldPath)) {
-                File::delete($oldPath);
+            $oldRelative = ltrim((string) $user->avatar_path, '/');
+            if (str_starts_with($oldRelative, 'avatars/')) {
+                $oldPath = public_path($oldRelative);
+                if (File::exists($oldPath)) {
+                    File::delete($oldPath);
+                }
             }
         }
 
@@ -84,9 +87,12 @@ class ProfileController extends Controller
         $user = $request->user();
 
         if ($user->avatar_path) {
-            $oldPath = public_path(ltrim($user->avatar_path, '/'));
-            if (File::exists($oldPath)) {
-                File::delete($oldPath);
+            $oldRelative = ltrim((string) $user->avatar_path, '/');
+            if (str_starts_with($oldRelative, 'avatars/')) {
+                $oldPath = public_path($oldRelative);
+                if (File::exists($oldPath)) {
+                    File::delete($oldPath);
+                }
             }
             $user->avatar_path = null;
             $user->save();
@@ -107,9 +113,12 @@ class ProfileController extends Controller
         $user = $request->user();
 
         if ($user->avatar_path) {
-            $oldPath = public_path(ltrim($user->avatar_path, '/'));
-            if (File::exists($oldPath)) {
-                File::delete($oldPath);
+            $oldRelative = ltrim((string) $user->avatar_path, '/');
+            if (str_starts_with($oldRelative, 'avatars/')) {
+                $oldPath = public_path($oldRelative);
+                if (File::exists($oldPath)) {
+                    File::delete($oldPath);
+                }
             }
         }
 

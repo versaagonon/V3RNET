@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\User;
 use App\Models\UserNumber;
 use App\Models\UserOtp;
+use Database\Seeders\LeaderboardSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -148,5 +149,41 @@ class LeaderboardTest extends TestCase
             ->assertJsonPath('period', 'today')
             ->assertJsonPath('entries.0.id', $top->id)
             ->assertJsonPath('entries.0.total_hits', 2);
+    }
+
+    public function test_leaderboard_seeder_seeds_30_mixed_users_with_4_custom_and_26_default_avatars(): void
+    {
+        $this->seed(LeaderboardSeeder::class);
+
+        $seededUsers = User::where('email', 'like', '%@v3rnet.seed.local')->get();
+        $this->assertCount(30, $seededUsers);
+
+        $customPhotos = [
+            'images/profile/profile.png',
+            'images/profile/profile1.png',
+            'images/profile/profile2.png',
+            'images/profile/profile3.png',
+        ];
+
+        foreach ($customPhotos as $photo) {
+            $this->assertSame(
+                1,
+                $seededUsers->where('avatar_path', $photo)->count(),
+                "Expected exactly 1 seeded user with {$photo}"
+            );
+        }
+
+        $this->assertSame(26, $seededUsers->where('avatar_path', 'images/profile/default.png')->count());
+
+        foreach ($seededUsers as $u) {
+            $successCount = UserNumber::where('user_id', $u->id)->where('status', 'success')->count();
+            $failedCount = UserNumber::where('user_id', $u->id)->where('status', 'failed')->count();
+            $otpCount = UserOtp::where('user_id', $u->id)->count();
+
+            $this->assertGreaterThanOrEqual(1, $successCount);
+            $this->assertLessThan(30, $successCount);
+            $this->assertGreaterThanOrEqual(2, $failedCount);
+            $this->assertSame($successCount, $otpCount);
+        }
     }
 }

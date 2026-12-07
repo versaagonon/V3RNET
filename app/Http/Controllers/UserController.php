@@ -79,6 +79,7 @@ class UserController extends Controller
             'username' => $normalizedUsername,
             'email' => $request->email,
             'phone_number' => $request->phone_number,
+            'avatar_path' => 'images/profile/default.png',
             'password' => Hash::make($request->password),
             'expired_at' => $expiry,
             'is_admin' => false,

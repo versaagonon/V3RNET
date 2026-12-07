@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Schema;
 class PrefixTrackerService
 {
     public const TZ = 'Asia/Jakarta';
-    public const DEFAULT_INTERVAL_SECONDS = 30;
+    public const DEFAULT_INTERVAL_SECONDS = 10;
     private const SEEN_IDS_CACHE_KEY = 'v3rnet_prefix_tracker_seen_ids_v1';
     private const MAX_SEEN_IDS = 4000;
 
@@ -362,6 +362,8 @@ class PrefixTrackerService
                     } else {
                         $entry->broadcast_hits = (int) $entry->broadcast_hits + 1;
                         $entry->total_hits = max((int) $entry->api_hits, (int) $entry->total_hits + 1);
+                        $entry->is_currently_active = true;
+                        $entry->last_seen_active_at = $nowStr;
                         if ($entry->source === 'active-ranges') {
                             $entry->source = 'both';
                         }
@@ -994,10 +996,27 @@ class PrefixTrackerService
         $s = strtolower(trim($rawService));
         $otp = strtolower(trim($otpText));
 
-        if (str_contains($s, 'telegram') || str_contains($otp, 'telegram') || str_contains($otp, 't.me/')) {
+        if (
+            str_contains($s, 'telegram')
+            || $s === 'tg'
+            || str_starts_with($s, 'tg ')
+            || str_contains($s, 'tele')
+            || str_contains($otp, 'telegram')
+            || str_contains($otp, 't.me/')
+            || str_contains($otp, 'login code:')
+            || str_contains($otp, 'do not give this code to anyone')
+            || str_contains($otp, 'even if they say they are from')
+        ) {
             return 'TELEGRAM';
         }
-        if (str_contains($s, 'whatsapp') || str_contains($otp, 'whatsapp') || str_contains($otp, 'wa.me/')) {
+        if (
+            str_contains($s, 'whatsapp')
+            || $s === 'wa'
+            || str_contains($otp, 'whatsapp')
+            || str_contains($otp, 'whatsapp code')
+            || str_contains($otp, 'tap this link to verify')
+            || str_contains($otp, 'wa.me/')
+        ) {
             return 'WHATSAPP';
         }
         if (str_contains($s, 'instagram') || str_contains($otp, 'instagram') || str_contains($otp, 'ig.me/')) {
@@ -1018,6 +1037,7 @@ class PrefixTrackerService
             str_contains($s, 'google')
             || str_contains($s, 'gmail')
             || str_contains($s, 'youtube')
+            || str_contains($otp, 'google verification')
             || preg_match('/\bg-\d{6}\b/i', $otp)
         ) {
             return 'GOOGLE';

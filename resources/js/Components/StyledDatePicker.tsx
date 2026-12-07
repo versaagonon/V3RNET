@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, X } from 'lucide-react';
 
 interface StyledDatePickerProps {
     value: string; // YYYY-MM-DD
@@ -51,7 +52,10 @@ export default function StyledDatePicker({
     todayLabel = 'Today',
 }: StyledDatePickerProps) {
     const [open, setOpen] = useState(false);
+    const [desktopCoords, setDesktopCoords] = useState<{ top: number; left: number } | null>(null);
     const containerRef = useRef<HTMLDivElement | null>(null);
+    const buttonRef = useRef<HTMLButtonElement | null>(null);
+    const popoverRef = useRef<HTMLDivElement | null>(null);
 
     const parsedValue = useMemo(() => parseYmd(value), [value]);
     const [viewYear, setViewYear] = useState(parsedValue.year);
@@ -62,11 +66,31 @@ export default function StyledDatePicker({
         setViewMonth(parsedValue.month);
     }, [parsedValue.year, parsedValue.month]);
 
+    const updateDesktopCoords = () => {
+        if (typeof window === 'undefined' || !buttonRef.current) return;
+        if (window.innerWidth < 640) {
+            setDesktopCoords(null);
+            return;
+        }
+        const rect = buttonRef.current.getBoundingClientRect();
+        const width = 288;
+        const clampedLeft = Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12));
+        const clampedTop = Math.min(rect.bottom + 8, window.innerHeight - 360);
+        setDesktopCoords({ top: Math.max(12, clampedTop), left: clampedLeft });
+    };
+
     useEffect(() => {
         if (!open) return;
 
+        updateDesktopCoords();
+
         const handleClickOutside = (event: MouseEvent) => {
-            if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+            const target = event.target as Node;
+            if (
+                containerRef.current &&
+                !containerRef.current.contains(target) &&
+                (!popoverRef.current || !popoverRef.current.contains(target))
+            ) {
                 setOpen(false);
             }
         };
@@ -77,12 +101,16 @@ export default function StyledDatePicker({
             }
         };
 
+        const handleResize = () => updateDesktopCoords();
+
         document.addEventListener('mousedown', handleClickOutside);
         document.addEventListener('keydown', handleKeyDown);
+        window.addEventListener('resize', handleResize);
 
         return () => {
             document.removeEventListener('mousedown', handleClickOutside);
             document.removeEventListener('keydown', handleKeyDown);
+            window.removeEventListener('resize', handleResize);
         };
     }, [open]);
 
@@ -124,9 +152,109 @@ export default function StyledDatePicker({
         return `${String(day).padStart(2, '0')} ${shortMonth} ${year}`;
     }, [parsedValue]);
 
+    const calendarPanel = (
+        <div
+            ref={popoverRef}
+            className="w-full max-w-[310px] sm:w-72 rounded-2xl sm:rounded-xl bg-white/95 dark:bg-neutral-900/95 backdrop-blur-xl border border-neutral-200 dark:border-neutral-800 shadow-2xl shadow-black/40 p-4 sm:p-3.5"
+        >
+            <div className="flex items-center justify-between mb-3">
+                <button
+                    type="button"
+                    onClick={handlePrevMonth}
+                    className="p-1.5 rounded-md bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-lime-500 transition-colors"
+                >
+                    <ChevronLeft size={14} />
+                </button>
+                <span className="text-xs font-black uppercase tracking-wider text-neutral-900 dark:text-white">
+                    {MONTH_NAMES[viewMonth]} {viewYear}
+                </span>
+                <div className="flex items-center gap-1">
+                    <button
+                        type="button"
+                        onClick={handleNextMonth}
+                        className="p-1.5 rounded-md bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-lime-500 transition-colors"
+                    >
+                        <ChevronRight size={14} />
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setOpen(false)}
+                        aria-label="Close"
+                        className="sm:hidden p-1.5 rounded-md bg-neutral-100 dark:bg-neutral-800 text-neutral-500 hover:text-red-500 transition-colors"
+                    >
+                        <X size={14} />
+                    </button>
+                </div>
+            </div>
+
+            <div className="grid grid-cols-7 gap-1 mb-1.5 text-center">
+                {WEEKDAYS.map((day) => (
+                    <div
+                        key={day}
+                        className="text-[10px] font-black uppercase tracking-wider text-neutral-400 py-1"
+                    >
+                        {day}
+                    </div>
+                ))}
+            </div>
+
+            <div className="grid grid-cols-7 gap-1">
+                {daysGrid.map((cell, idx) => {
+                    if (!cell.day || !cell.ymd) {
+                        return <div key={`empty-${idx}`} className="h-8" />;
+                    }
+
+                    const isSelected = cell.ymd === value;
+                    const isDisabled = Boolean(max && cell.ymd > max);
+                    const isToday = Boolean(max && cell.ymd === max);
+
+                    return (
+                        <button
+                            key={cell.ymd}
+                            type="button"
+                            disabled={isDisabled}
+                            onClick={() => {
+                                onChange(cell.ymd!);
+                                setOpen(false);
+                            }}
+                            className={`h-8 rounded-md text-xs font-mono font-bold transition-all flex items-center justify-center ${
+                                isDisabled
+                                    ? 'text-neutral-300 dark:text-neutral-700 cursor-not-allowed'
+                                    : isSelected
+                                      ? 'bg-lime-500 text-neutral-950 font-black shadow-sm shadow-lime-500/30'
+                                      : isToday
+                                        ? 'bg-lime-500/15 text-lime-600 dark:text-lime-400 border border-lime-500/30 hover:bg-lime-500/25'
+                                        : 'text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                            }`}
+                        >
+                            {cell.day}
+                        </button>
+                    );
+                })}
+            </div>
+
+            {max && (
+                <div className="mt-3 pt-2.5 border-t border-neutral-200 dark:border-neutral-800 flex items-center justify-between">
+                    <span className="text-[10px] font-mono text-neutral-400">{value}</span>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            onChange(max);
+                            setOpen(false);
+                        }}
+                        className="px-2.5 py-1 rounded bg-lime-500/15 hover:bg-lime-500/25 text-lime-600 dark:text-lime-400 text-[10px] font-black uppercase tracking-wider transition-colors"
+                    >
+                        {todayLabel}
+                    </button>
+                </div>
+            )}
+        </div>
+    );
+
     return (
         <div ref={containerRef} className={`relative inline-block ${className}`}>
             <button
+                ref={buttonRef}
                 type="button"
                 onClick={() => setOpen((prev) => !prev)}
                 aria-expanded={open}
@@ -140,99 +268,55 @@ export default function StyledDatePicker({
                 <span>{displayDate}</span>
             </button>
 
-            <AnimatePresence>
-                {open && (
-                    <motion.div
-                        initial={{ opacity: 0, y: -6, scale: 0.98 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: -6, scale: 0.98 }}
-                        transition={{ duration: 0.14, ease: 'easeOut' }}
-                        className="absolute right-0 z-50 mt-2 w-72 rounded-xl bg-white/95 dark:bg-neutral-900/95 backdrop-blur-xl border border-neutral-200 dark:border-neutral-800 shadow-2xl shadow-black/25 dark:shadow-black/60 p-3.5"
-                    >
-                        <div className="flex items-center justify-between mb-3">
-                            <button
-                                type="button"
-                                onClick={handlePrevMonth}
-                                className="p-1.5 rounded-md bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-lime-500 transition-colors"
-                            >
-                                <ChevronLeft size={14} />
-                            </button>
-                            <span className="text-xs font-black uppercase tracking-wider text-neutral-900 dark:text-white">
-                                {MONTH_NAMES[viewMonth]} {viewYear}
-                            </span>
-                            <button
-                                type="button"
-                                onClick={handleNextMonth}
-                                className="p-1.5 rounded-md bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-lime-500 transition-colors"
-                            >
-                                <ChevronRight size={14} />
-                            </button>
-                        </div>
-
-                        <div className="grid grid-cols-7 gap-1 mb-1.5 text-center">
-                            {WEEKDAYS.map((day) => (
-                                <div
-                                    key={day}
-                                    className="text-[10px] font-black uppercase tracking-wider text-neutral-400 py-1"
+            {typeof document !== 'undefined' &&
+                createPortal(
+                    <AnimatePresence>
+                        {open && (
+                            <>
+                                {/* Mobile centered backdrop + modal */}
+                                <motion.div
+                                    initial={{ opacity: 0 }}
+                                    animate={{ opacity: 1 }}
+                                    exit={{ opacity: 0 }}
+                                    transition={{ duration: 0.14 }}
+                                    onClick={() => setOpen(false)}
+                                    className="sm:hidden fixed inset-0 z-[1200] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4"
                                 >
-                                    {day}
-                                </div>
-                            ))}
-                        </div>
-
-                        <div className="grid grid-cols-7 gap-1">
-                            {daysGrid.map((cell, idx) => {
-                                if (!cell.day || !cell.ymd) {
-                                    return <div key={`empty-${idx}`} className="h-8" />;
-                                }
-
-                                const isSelected = cell.ymd === value;
-                                const isDisabled = Boolean(max && cell.ymd > max);
-                                const isToday = Boolean(max && cell.ymd === max);
-
-                                return (
-                                    <button
-                                        key={cell.ymd}
-                                        type="button"
-                                        disabled={isDisabled}
-                                        onClick={() => {
-                                            onChange(cell.ymd!);
-                                            setOpen(false);
-                                        }}
-                                        className={`h-8 rounded-md text-xs font-mono font-bold transition-all flex items-center justify-center ${
-                                            isDisabled
-                                                ? 'text-neutral-300 dark:text-neutral-700 cursor-not-allowed'
-                                                : isSelected
-                                                  ? 'bg-lime-500 text-neutral-950 font-black shadow-sm shadow-lime-500/30'
-                                                  : isToday
-                                                    ? 'bg-lime-500/15 text-lime-600 dark:text-lime-400 border border-lime-500/30 hover:bg-lime-500/25'
-                                                    : 'text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800'
-                                        }`}
+                                    <motion.div
+                                        initial={{ opacity: 0, scale: 0.96, y: 8 }}
+                                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                                        exit={{ opacity: 0, scale: 0.96, y: 8 }}
+                                        transition={{ duration: 0.15, ease: 'easeOut' }}
+                                        onClick={(e) => e.stopPropagation()}
+                                        className="w-full max-w-[310px]"
                                     >
-                                        {cell.day}
-                                    </button>
-                                );
-                            })}
-                        </div>
+                                        {calendarPanel}
+                                    </motion.div>
+                                </motion.div>
 
-                        {max && (
-                            <div className="mt-3 pt-2.5 border-t border-neutral-200 dark:border-neutral-800 flex items-center justify-between">
-                                <span className="text-[10px] font-mono text-neutral-400">{value}</span>
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        onChange(max);
-                                        setOpen(false);
-                                    }}
-                                    className="px-2.5 py-1 rounded bg-lime-500/15 hover:bg-lime-500/25 text-lime-600 dark:text-lime-400 text-[10px] font-black uppercase tracking-wider transition-colors"
-                                >
-                                    {todayLabel}
-                                </button>
-                            </div>
+                                {/* Desktop fixed clamped dropdown */}
+                                {desktopCoords && (
+                                    <motion.div
+                                        initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                                        exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                                        transition={{ duration: 0.14, ease: 'easeOut' }}
+                                        style={{
+                                            position: 'fixed',
+                                            top: desktopCoords.top,
+                                            left: desktopCoords.left,
+                                            zIndex: 1200,
+                                        }}
+                                        className="hidden sm:block"
+                                    >
+                                        {calendarPanel}
+                                    </motion.div>
+                                )}
+                            </>
                         )}
-                    </motion.div>
+                    </AnimatePresence>,
+                    document.body
                 )}
-            </AnimatePresence>
         </div>
     );
 }

@@ -198,13 +198,15 @@ function mergeOtpLists(incoming: OtpItem[], existing: OtpItem[]): OtpItem[] {
 }
 
 export default function GetNumberIndex() {
-    const { prefillRange, initialOtps } = usePage().props as any;
+    const pageProps = usePage().props as any;
+    const { prefillRange, initialOtps } = pageProps;
+    const isAdmin = Boolean(pageProps?.auth?.user?.is_admin);
     const { t } = useLang();
 
     const [inputMode, setInputMode] = useState<'single' | 'bulk'>('single');
     const [rangeInput, setRangeInput] = useState<string>(prefillRange || '');
     const [bulkInput, setBulkInput] = useState<string>('');
-    const [bulkDelayMs, setBulkDelayMs] = useState<number>(500);
+    const [bulkDelayMs, setBulkDelayMs] = useState<number>(2000);
     const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
     const [isNational, setIsNational] = useState<boolean>(false);
     const [removePlus, setRemovePlus] = useState<boolean>(false);
@@ -249,8 +251,9 @@ export default function GetNumberIndex() {
     const [otpSearch, setOtpSearch] = useState<string>('');
     const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
     const [copiedKey, setCopiedKey] = useState<string>('');
-    const [showClearConfirm, setShowClearConfirm] = useState<boolean>(false);
-    const [clearingAll, setClearingAll] = useState<boolean>(false);
+    const [deleteTarget, setDeleteTarget] = useState<UnifiedNumberRow | null>(null);
+    const [deletingSingle, setDeletingSingle] = useState<boolean>(false);
+    const [archiveSuccessOnly, setArchiveSuccessOnly] = useState<boolean>(true);
     const [nowMs, setNowMs] = useState<number>(() => Date.now());
     const [toasts, setToasts] = useState<FloatingToastItem[]>([]);
     const userTz = useMemo(() => getUserTimeZone(), []);
@@ -329,6 +332,8 @@ export default function GetNumberIndex() {
     const switchArchiveDate = (nextDate: string | null) => {
         if (!nextDate) return;
         selectedDateRef.current = nextDate;
+        setArchiveSuccessOnly(true);
+        setStatusFilter('ALL');
         otpInFlightRef.current = false;
         pollOtps(nextDate);
     };
@@ -504,43 +509,19 @@ export default function GetNumberIndex() {
         }
     };
 
-    const markQueueItemFailed = async (id: string) => {
-        setQueue((prev) =>
-            prev.map((item) =>
-                item.id === id
-                    ? {
-                        ...item,
-                        status: 'failed',
-                        error_reason: item.error_reason || t('Ditandai gagal / waktu habis', 'Marked as failed / timeout'),
-                    }
-                    : item
-            )
-        );
-        const numericId = Number(id);
-        if (Number.isInteger(numericId) && numericId > 0) {
-            axios.patch(route('v3rnet.api.numbers.fail', numericId)).catch(() => { });
-        }
-    };
-
     const removeQueueItem = async (id: string) => {
-        setQueue((prev) => prev.filter((item) => item.id !== id));
-        const numericId = Number(id);
-        if (Number.isInteger(numericId) && numericId > 0) {
-            axios.delete(route('v3rnet.api.numbers.delete', numericId)).catch(() => { });
-        }
-    };
-
-    const handleClearAllHistory = async () => {
-        setClearingAll(true);
+        setDeletingSingle(true);
         try {
-            await axios.post(route('v3rnet.api.otps.clear'));
-            setQueue([]);
-            setOtps([]);
-            setShowClearConfirm(false);
+            const numericId = Number(id);
+            if (Number.isInteger(numericId) && numericId > 0) {
+                await axios.delete(route('v3rnet.api.numbers.delete', numericId));
+            }
+            setQueue((prev) => prev.filter((item) => item.id !== id));
+            setDeleteTarget(null);
         } catch {
-            // Retain UI state if server request failed
+            // Retain UI state if server delete failed
         } finally {
-            setClearingAll(false);
+            setDeletingSingle(false);
         }
     };
 
@@ -631,18 +612,29 @@ export default function GetNumberIndex() {
         return rows;
     }, [queue, otps, t]);
 
+    const effectiveArchiveSuccessOnly = !archive.is_today && (!isAdmin || archiveSuccessOnly);
+
+    const visibleBaseRows = useMemo(() => {
+        if (effectiveArchiveSuccessOnly) {
+            return unifiedRows.filter((r) => r.status === 'SUCCESS');
+        }
+        return unifiedRows;
+    }, [unifiedRows, effectiveArchiveSuccessOnly]);
+
     const statusCounts = useMemo(() => {
-        const counts = { ALL: unifiedRows.length, SUCCESS: 0, PENDING: 0, FAILED: 0 };
-        unifiedRows.forEach((r) => {
+        const counts = { ALL: visibleBaseRows.length, SUCCESS: 0, PENDING: 0, FAILED: 0 };
+        visibleBaseRows.forEach((r) => {
             counts[r.status]++;
         });
         return counts;
-    }, [unifiedRows]);
+    }, [visibleBaseRows]);
 
     const filteredRows = useMemo(() => {
         const q = otpSearch.trim().toLowerCase();
-        return unifiedRows.filter((row) => {
-            if (statusFilter !== 'ALL' && row.status !== statusFilter) return false;
+        return visibleBaseRows.filter((row) => {
+            if (!effectiveArchiveSuccessOnly && statusFilter !== 'ALL' && row.status !== statusFilter) {
+                return false;
+            }
             if (!q) return true;
             const inOtp = row.otp_records.some(
                 (o) => o.otp.toLowerCase().includes(q) || o.nid.toLowerCase().includes(q)
@@ -655,7 +647,7 @@ export default function GetNumberIndex() {
                 (row.range_used || '').toLowerCase().includes(q)
             );
         });
-    }, [unifiedRows, statusFilter, otpSearch]);
+    }, [visibleBaseRows, effectiveArchiveSuccessOnly, statusFilter, otpSearch]);
 
     const filterButtons: { key: StatusFilter; label: string; activeClass: string; badgeClass: string }[] = [
         {
@@ -903,45 +895,67 @@ export default function GetNumberIndex() {
                                 <RefreshCw size={13} className={otpPolling ? 'animate-spin text-lime-500' : 'text-lime-500'} />
                                 {t('Cek OTP', 'Fetch OTPs')}
                             </button>
-
-                            {unifiedRows.length > 0 && (
-                                <button
-                                    type="button"
-                                    onClick={() => setShowClearConfirm(true)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-2 rounded-md text-[10px] font-black uppercase tracking-wider text-neutral-400 hover:text-red-400 transition-colors"
-                                    title={t('Hapus semua riwayat antrean & OTP', 'Clear all queue & OTP history')}
-                                >
-                                    <Trash2 size={12} />
-                                    {t('Hapus Semua', 'Clear All')}
-                                </button>
-                            )}
                         </div>
 
                         <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
-                            {filterButtons.map((btn) => {
-                                const isActive = statusFilter === btn.key;
-                                return (
-                                    <button
-                                        key={btn.key}
-                                        type="button"
-                                        onClick={() => setStatusFilter(btn.key)}
-                                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md border text-[11px] font-black uppercase tracking-wider transition-all ${isActive
-                                                ? btn.activeClass
-                                                : 'bg-neutral-100 dark:bg-neutral-950 border-neutral-200 dark:border-neutral-800 text-neutral-500 dark:text-neutral-300 hover:border-lime-500/40'
-                                            }`}
-                                    >
-                                        <span>{btn.label}</span>
-                                        <span
-                                            className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-black ${isActive
-                                                    ? btn.badgeClass
-                                                    : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400'
+                            {!archive.is_today && isAdmin && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setArchiveSuccessOnly((prev) => !prev);
+                                        setStatusFilter('ALL');
+                                    }}
+                                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-[10px] font-black uppercase tracking-wider transition-all ${
+                                        archiveSuccessOnly
+                                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
+                                            : 'bg-lime-500/15 border-lime-500/40 text-lime-400'
+                                    }`}
+                                    title={t('Switch filter arsip hari sebelumnya', 'Toggle previous-day archive filter')}
+                                >
+                                    <span>
+                                        {archiveSuccessOnly
+                                            ? t('Arsip: Hanya Berhasil', 'Archive: Success Only')
+                                            : t('Arsip: Tampilkan Semua', 'Archive: Show All')}
+                                    </span>
+                                </button>
+                            )}
+
+                            {!archive.is_today && !isAdmin ? (
+                                <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md border bg-emerald-500/15 border-emerald-500/40 text-emerald-400 text-[11px] font-black uppercase tracking-wider">
+                                    <span>{t('ARSIP: BERHASIL', 'ARCHIVE: SUCCESS')}</span>
+                                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-[10px] font-mono font-black">
+                                        {statusCounts.SUCCESS}
+                                    </span>
+                                </span>
+                            ) : (
+                                (effectiveArchiveSuccessOnly
+                                    ? filterButtons.filter((b) => b.key === 'SUCCESS')
+                                    : filterButtons
+                                ).map((btn) => {
+                                    const isActive = statusFilter === btn.key;
+                                    return (
+                                        <button
+                                            key={btn.key}
+                                            type="button"
+                                            onClick={() => setStatusFilter(btn.key)}
+                                            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md border text-[11px] font-black uppercase tracking-wider transition-all ${isActive
+                                                    ? btn.activeClass
+                                                    : 'bg-neutral-100 dark:bg-neutral-950 border-neutral-200 dark:border-neutral-800 text-neutral-500 dark:text-neutral-300 hover:border-lime-500/40'
                                                 }`}
                                         >
-                                            {statusCounts[btn.key]}
-                                        </span>
-                                    </button>
-                                );
-                            })}
+                                            <span>{btn.label}</span>
+                                            <span
+                                                className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-black ${isActive
+                                                        ? btn.badgeClass
+                                                        : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400'
+                                                    }`}
+                                            >
+                                                {statusCounts[btn.key]}
+                                            </span>
+                                        </button>
+                                    );
+                                })
+                            )}
                         </div>
                     </div>
 
@@ -1028,20 +1042,10 @@ export default function GetNumberIndex() {
                                                         <Copy size={12} />
                                                     )}
                                                 </button>
-                                                {row.is_local_queue && row.status === 'PENDING' && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => markQueueItemFailed(row.id)}
-                                                        className="px-2 py-1 rounded bg-red-500/10 text-red-400 hover:bg-red-500 hover:text-white text-[9px] font-black uppercase transition-colors"
-                                                        title={t('Tandai Gagal', 'Mark Failed')}
-                                                    >
-                                                        {t('Gagal', 'Fail')}
-                                                    </button>
-                                                )}
                                                 {row.is_local_queue && (
                                                     <button
                                                         type="button"
-                                                        onClick={() => removeQueueItem(row.id)}
+                                                        onClick={() => setDeleteTarget(row)}
                                                         className="p-1.5 rounded bg-neutral-200/70 dark:bg-neutral-800 text-neutral-400 hover:text-red-400 transition-colors"
                                                         title={t('Hapus Data', 'Remove Entry')}
                                                     >
@@ -1224,10 +1228,10 @@ export default function GetNumberIndex() {
                 </div>
             </div>
 
-            {showClearConfirm && (
+            {deleteTarget && (
                 <div
                     className="fixed inset-0 z-[1000] flex items-center justify-center p-4"
-                    onClick={() => !clearingAll && setShowClearConfirm(false)}
+                    onClick={() => !deletingSingle && setDeleteTarget(null)}
                 >
                     <div className="absolute inset-0 bg-neutral-950/80 backdrop-blur-sm" />
                     <div
@@ -1240,12 +1244,12 @@ export default function GetNumberIndex() {
                             </div>
                             <div className="space-y-1">
                                 <h3 className="text-base font-black uppercase tracking-tight text-neutral-900 dark:text-white">
-                                    {t('Konfirmasi Hapus Semua Riwayat?', 'Confirm Clear All History?')}
+                                    {t('Konfirmasi Hapus Nomor?', 'Confirm Delete Number?')}
                                 </h3>
                                 <p className="text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed">
                                     {t(
-                                        `Tindakan ini akan membersihkan ${unifiedRows.length} data nomor & OTP dari tampilan antrean Anda. Data statistik tetap tercatat di sistem.`,
-                                        `This will clear ${unifiedRows.length} number & OTP entries from your active queue view. Usage statistics remain recorded.`
+                                        `Tindakan ini akan menghapus ${deleteTarget.display_number} (${deleteTarget.country} • ${deleteTarget.operator}) dari daftar antrean Anda.`,
+                                        `This will remove ${deleteTarget.display_number} (${deleteTarget.country} • ${deleteTarget.operator}) from your queue view.`
                                     )}
                                 </p>
                             </div>
@@ -1254,20 +1258,20 @@ export default function GetNumberIndex() {
                         <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-neutral-200 dark:border-neutral-800">
                             <button
                                 type="button"
-                                disabled={clearingAll}
-                                onClick={() => setShowClearConfirm(false)}
+                                disabled={deletingSingle}
+                                onClick={() => setDeleteTarget(null)}
                                 className="px-4 py-2.5 rounded-md bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 text-xs font-black uppercase tracking-wider hover:bg-neutral-200 dark:hover:bg-neutral-700 transition-colors"
                             >
                                 {t('Batal', 'Cancel')}
                             </button>
                             <button
                                 type="button"
-                                disabled={clearingAll}
-                                onClick={handleClearAllHistory}
+                                disabled={deletingSingle}
+                                onClick={() => removeQueueItem(deleteTarget.id)}
                                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-red-600 hover:bg-red-500 text-white text-xs font-black uppercase tracking-wider shadow-lg shadow-red-600/20 transition-colors"
                             >
-                                {clearingAll ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
-                                {t('Ya, Hapus Semua', 'Yes, Clear All')}
+                                {deletingSingle ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+                                {t('Ya, Hapus', 'Yes, Delete')}
                             </button>
                         </div>
                     </div>

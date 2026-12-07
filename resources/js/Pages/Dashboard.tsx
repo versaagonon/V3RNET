@@ -199,12 +199,12 @@ export default function Dashboard() {
  const isThird = entry.rank === 3;
 
  const rankBadgeStyle = isFirst
- ? 'bg-amber-500/15 text-amber-400 border-amber-500/40'
+ ? 'bg-amber-400 text-neutral-950 border-amber-300 shadow-sm'
  : isSecond
- ? 'bg-slate-400/15 text-slate-300 border-slate-400/40'
+ ? 'bg-slate-300 text-neutral-950 border-slate-200 shadow-sm'
  : isThird
- ? 'bg-orange-500/15 text-orange-400 border-orange-500/40'
- : 'bg-neutral-200/70 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 border-neutral-300/60 dark:border-neutral-700';
+ ? 'bg-orange-500 text-white border-orange-400 shadow-sm'
+ : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 border-neutral-300 dark:border-neutral-700';
 
  const cardHighlight = entry.is_me
  ? 'border-lime-500/60 bg-lime-500/[0.04]'

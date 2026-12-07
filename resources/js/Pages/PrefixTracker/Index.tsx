@@ -13,11 +13,9 @@ import {
  Check,
  ChevronDown,
  ChevronUp,
- Clock,
  Copy,
  Database,
  Download,
- Hash,
  Layers,
  PhoneCall,
  Radar,
@@ -164,9 +162,8 @@ interface TrackerSnapshot {
  captured_numbers: CapturedNumberRow[];
 }
 
-type SortOption = 'last_active' | 'hits' | 'first_seen' | 'numbers' | 'prefix';
-type StatusFilter = 'ALL' | 'ACTIVE' | 'WITH_NUMBERS' | 'NEW_5M';
-type NumberKindFilter = 'ALL' | 'FULL' | 'EXTENDED';
+type SortOption = 'last_active' | 'hits' | 'first_seen' | 'prefix';
+type StatusFilter = 'ALL' | 'ACTIVE' | 'NEW_5M';
 type PrefixMode = 'ALL' | 'REPEAT';
 
 interface RepeatInfo {
@@ -216,7 +213,12 @@ function analyzeRepeatPrefix(digitsPrefix: string, prefixRange?: string): Repeat
 }
 
 export default function PrefixTrackerIndex() {
- const { initialTracker } = usePage().props as unknown as { initialTracker: TrackerSnapshot };
+ const pageProps = usePage().props as unknown as {
+  initialTracker: TrackerSnapshot;
+  auth?: { user?: { is_admin?: boolean } };
+ };
+ const initialTracker = pageProps.initialTracker;
+ const isAdmin = Boolean(pageProps.auth?.user?.is_admin);
  const { t } = useLang();
 
  const [snapshot, setSnapshot] = useState<TrackerSnapshot>(initialTracker);
@@ -226,14 +228,14 @@ export default function PrefixTrackerIndex() {
  const [hitratePlatform, setHitratePlatform] = useState<string>('ALL');
  const [selectedCountry, setSelectedCountry] = useState<string>('ALL');
  const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
- const numberKind = 'ALL' as NumberKindFilter;
  const [search, setSearch] = useState<string>('');
  const [sortBy, setSortBy] = useState<SortOption>('last_active');
  const [expandedIds, setExpandedIds] = useState<Record<number, boolean>>({});
  const [copiedKey, setCopiedKey] = useState<string>('');
  const [syncingManual, setSyncingManual] = useState<boolean>(false);
  const [syncBanner, setSyncBanner] = useState<string>('');
- const [countdownSec, setCountdownSec] = useState<number>(initialTracker.engine.next_sync_in_sec || 30);
+ const intervalSec = snapshot.engine.standby_interval_sec || 10;
+ const [countdownSec, setCountdownSec] = useState<number>(initialTracker.engine.next_sync_in_sec || intervalSec);
 
  const inFlightRef = useRef<boolean>(false);
  const selectedDateRef = useRef<string>(selectedDate);
@@ -332,14 +334,14 @@ export default function PrefixTrackerIndex() {
      if (document.visibilityState === 'visible') {
       fetchSnapshot(selectedDateRef.current);
      }
-     return 30;
+     return intervalSec;
     }
     return prev - 1;
    });
   }, 1000);
 
   return () => clearInterval(secTimer);
- }, []);
+ }, [intervalSec]);
 
  const repeatInfoById = useMemo(() => {
   const map = new Map<number, RepeatInfo>();
@@ -367,7 +369,6 @@ export default function PrefixTrackerIndex() {
    if (svcUpper !== 'ALL' && e.service !== svcUpper) return false;
    if (countryUpper !== 'ALL' && e.country.toUpperCase() !== countryUpper) return false;
    if (statusFilter === 'ACTIVE' && !e.is_currently_active) return false;
-   if (statusFilter === 'WITH_NUMBERS' && e.captured_numbers_count === 0) return false;
    if (statusFilter === 'NEW_5M' && !e.is_new) return false;
 
    if (tokens.length === 0) return true;
@@ -411,12 +412,6 @@ export default function PrefixTrackerIndex() {
    if (sortBy === 'first_seen') {
     return b.first_detected_at.localeCompare(a.first_detected_at);
    }
-   if (sortBy === 'numbers') {
-    if (b.captured_numbers_count !== a.captured_numbers_count) {
-     return b.captured_numbers_count - a.captured_numbers_count;
-    }
-    return b.total_hits - a.total_hits;
-   }
    if (sortBy === 'prefix') {
     return a.prefix_range.localeCompare(b.prefix_range);
    }
@@ -427,74 +422,6 @@ export default function PrefixTrackerIndex() {
    return b.total_hits - a.total_hits;
   });
  }, [snapshot.entries, prefixMode, repeatInfoById, selectedService, selectedCountry, statusFilter, search, sortBy]);
-
- const filteredNumbers = useMemo(() => {
-  const svcUpper = selectedService.trim().toUpperCase();
-  const countryUpper = selectedCountry.trim().toUpperCase();
-  const tokens = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-
-  const list = snapshot.captured_numbers.filter((n) => {
-   if (svcUpper !== 'ALL' && n.service !== svcUpper) return false;
-   if (countryUpper !== 'ALL' && n.country.toUpperCase() !== countryUpper) return false;
-   if (numberKind === 'FULL' && !n.is_full_number) return false;
-   if (numberKind === 'EXTENDED' && n.is_full_number) return false;
-   if (statusFilter === 'NEW_5M' && !n.is_new) return false;
-
-   if (tokens.length === 0) return true;
-
-   const hayRaw = n.raw_number.toLowerCase();
-   const hayDigits = n.clean_digits;
-   const hayRange = n.prefix_range.toLowerCase();
-   const haySvc = n.service.toLowerCase();
-   const hayCountry = n.country.toLowerCase();
-   const hayOp = n.operator.toLowerCase();
-   const hayOtp = (n.otp_code || '').toLowerCase();
-
-   return tokens.every((tok) => {
-    const cleanTok = tok.replace(/^\+/, '');
-    return (
-     hayRaw.includes(tok) ||
-     hayDigits.includes(cleanTok) ||
-     hayRange.includes(cleanTok) ||
-     haySvc.includes(tok) ||
-     hayCountry.includes(tok) ||
-     hayOp.includes(tok) ||
-     hayOtp.includes(tok)
-    );
-   });
-  });
-
-  return [...list].sort((a, b) => {
-   if (sortBy === 'hits') {
-    if (b.hits_count !== a.hits_count) return b.hits_count - a.hits_count;
-    return b.last_detected_at.localeCompare(a.last_detected_at);
-   }
-   if (sortBy === 'first_seen') {
-    return b.first_detected_at.localeCompare(a.first_detected_at);
-   }
-   if (sortBy === 'prefix') {
-    return a.raw_number.localeCompare(b.raw_number);
-   }
-   return b.last_detected_at.localeCompare(a.last_detected_at);
-  });
- }, [snapshot.captured_numbers, selectedService, selectedCountry, numberKind, statusFilter, search, sortBy]);
-
- const bulkCopyPrefixes = useMemo(() => {
-  const unique = Array.from(
-   new Set(filteredEntries.map((e) => e.copy_prefix).filter((p) => p && p !== '+'))
-  );
-  return unique.join(',');
- }, [filteredEntries]);
-
- const bulkCopyRanges = useMemo(() => {
-  const unique = Array.from(new Set(filteredEntries.map((e) => e.prefix_range).filter(Boolean)));
-  return unique.join(',');
- }, [filteredEntries]);
-
- const bulkCopyNumbers = useMemo(() => {
-  const unique = Array.from(new Set(filteredNumbers.map((n) => n.raw_number).filter(Boolean)));
-  return unique.join('\n');
- }, [filteredNumbers]);
 
  const topHitrateCountries = useMemo(() => {
   const platformUpper = hitratePlatform.trim().toUpperCase();
@@ -540,7 +467,7 @@ export default function PrefixTrackerIndex() {
 
  const progressPercent = Math.min(
   100,
-  Math.max(4, Math.round(((30 - countdownSec) / 30) * 100))
+  Math.max(4, Math.round(((intervalSec - countdownSec) / Math.max(1, intervalSec)) * 100))
  );
 
  const exportUrl = route('v3rnet.api.prefix-tracker.export', {
@@ -556,7 +483,7 @@ export default function PrefixTrackerIndex() {
       <div className="flex flex-wrap items-center gap-2">
        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-lime-500/15 border border-lime-500/30 text-[10px] font-black tracking-widest text-lime-400 uppercase">
         <span className="w-2 h-2 rounded-full bg-lime-400 animate-ping" />
-        {t('STANDBY OTOMATIS 30 DETIK', '30-SECOND AUTO STANDBY')}
+        {t(`STANDBY OTOMATIS ${intervalSec} DETIK`, `${intervalSec}-SECOND AUTO STANDBY`)}
        </span>
       </div>
       <h2 className="text-3xl font-black text-neutral-900 dark:text-white uppercase tracking-tighter italic leading-none mt-2">
@@ -665,20 +592,34 @@ export default function PrefixTrackerIndex() {
     )}
 
     {/* 1. Daily Recap Date Selector (Rekapan Harian WIB) */}
-    <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-     <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 lg:pb-0">
-      <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-neutral-400 pr-2 flex-shrink-0">
+    <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-3.5 sm:p-4 space-y-3">
+     <div className="flex items-center justify-between gap-2">
+      <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-neutral-400">
        <Calendar size={13} className="text-lime-500" />
        {t('Rekapan Harian:', 'Daily Recap:')}
       </span>
 
+      <div className="flex items-center gap-2 flex-shrink-0">
+       <StyledDatePicker
+        value={selectedDate}
+        max={snapshot.today_wib}
+        onChange={handleDateChange}
+        todayLabel={t('Hari Ini', 'Today')}
+       />
+       <span className="text-[11px] font-mono font-bold text-neutral-400 hidden sm:inline">
+        WIB {snapshot.now_wib}
+       </span>
+      </div>
+     </div>
+
+     <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
       {snapshot.available_dates.slice(0, 7).map((d) => {
        const active = d.date === selectedDate;
        return (
         <button
          key={d.date}
          onClick={() => handleDateChange(d.date)}
-         className={`px-3 py-1.5 rounded-md text-xs font-black whitespace-nowrap transition-all flex items-center gap-2 border ${
+         className={`px-3 py-1.5 rounded-md text-xs font-black whitespace-nowrap transition-all flex items-center gap-2 border flex-shrink-0 ${
           active
            ? 'bg-lime-500 text-neutral-950 border-lime-400 shadow-md shadow-lime-500/20'
            : 'bg-neutral-50 dark:bg-neutral-950 text-neutral-600 dark:text-neutral-300 border-neutral-200 dark:border-neutral-800 hover:border-lime-500/50'
@@ -690,95 +631,81 @@ export default function PrefixTrackerIndex() {
            active ? 'bg-neutral-950/20 text-neutral-950' : 'bg-neutral-200 dark:bg-neutral-800 text-lime-500'
           }`}
          >
-          {d.prefixes_count}P / {d.numbers_count}N
+          {d.numbers_count > 0 ? `${d.prefixes_count}P / ${d.numbers_count}N` : `${d.prefixes_count}P`}
          </span>
         </button>
        );
       })}
      </div>
-
-     <div className="flex items-center gap-2 flex-shrink-0">
-      <StyledDatePicker
-       value={selectedDate}
-       max={snapshot.today_wib}
-       onChange={handleDateChange}
-       todayLabel={t('Hari Ini', 'Today')}
-      />
-      <span className="text-[11px] font-mono font-bold text-neutral-400">
-       WIB {snapshot.now_wib}
-      </span>
-     </div>
     </div>
 
-    {/* 2. Daily KPI Summary Cards */}
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-     <div className="p-4 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
-      <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-neutral-400">
-       <span>{t('Total Prefix Harian', 'Daily Unique Prefixes')}</span>
-       <Layers size={14} className="text-lime-500" />
+    {/* 2. Daily KPI Summary Cards (Always visible 2x2 on mobile PWA, 4-col on desktop) */}
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5">
+     <div className="p-3.5 sm:p-4 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 min-w-0">
+      <div className="flex items-center justify-between gap-1 text-[9px] sm:text-[10px] font-black uppercase tracking-widest text-neutral-400">
+       <span className="truncate">{t('Total Prefix Harian', 'Daily Prefixes')}</span>
+       <Layers size={14} className="text-lime-500 flex-shrink-0" />
       </div>
-      <div className="mt-2 flex items-baseline gap-2">
-       <span className="text-2xl font-black text-neutral-900 dark:text-white font-mono">
+      <div className="mt-2 flex items-baseline gap-2 min-w-0">
+       <span className="text-xl sm:text-2xl font-black text-neutral-900 dark:text-white font-mono">
         {snapshot.summary.total_prefixes}
        </span>
-       <span className="text-[11px] font-bold text-emerald-400">
+       <span className="text-[10px] sm:text-[11px] font-bold text-emerald-400 truncate">
         {snapshot.summary.active_now_prefixes} {t('aktif', 'live')}
        </span>
       </div>
-      <p className="mt-1 text-[10px] font-bold text-neutral-400">
-       +{snapshot.summary.new_last_5m} {t('baru dalam 5 menit terakhir', 'new in last 5 mins')}
+      <p className="mt-1 text-[10px] font-bold text-neutral-400 truncate">
+       +{snapshot.summary.new_last_5m} {t('baru 5m terakhir', 'new last 5m')}
       </p>
      </div>
 
-     <div className="p-4 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
-      <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-neutral-400">
-       <span>{t('Total Hit Harian', 'Total Daily Hits')}</span>
-       <Zap size={14} className="text-amber-400" />
+     <div className="p-3.5 sm:p-4 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 min-w-0">
+      <div className="flex items-center justify-between gap-1 text-[9px] sm:text-[10px] font-black uppercase tracking-widest text-neutral-400">
+       <span className="truncate">{t('Total Hit Harian', 'Daily Hits')}</span>
+       <Zap size={14} className="text-amber-400 flex-shrink-0" />
       </div>
-      <div className="mt-2 flex items-baseline gap-2">
-       <span className="text-2xl font-black text-neutral-900 dark:text-white font-mono">
+      <div className="mt-2 flex items-baseline gap-2 min-w-0">
+       <span className="text-xl sm:text-2xl font-black text-neutral-900 dark:text-white font-mono">
         {snapshot.summary.total_hits.toLocaleString()}
        </span>
       </div>
-      <p className="mt-1 text-[10px] font-bold text-neutral-400">
-       {snapshot.summary.total_broadcast_hits.toLocaleString()} {t('event broadcast live', 'live broadcast OTPs')}
+      <p className="mt-1 text-[10px] font-bold text-neutral-400 truncate">
+       {snapshot.summary.total_broadcast_hits.toLocaleString()} {t('broadcast live', 'live OTPs')}
       </p>
      </div>
 
-     <div className="p-4 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
-      <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-neutral-400">
-       <span>{t('Jam Mulai -> Terakhir', 'First -> Last Detect')}</span>
-       <Clock size={14} className="text-violet-400" />
+     <div className="p-3.5 sm:p-4 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 min-w-0">
+      <div className="flex items-center justify-between gap-1 text-[9px] sm:text-[10px] font-black uppercase tracking-widest text-neutral-400">
+       <span className="truncate">{t('Jam Aktif', 'First -> Last')}</span>
+       <Radar size={14} className="text-violet-400 flex-shrink-0" />
       </div>
-      <div className="mt-2 font-mono text-sm font-black text-neutral-900 dark:text-white">
+      <div className="mt-2 font-mono text-xs sm:text-sm font-black text-neutral-900 dark:text-white truncate">
        {snapshot.summary.first_activity_wib} <span className="text-lime-500">→</span> {snapshot.summary.last_activity_wib}
       </div>
-      <p className="mt-1 text-[10px] font-bold text-neutral-400">
-       {t('Zona Waktu WIB (Asia/Jakarta)', 'WIB Timezone (UTC+7)')}
+      <p className="mt-1 text-[10px] font-bold text-neutral-400 truncate">
+       {t('WIB (UTC+7)', 'WIB (UTC+7)')}
       </p>
      </div>
 
-     <div className="p-4 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 col-span-2 lg:col-span-1">
-      <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-neutral-400">
-       <span>{t('Cakupan Jaringan', 'Network Scope')}</span>
-       <Database size={14} className="text-emerald-400" />
+     <div className="p-3.5 sm:p-4 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 min-w-0">
+      <div className="flex items-center justify-between gap-1 text-[9px] sm:text-[10px] font-black uppercase tracking-widest text-neutral-400">
+       <span className="truncate">{t('Cakupan Jaringan', 'Network Scope')}</span>
+       <Database size={14} className="text-emerald-400 flex-shrink-0" />
       </div>
-      <div className="mt-2 flex items-baseline gap-2">
-       <span className="text-2xl font-black text-neutral-900 dark:text-white font-mono">
+      <div className="mt-2 flex items-baseline gap-1.5 min-w-0">
+       <span className="text-xl sm:text-2xl font-black text-neutral-900 dark:text-white font-mono">
         {snapshot.summary.unique_countries}
        </span>
-       <span className="text-xs font-bold text-neutral-400">{t('Negara', 'Countries')}</span>
+       <span className="text-[11px] sm:text-xs font-bold text-neutral-400 truncate">{t('Negara', 'Countries')}</span>
       </div>
-      <p className="mt-1 text-[10px] font-bold text-neutral-400">
-       {snapshot.summary.unique_services} {t('layanan terklasifikasi', 'classified services')}
+      <p className="mt-1 text-[10px] font-bold text-neutral-400 truncate">
+       {snapshot.summary.unique_services} {t('layanan', 'services')}
       </p>
      </div>
     </div>
 
-    {/* 3. Top Countries Filter Strip + Quick Bulk Copy Bar */}
-    <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-     {/* Top Countries */}
-     <div className="xl:col-span-7 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-4">
+    {/* 3. Top Countries Filter Strip (Full width, Quick Copy removed per request) */}
+    <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
        <span className="text-[10px] font-black uppercase tracking-widest text-neutral-400">
         {t('Negara Hit Tertinggi (Klik untuk Filter)', 'Top Hit-Rate Countries (Click to Filter)')}
@@ -849,52 +776,6 @@ export default function PrefixTrackerIndex() {
         {t('Menunggu data negara dari siklus sinkronisasi...', 'Waiting for country telemetry...')}
        </p>
       )}
-     </div>
-
-     {/* Quick Copy Box (Mirip prefix_tracker.py + Copy Nomor Ekstra) */}
-     <div className="xl:col-span-5 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-4 flex flex-col justify-between gap-3">
-      <div className="flex items-center justify-between">
-       <span className="text-[10px] font-black uppercase tracking-widest text-lime-500">
-        {t('Salin Cepat Hasil Filter', 'Instant Bulk Copy (Filtered)')} — {selectedService}
-       </span>
-       <span className="text-[10px] font-mono font-bold text-neutral-400">
-        {filteredEntries.length} prefix • {filteredNumbers.length} {t('nomor', 'numbers')}
-       </span>
-      </div>
-
-      <div className="px-3 py-2 rounded bg-neutral-100 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 font-mono text-xs text-lime-600 dark:text-lime-400 truncate">
-       {bulkCopyPrefixes || t('Belum ada prefix pada filter ini', 'No prefixes match current filter')}
-      </div>
-
-      <div className="grid grid-cols-3 gap-2">
-       <button
-        onClick={() => handleCopy(bulkCopyPrefixes, 'bulk-prefix')}
-        disabled={!bulkCopyPrefixes}
-        className="px-2.5 py-2 rounded-md bg-lime-500 hover:bg-lime-400 disabled:opacity-40 text-neutral-950 text-[10px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all"
-       >
-        {copiedKey === 'bulk-prefix' ? <Check size={12} /> : <Copy size={12} />}
-        {copiedKey === 'bulk-prefix' ? t('Tersalin!', 'Copied!') : '+Prefix'}
-       </button>
-
-       <button
-        onClick={() => handleCopy(bulkCopyRanges, 'bulk-range')}
-        disabled={!bulkCopyRanges}
-        className="px-2.5 py-2 rounded-md bg-neutral-100 dark:bg-neutral-800 hover:border-lime-500/50 border border-neutral-200 dark:border-neutral-700 disabled:opacity-40 text-neutral-800 dark:text-neutral-200 text-[10px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all"
-       >
-        {copiedKey === 'bulk-range' ? <Check size={12} className="text-lime-400" /> : <Hash size={12} />}
-        {copiedKey === 'bulk-range' ? t('Tersalin!', 'Copied!') : 'Range XXX'}
-       </button>
-
-       <button
-        onClick={() => handleCopy(bulkCopyNumbers, 'bulk-numbers')}
-        disabled={!bulkCopyNumbers}
-        className="px-2.5 py-2 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 disabled:opacity-40 text-cyan-500 dark:text-cyan-300 text-[10px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all"
-       >
-        {copiedKey === 'bulk-numbers' ? <Check size={12} /> : <PhoneCall size={12} />}
-        {copiedKey === 'bulk-numbers' ? t('Tersalin!', 'Copied!') : t('Semua Nomor', 'All Numbers')}
-       </button>
-      </div>
-     </div>
     </div>
 
     {/* 4. Main Controls: Tabs, Service Chips, Search & Sort */}
@@ -911,7 +792,6 @@ export default function PrefixTrackerIndex() {
         [
          ['ALL', t('Semua', 'All')],
          ['ACTIVE', t('Aktif Live', 'Live Active')],
-         ['WITH_NUMBERS', t('Ada Nomor (>Prefix)', 'Has Numbers (>Prefix)')],
          ['NEW_5M', t('Baru <5m', 'New <5m')],
         ] as [StatusFilter, string][]
        ).map(([key, label]) => (
@@ -955,7 +835,6 @@ export default function PrefixTrackerIndex() {
         { value: 'last_active', label: t('Urut: Last Detect Terbaru', 'Sort: Latest Activity') },
         { value: 'hits', label: t('Urut: Total Hit Terbanyak', 'Sort: Most Total Hits') },
         { value: 'first_seen', label: t('Urut: Baru Kedetect (Mulai WIB)', 'Sort: Newest First Seen') },
-        { value: 'numbers', label: t('Urut: Nomor (>Prefix) Terbanyak', 'Sort: Most Captured Numbers') },
         { value: 'prefix', label: t('Urut: Prefix (A-Z)', 'Sort: Prefix (A-Z)') },
        ]}
       />
@@ -1035,6 +914,32 @@ export default function PrefixTrackerIndex() {
                 <CountryFlag iso={entry.iso} country={entry.country} className="w-4 h-2.5 rounded-[1px] flex-shrink-0" />
                 <span className="truncate">{entry.country} • {entry.operator}</span>
                </div>
+               {isAdmin && (() => {
+                const rep = repeatInfoById.get(entry.id);
+                if (!rep?.isRepeat || rep.candidates.length === 0) return null;
+                return (
+                 <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                  {rep.candidates.map((cand) => {
+                   const candKey = `mrep-${entry.id}-${cand}`;
+                   return (
+                    <button
+                     key={cand}
+                     type="button"
+                     onClick={() => handleCopy(cand, candKey)}
+                     title={t('Klik untuk salin nomor repeat', 'Click to copy repeat number')}
+                     className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-black border transition-colors ${
+                      copiedKey === candKey
+                       ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400'
+                       : 'bg-amber-500/10 border-amber-500/30 text-amber-400 hover:bg-amber-500/20'
+                     }`}
+                    >
+                     {copiedKey === candKey ? 'COPIED' : cand}
+                    </button>
+                   );
+                  })}
+                 </div>
+                );
+               })()}
               </div>
              </div>
 
@@ -1189,7 +1094,7 @@ export default function PrefixTrackerIndex() {
                  <span className="block font-mono text-[10px] text-neutral-400">
                   {entry.copy_prefix}
                  </span>
-                 {(() => {
+                 {isAdmin && (() => {
                   const rep = repeatInfoById.get(entry.id);
                   if (!rep?.isRepeat || rep.candidates.length === 0) return null;
                   return (
@@ -1422,231 +1327,6 @@ export default function PrefixTrackerIndex() {
       )}
      </div>
 
-    {/* 5B. TAB 2: CAPTURED NUMBERS LONGER THAN PREFIX (hidden per user request) */}
-    {false && (
-     <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 overflow-hidden">
-      {filteredNumbers.length > 0 ? (
-       <>
-        {/* Mobile Card View for Captured Numbers */}
-        <div className="md:hidden divide-y divide-neutral-200/70 dark:divide-neutral-800">
-         {filteredNumbers.map((num) => (
-          <div key={`mnum-card-${num.id}`} className={`p-4 space-y-2.5 ${num.is_new ? 'bg-cyan-500/[0.06]' : ''}`}>
-           <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="font-mono text-sm font-black text-cyan-400">{num.raw_number}</span>
-              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 text-[9px] font-black uppercase">
-               {num.is_full_number ? `FULL ${num.clean_digits.length}D` : `+${num.extra_digits}D`}
-              </span>
-             </div>
-             <div className="flex items-center gap-1.5 text-[11px] text-neutral-400 mt-1">
-              <ServiceLogo service={num.service} size="sm" />
-              <span className="font-bold text-neutral-800 dark:text-neutral-200">{num.service}</span>
-              <span>•</span>
-              <span className="font-mono text-lime-500">{num.prefix_range}</span>
-             </div>
-            </div>
-            <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-mono text-[10px] font-black flex-shrink-0">
-             {num.hits_count}x
-            </span>
-           </div>
-
-           <div className="flex items-center justify-between text-[11px] text-neutral-400">
-            <div className="flex items-center gap-1.5 truncate">
-             <CountryFlag iso={num.iso} country={num.country} className="w-4 h-2.5 rounded-[1px] flex-shrink-0" />
-             <span className="truncate">{num.country} • {num.operator}</span>
-            </div>
-            <span className="font-mono flex-shrink-0">{num.first_time_wib} → {num.last_time_wib}</span>
-           </div>
-
-           {num.otp_preview && (
-            <p className="text-[11px] font-mono text-neutral-400 bg-neutral-50 dark:bg-neutral-950 p-2 rounded border border-neutral-200/70 dark:border-neutral-800 break-all">
-             {num.otp_preview}
-            </p>
-           )}
-
-           <div className="flex items-center justify-between gap-2 pt-1">
-            <div className="flex items-center gap-1.5">
-             <button
-              type="button"
-              onClick={() => handleCopy(num.raw_number, `mraw-${num.id}`)}
-              className="px-2.5 py-1.5 rounded bg-neutral-100 dark:bg-neutral-800 text-[10px] font-black uppercase flex items-center gap-1"
-             >
-              {copiedKey === `mraw-${num.id}` ? <Check size={12} className="text-lime-400" /> : <Copy size={12} />}
-              {t('Salin', 'Copy')}
-             </button>
-             {num.otp_code && (
-              <button
-               type="button"
-               onClick={() => handleCopy(num.otp_code || '', `motp-${num.id}`)}
-               className="px-2.5 py-1.5 rounded bg-amber-500/15 text-amber-400 font-mono text-[10px] font-black"
-              >
-               OTP: {num.otp_code}
-              </button>
-             )}
-            </div>
-            <Link
-             href={route('get-number', { range: num.sub_range })}
-             className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-lime-500 text-neutral-950 text-[10px] font-black uppercase"
-            >
-             {t('Pakai', 'Use')}
-             <ArrowUpRight size={12} />
-            </Link>
-           </div>
-          </div>
-         ))}
-        </div>
-
-        {/* Desktop Table View */}
-        <div className="hidden md:block overflow-x-auto">
-        <table className="w-full text-left border-collapse">
-         <thead>
-          <tr className="border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 text-[10px] font-black uppercase tracking-widest text-neutral-400">
-           <th className="py-3.5 px-4">{t('Nomor Tertangkap', 'Captured Number')}</th>
-           <th className="py-3.5 px-4">{t('Layanan & Prefix Induk', 'Service & Base Prefix')}</th>
-           <th className="py-3.5 px-4">{t('Negara & Operator', 'Country & Carrier')}</th>
-           <th className="py-3.5 px-4">{t('Mulai -> Last WIB', 'First -> Last WIB')}</th>
-           <th className="py-3.5 px-4">{t('Hit & OTP Preview', 'Hits & OTP Preview')}</th>
-           <th className="py-3.5 px-4 text-right">{t('Aksi', 'Actions')}</th>
-          </tr>
-         </thead>
-         <tbody className="divide-y divide-neutral-200/70 dark:divide-neutral-800/80 text-sm">
-          {filteredNumbers.map((num) => (
-           <tr
-            key={num.id}
-            className={`transition-colors ${
-             num.is_new
-              ? 'bg-cyan-500/[0.06] hover:bg-cyan-500/[0.1]'
-              : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/40'
-            }`}
-           >
-            <td className="py-3.5 px-4">
-             <div className="flex items-center gap-2">
-              <span className="font-mono text-sm font-black text-cyan-500 dark:text-cyan-300">
-               {num.raw_number}
-              </span>
-              <span
-               className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
-                num.is_full_number
-                 ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                 : 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30'
-               }`}
-              >
-               {num.is_full_number
-                ? `FULL ${num.clean_digits.length}D`
-                : `+${num.extra_digits} DIGIT`}
-              </span>
-              {num.is_new && (
-               <span className="px-1.5 py-0.5 rounded bg-lime-500 text-neutral-950 text-[9px] font-black uppercase animate-pulse">
-                BARU
-               </span>
-              )}
-             </div>
-             <span className="block font-mono text-[10px] text-neutral-400 mt-0.5">
-              Digits: {num.clean_digits}
-             </span>
-            </td>
-
-            <td className="py-3.5 px-4">
-             <div className="flex items-center gap-2.5">
-              <ServiceLogo service={num.service} size="sm" />
-              <div>
-               <span className="font-black text-xs text-neutral-900 dark:text-white block">
-                {num.service}
-               </span>
-               <span className="font-mono text-[11px] font-bold text-lime-500">
-                {num.prefix_range}
-               </span>
-              </div>
-             </div>
-            </td>
-
-            <td className="py-3.5 px-4">
-             <div className="flex items-center gap-2">
-              <CountryFlag iso={num.iso} country={num.country} className="w-4 h-3 rounded-[2px] flex-shrink-0" />
-              <div>
-               <div className="text-xs font-bold text-neutral-900 dark:text-neutral-100">
-                {num.country}
-               </div>
-               <div className="text-[10px] font-semibold text-neutral-400">{num.operator}</div>
-              </div>
-             </div>
-            </td>
-
-            <td className="py-3.5 px-4 font-mono">
-             <span className="text-xs font-bold text-neutral-800 dark:text-neutral-200">
-              {num.first_time_wib} <span className="text-lime-500">→</span> {num.last_time_wib}
-             </span>
-             <span className="block text-[10px] text-neutral-400">WIB</span>
-            </td>
-
-            <td className="py-3.5 px-4">
-             <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-mono text-[11px] font-black">
-               {num.hits_count}x
-              </span>
-              {num.otp_code && (
-               <button
-                onClick={() => handleCopy(num.otp_code || '', `otp-${num.id}`)}
-                className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 font-mono text-[11px] font-black flex items-center gap-1"
-                title="Copy OTP Code"
-               >
-                {copiedKey === `otp-${num.id}` ? <Check size={11} /> : null}
-                OTP: {num.otp_code}
-               </button>
-              )}
-             </div>
-             {num.otp_preview && (
-              <p className="text-[11px] text-neutral-400 truncate max-w-[260px] mt-0.5">
-               {num.otp_preview}
-              </p>
-             )}
-            </td>
-
-            <td className="py-3.5 px-4 text-right">
-             <div className="inline-flex items-center gap-1.5">
-              <button
-               onClick={() => handleCopy(num.raw_number, `raw-${num.id}`)}
-               className="px-2.5 py-1.5 rounded bg-neutral-100 dark:bg-neutral-800 hover:text-cyan-400 text-[10px] font-black uppercase flex items-center gap-1 transition-colors"
-              >
-               {copiedKey === `raw-${num.id}` ? <Check size={12} className="text-lime-400" /> : <Copy size={12} />}
-               {t('Salin', 'Copy')}
-              </button>
-
-              <Link
-               href={route('get-number', { range: num.sub_range })}
-               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-lime-500 hover:bg-lime-400 text-neutral-950 text-[10px] font-black uppercase tracking-wider transition-colors"
-               title={t('Gunakan sub-prefix nomor ini', 'Use this number sub-prefix')}
-              >
-               {t('Pakai', 'Use')}
-               <ArrowUpRight size={12} />
-              </Link>
-             </div>
-            </td>
-           </tr>
-          ))}
-         </tbody>
-        </table>
-       </div>
-       </>
-      ) : (
-       <div className="py-16 text-center px-4">
-        <p className="text-sm font-bold text-neutral-500">
-         {t(
-          'Belum ada nomor dengan digit lebih panjang dari prefix pada filter ini.',
-          'No numbers longer than base prefix captured for this filter yet.'
-         )}
-        </p>
-        <p className="text-xs text-neutral-400 mt-1">
-         {t(
-          'Engine standby 30 detik akan otomatis menyimpan setiap nomor penuh / sub-prefix ekstra begitu muncul di live stream.',
-          'The 30-second standby engine automatically stores full or extended numbers as soon as they appear in the live stream.'
-         )}
-        </p>
-       </div>
-      )}
-     </div>
-    )}
    </div>
   </>
  );

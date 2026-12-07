@@ -28,7 +28,7 @@ export default function Navbar({ auth }: { auth?: any }) {
     };
 
     return (
-        <nav className="fixed top-[var(--v3r-nav-top)] w-full z-[200] h-12 flex items-center justify-center px-3 sm:px-8">
+        <nav className="fixed top-[var(--v3r-nav-top)] w-full z-[200] h-14 sm:h-[60px] flex items-center justify-center px-3 sm:px-8">
             <LiquidGlass
                 borderRadius={100}
                 blur={4}
@@ -38,7 +38,7 @@ export default function Navbar({ auth }: { auth?: any }) {
                 shadowIntensity={0}
                 displacementScale={1}
                 elasticity={0.6}
-                className="w-full max-w-7xl h-11 bg-white/85 dark:bg-neutral-900/85 border border-neutral-200/60 dark:border-neutral-800/60 backdrop-blur-md relative z-[201]"
+                className="w-full max-w-7xl h-[52px] sm:h-14 bg-white/85 dark:bg-neutral-900/85 border border-neutral-200/60 dark:border-neutral-800/60 backdrop-blur-md relative z-[201]"
             >
                 <div className="w-full h-full flex items-center justify-between px-4 sm:px-10">
                     <Link href="/" className="flex items-center gap-2 sm:gap-3">
@@ -109,7 +109,7 @@ export default function Navbar({ auth }: { auth?: any }) {
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.98, y: -5 }}
                         transition={{ duration: 0.15, ease: 'easeOut' }}
-                        className="absolute top-[3.5rem] left-3 right-3 z-[210] lg:hidden rounded-xl bg-white/95 dark:bg-neutral-950/95 backdrop-blur-xl border border-neutral-200 dark:border-neutral-800 p-5 flex flex-col gap-5 shadow-2xl"
+                        className="absolute top-[4.1rem] left-3 right-3 z-[210] lg:hidden rounded-xl bg-white/95 dark:bg-neutral-950/95 backdrop-blur-xl border border-neutral-200 dark:border-neutral-800 p-5 flex flex-col gap-5 shadow-2xl"
                     >
                         <div className="flex flex-col gap-4 px-2 pt-1">
                             <Link href="/#about" onClick={() => setIsMenuOpen(false)} className="text-sm font-black uppercase tracking-widest text-neutral-700 dark:text-neutral-200 hover:text-lime-500 transition-colors">{t('BERANDA', 'HOME')}</Link>

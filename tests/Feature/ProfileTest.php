@@ -184,4 +184,27 @@ class ProfileTest extends TestCase
         $response->assertSee('/images/background/login2.gif');
         $response->assertSee('/images/logo.png');
     }
+
+    public function test_admin_created_user_gets_default_avatar_and_shared_default_file_is_never_deleted(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true, 'role' => 'admin']);
+
+        $this->actingAs($admin)->post('/users', [
+            'name' => 'Operator Default',
+            'username' => 'operator_default_test',
+            'email' => 'opdefault@example.com',
+            'password' => 'StrongPass#1234',
+            'duration' => '1month',
+            'role' => 'user',
+        ])->assertRedirect();
+
+        $created = User::where('username', 'operator_default_test')->firstOrFail();
+        $this->assertSame('images/profile/default.png', $created->avatar_path);
+        $this->assertTrue(File::exists(public_path('images/profile/default.png')));
+
+        // Removing avatar on this user clears avatar_path but preserves shared default.png on disk
+        $this->actingAs($created)->delete('/profile/avatar')->assertRedirect('/profile');
+        $this->assertNull($created->fresh()->avatar_path);
+        $this->assertTrue(File::exists(public_path('images/profile/default.png')));
+    }
 }

@@ -169,7 +169,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
             {/* Upper Floating Navbar (Dynamic Glass) */}
             <nav
                 className={cn(
-                    'fixed top-[var(--v3r-nav-top)] left-0 right-0 z-[200] h-12 flex items-center justify-center px-3 sm:px-4 transition-all duration-500',
+                    'fixed top-[var(--v3r-nav-top)] left-0 right-0 z-[200] h-14 sm:h-[60px] flex items-center justify-center px-3 sm:px-4 transition-all duration-500',
                     isSidebarOpen ? 'lg:left-72' : 'lg:left-20'
                 )}
             >
@@ -182,7 +182,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                     shadowIntensity={0}
                     displacementScale={1}
                     elasticity={0.6}
-                    className="w-full max-w-7xl h-11 bg-white/85 dark:bg-neutral-900/85 border border-neutral-200/70 dark:border-neutral-800/70 backdrop-blur-md shadow-xl shadow-neutral-900/10"
+                    className="w-full max-w-7xl h-[52px] sm:h-14 bg-white/85 dark:bg-neutral-900/85 border border-neutral-200/70 dark:border-neutral-800/70 backdrop-blur-md shadow-xl shadow-neutral-900/10"
                 >
                     <div className="w-full h-full flex items-center justify-between px-3.5 sm:px-6 lg:px-8">
                         <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">

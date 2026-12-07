@@ -388,7 +388,8 @@ class ZenexApiService
         int $userId,
         bool $cacheOnly = false,
         ?string $date = null,
-        ?string $tz = null
+        ?string $tz = null,
+        bool $isAdmin = false
     ): array {
         $timezone = $this->resolveUserTimezone($tz);
         $nowLocal = Carbon::now($timezone);
@@ -437,7 +438,12 @@ class ZenexApiService
             }
         }
 
-        $queue = $numbers->map(function (UserNumber $n) {
+        // Archived previous days hide pending/failed entries for non-admin users (showing only successful OTP numbers)
+        $visibleNumbers = (!$isToday && !$isAdmin)
+            ? $numbers->filter(static fn (UserNumber $n) => $n->status === 'success' || $n->otps->isNotEmpty())->values()
+            : $numbers;
+
+        $queue = $visibleNumbers->map(function (UserNumber $n) {
             $otpList = $n->otps->map(fn (UserOtp $o) => $this->formatUserOtp($o))->values()->all();
             return $this->formatUserNumber($n, $otpList);
         })->values()->all();
@@ -1466,16 +1472,16 @@ class ZenexApiService
                     $reqs[] = $pool->as('ranges')
                         ->withOptions($curlOpts)
                         ->withHeaders(['mapikey' => $this->apiKey, 'Accept' => 'application/json'])
-                        ->connectTimeout(2)
-                        ->timeout(4)
+                        ->connectTimeout(3)
+                        ->timeout(6)
                         ->get("{$this->coreUrl}/v1/active-ranges");
                 }
                 if ($this->webUrl !== '') {
                     $reqs[] = $pool->as('broadcast')
                         ->withOptions($curlOpts)
                         ->withHeaders(['mapikey' => $this->apiKey, 'Accept' => 'application/json'])
-                        ->connectTimeout(2)
-                        ->timeout(3)
+                        ->connectTimeout(3)
+                        ->timeout(5)
                         ->get("{$this->webUrl}/api/v1/global-broadcast");
                 }
                 return $reqs;
