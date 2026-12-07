@@ -203,15 +203,15 @@ function normalizePayload(raw: unknown): TimePatternPayload {
         const hours = Array.isArray(p?.hours) && p.hours.length === 24 ? p.hours : buildDefaultHours();
         const peakHours = Array.isArray(p?.peak_hours) ? p.peak_hours : [];
         return {
-            key: p?.key || `${p?.service || 'OTHER'}|${p?.prefix_range || idx}`,
-            service: p?.service || 'OTHER',
-            prefix_range: p?.prefix_range || '',
-            digits_prefix: p?.digits_prefix || '',
-            copy_prefix: p?.copy_prefix || '',
-            admin_full_number: p?.admin_full_number ?? null,
-            country: p?.country || 'International',
-            iso: p?.iso || 'UN',
-            operator: p?.operator || 'Mobile Carrier',
+            key: String(p?.key || `${p?.service || 'OTHER'}|${p?.prefix_range || idx}`),
+            service: String(p?.service ?? 'OTHER'),
+            prefix_range: String(p?.prefix_range ?? ''),
+            digits_prefix: String(p?.digits_prefix ?? ''),
+            copy_prefix: String(p?.copy_prefix ?? ''),
+            admin_full_number: p?.admin_full_number != null ? String(p.admin_full_number) : null,
+            country: String(p?.country || 'International'),
+            iso: String(p?.iso || 'UN'),
+            operator: String(p?.operator || 'Mobile Carrier'),
             now_probability: Number(p?.now_probability ?? 0),
             next_hour_probability: Number(p?.next_hour_probability ?? 0),
             peak_probability: Number(p?.peak_probability ?? 0),
@@ -249,8 +249,15 @@ function normalizePayload(raw: unknown): TimePatternPayload {
             `${String(nextHr).padStart(2, '0')}:00 - ${String((nextHr + 1) % 24).padStart(2, '0')}:00 WIB`,
         window_days: Number(obj.window_days || 7),
         observed_days: Number(obj.observed_days || 1),
-        selected_service: obj.selected_service || 'ALL',
-        available_services: Array.isArray(obj.available_services) ? obj.available_services : [],
+        selected_service: String(obj.selected_service || 'ALL'),
+        available_services: Array.isArray(obj.available_services)
+            ? obj.available_services.map((s) => ({
+                  service: String(s?.service ?? 'OTHER'),
+                  prefixes_count: Number(s?.prefixes_count ?? 0),
+                  otp_hits: Number(s?.otp_hits ?? 0),
+                  api_hits: Number(s?.api_hits ?? 0),
+              }))
+            : [],
         hourly_heatmap: heatmap,
         summary: {
             total_tracked_prefixes: Number(sum.total_tracked_prefixes ?? patterns.length),

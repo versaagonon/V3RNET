@@ -105,11 +105,11 @@ class PrefixTimePatternTest extends TestCase
             'last_hit_at' => $thirtyMinAgo->format('Y-m-d H:i:s'),
         ]);
 
-        // 3) Prefix historically strong at nextHour
+        // 3) Prefix historically strong at nextHour + numeric service name ("1688") to guard against PHP int array-key coercion
         PrefixTrackerHourlyStat::create([
             'tracked_date' => $yesterday,
             'hour_wib' => $nextHour,
-            'service' => 'WHATSAPP',
+            'service' => '1688',
             'prefix_range' => '968996XXX',
             'digits_prefix' => '968996',
             'country' => 'Oman',
@@ -144,6 +144,9 @@ class PrefixTimePatternTest extends TestCase
 
         $this->assertTrue($resp['ok']);
         $this->assertCount(3, $resp['patterns']);
+        foreach ($resp['available_services'] as $svcMeta) {
+            $this->assertIsString($svcMeta['service']);
+        }
 
         $byRange = collect($resp['patterns'])->keyBy('prefix_range');
         $this->assertGreaterThanOrEqual(70, $byRange['263777XXX']['now_probability']);

@@ -80,19 +80,20 @@ const COUNTRY_NAME_FALLBACK_ISO: Record<string, string> = {
 };
 
 export default function CountryFlag({ iso, country, className = 'w-5 h-3.5 rounded-[2px] flex-shrink-0 object-cover shadow-sm' }: CountryFlagProps) {
-    const rawIso = (iso || '').trim().toUpperCase();
+    const safeCountry = String(country ?? '');
+    const rawIso = String(iso ?? '').trim().toUpperCase();
     const mappedIso =
         rawIso && rawIso !== 'UN'
             ? rawIso
-            : COUNTRY_NAME_FALLBACK_ISO[(country || '').trim().toLowerCase()] || '';
+            : COUNTRY_NAME_FALLBACK_ISO[safeCountry.trim().toLowerCase()] || '';
 
     const FlagIcon = mappedIso
         ? (Flags as unknown as Record<string, typeof Flags.US>)[mappedIso]
         : undefined;
 
     if (!FlagIcon) {
-        return <Globe size={13} className="text-cyan-400 flex-shrink-0" aria-label={country || 'Global'} />;
+        return <Globe size={13} className="text-cyan-400 flex-shrink-0" aria-label={safeCountry || 'Global'} />;
     }
 
-    return <FlagIcon title={country || mappedIso} className={className} />;
+    return <FlagIcon title={safeCountry || mappedIso} className={className} />;
 }

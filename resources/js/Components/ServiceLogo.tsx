@@ -363,7 +363,7 @@ export default function ServiceLogo({
     size?: 'sm' | 'md' | 'lg';
 }) {
     const [imgStage, setImgStage] = useState<'simple' | 'favicon' | 'fallback'>('simple');
-    const raw = (service || 'OTHER').trim();
+    const raw = String(service ?? 'OTHER').trim() || 'OTHER';
     const key = raw.toLowerCase();
     const cfg = BRAND_MAP[key];
 

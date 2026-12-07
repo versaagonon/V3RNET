@@ -1871,17 +1871,17 @@ class PrefixTrackerService
                 $lastHitTimeWib = strlen($lastHitStr) >= 19 ? substr($lastHitStr, 11, 8) : '--:--:--';
 
                 $patterns[] = [
-                    'key' => $pKey,
-                    'service' => $g['service'],
-                    'prefix_range' => $g['prefix_range'],
-                    'digits_prefix' => $g['digits_prefix'],
-                    'copy_prefix' => '+' . $g['digits_prefix'],
+                    'key' => (string) $pKey,
+                    'service' => (string) $g['service'],
+                    'prefix_range' => (string) $g['prefix_range'],
+                    'digits_prefix' => (string) $g['digits_prefix'],
+                    'copy_prefix' => '+' . (string) $g['digits_prefix'],
                     'admin_full_number' => $includeFullNumbers
-                        ? $this->resolveRepeatFullNumber($g['digits_prefix'], $g['sample_number'])
+                        ? $this->resolveRepeatFullNumber((string) $g['digits_prefix'], $g['sample_number'])
                         : null,
-                    'country' => $g['country'],
-                    'iso' => $g['iso'],
-                    'operator' => $g['operator'],
+                    'country' => (string) $g['country'],
+                    'iso' => (string) $g['iso'],
+                    'operator' => (string) $g['operator'],
                     'now_probability' => $nowProb,
                     'next_hour_probability' => $nextProb,
                     'peak_probability' => $peakProb,
@@ -1933,11 +1933,11 @@ class PrefixTrackerService
                 return $b['total_otp_hits'] <=> $a['total_otp_hits'];
             });
 
-            // Build sorted available_services filter list
+            // Build sorted available_services filter list (cast service to string because PHP casts numeric array keys like "1688" to int)
             $availableServices = [];
-            foreach ($serviceMetaMap as $svc => $meta) {
+            foreach ($serviceMetaMap as $meta) {
                 $availableServices[] = [
-                    'service' => $svc,
+                    'service' => (string) $meta['service'],
                     'prefixes_count' => count($meta['prefixes']),
                     'otp_hits' => $meta['otp_hits'],
                     'api_hits' => $meta['api_hits'],
