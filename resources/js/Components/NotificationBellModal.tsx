@@ -32,10 +32,11 @@ function formatRelative(ts: number, t: (id: string, en: string) => string): stri
     });
 }
 
-function formatFullLocalDate(ts: number): string {
+function formatFullLocalDate(ts: number, lang: string): string {
     if (!ts) return '';
     try {
-        return new Intl.DateTimeFormat('id-ID', {
+        const locale = lang === 'zh' ? 'zh-CN' : lang === 'en' ? 'en-US' : 'id-ID';
+        return new Intl.DateTimeFormat(locale, {
             day: '2-digit',
             month: 'short',
             year: 'numeric',
@@ -77,7 +78,7 @@ function categoryMeta(
 }
 
 export default function NotificationBellModal() {
-    const { t } = useLang();
+    const { lang, t } = useLang();
     const shared = usePage<PageProps>().props.notifications;
 
     const [open, setOpen] = useState(false);
@@ -313,7 +314,7 @@ export default function NotificationBellModal() {
 
                                         <span className="inline-flex items-center gap-1 text-[11px] font-mono text-neutral-400">
                                             <Clock size={12} />
-                                            {formatFullLocalDate(selectedItem.created_ts)}
+                                            {formatFullLocalDate(selectedItem.created_ts, lang)}
                                         </span>
                                     </div>
 

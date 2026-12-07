@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { useLang } from '@/lib/i18n';
 
 interface StyledDatePickerProps {
     value: string; // YYYY-MM-DD
@@ -26,7 +27,9 @@ const MONTH_NAMES = [
     'December',
 ];
 
-const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+const WEEKDAYS_EN = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+const WEEKDAYS_ZH = ['日', '一', '二', '三', '四', '五', '六'];
+const MONTH_NAMES_ZH = ['一月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '十一月', '十二月'];
 
 function parseYmd(ymd: string): { year: number; month: number; day: number } {
     const [y, m, d] = ymd.split('-').map((n) => parseInt(n, 10));
@@ -51,6 +54,9 @@ export default function StyledDatePicker({
     className = '',
     todayLabel = 'Today',
 }: StyledDatePickerProps) {
+    const { lang } = useLang();
+    const monthLabels = lang === 'zh' ? MONTH_NAMES_ZH : MONTH_NAMES;
+    const weekdayLabels = lang === 'zh' ? WEEKDAYS_ZH : WEEKDAYS_EN;
     const [open, setOpen] = useState(false);
     const [desktopCoords, setDesktopCoords] = useState<{ top: number; left: number } | null>(null);
     const containerRef = useRef<HTMLDivElement | null>(null);
@@ -166,7 +172,7 @@ export default function StyledDatePicker({
                     <ChevronLeft size={14} />
                 </button>
                 <span className="text-xs font-black uppercase tracking-wider text-neutral-900 dark:text-white">
-                    {MONTH_NAMES[viewMonth]} {viewYear}
+                    {monthLabels[viewMonth]} {viewYear}
                 </span>
                 <div className="flex items-center gap-1">
                     <button
@@ -188,7 +194,7 @@ export default function StyledDatePicker({
             </div>
 
             <div className="grid grid-cols-7 gap-1 mb-1.5 text-center">
-                {WEEKDAYS.map((day) => (
+                {weekdayLabels.map((day) => (
                     <div
                         key={day}
                         className="text-[10px] font-black uppercase tracking-wider text-neutral-400 py-1"

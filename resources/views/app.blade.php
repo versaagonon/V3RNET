@@ -59,6 +59,7 @@
 
         <!-- Zero-Flash Theme, Lang & Chrome Color Sync -->
         <script>
+            window.__V3RNET_DETECTED_LANG__ = @json(\App\Http\Middleware\HandleInertiaRequests::detectPreferredLang(request()));
             (function () {
                 try {
                     var savedTheme = localStorage.getItem('theme');
@@ -72,7 +73,20 @@
                     if (meta) meta.setAttribute('content', bg);
 
                     var savedLang = localStorage.getItem('v3rnet_lang');
-                    html.lang = savedLang === 'en' ? 'en' : 'id';
+                    var resolvedLang = (savedLang === 'id' || savedLang === 'en' || savedLang === 'zh')
+                        ? savedLang
+                        : (window.__V3RNET_DETECTED_LANG__ || 'id');
+                    if (!savedLang && resolvedLang === 'id') {
+                        var navLang = (navigator.language || '').toLowerCase();
+                        var tz = '';
+                        try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+                        if (navLang.indexOf('zh') === 0 || tz === 'Asia/Shanghai' || tz === 'Asia/Hong_Kong' || tz === 'Asia/Taipei' || tz === 'Asia/Macau') {
+                            resolvedLang = 'zh';
+                        } else if (navLang && navLang.indexOf('id') !== 0 && tz.indexOf('Asia/Jakarta') === -1 && tz.indexOf('Asia/Makassar') === -1 && tz.indexOf('Asia/Jayapura') === -1) {
+                            resolvedLang = 'en';
+                        }
+                    }
+                    html.lang = resolvedLang === 'zh' ? 'zh-CN' : resolvedLang;
 
                     var isAndroid = /Android/i.test(navigator.userAgent || '');
                     var isStandalonePwa =

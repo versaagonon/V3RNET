@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useState, useEffect } from 'react';
 import ApplicationLogo from '@/Components/ApplicationLogo';
 import PwaControls from '@/Components/PwaControls';
+import LanguageSwitcher from '@/Components/LanguageSwitcher';
 import { LiquidGlass } from '@liquidglass/react';
 import { useLang } from '@/lib/i18n';
 import { syncThemeColorMeta } from '@/lib/pwa';
@@ -11,7 +12,7 @@ import { syncThemeColorMeta } from '@/lib/pwa';
 export default function Navbar({ auth }: { auth?: any }) {
     const [isDarkMode, setIsDarkMode] = useState(true);
     const [isMenuOpen, setIsMenuOpen] = useState(false);
-    const { lang, toggleLang, t } = useLang();
+    const { t } = useLang();
 
     useEffect(() => {
         const savedTheme = localStorage.getItem('theme');
@@ -56,14 +57,7 @@ export default function Navbar({ auth }: { auth?: any }) {
                             <PwaControls variant="navbar" />
                         </div>
 
-                        <button
-                            type="button"
-                            onClick={toggleLang}
-                            className="px-2.5 py-1 rounded-full bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-[10px] font-black uppercase tracking-widest text-neutral-700 dark:text-neutral-200 hover:border-lime-500/60 hover:text-lime-500 transition-colors"
-                            title={t('Ganti ke English', 'Switch to Indonesian')}
-                        >
-                            {lang === 'id' ? 'ID' : 'EN'}
-                        </button>
+                        <LanguageSwitcher />
 
                         <button
                             type="button"

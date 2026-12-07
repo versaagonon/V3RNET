@@ -25,6 +25,7 @@ import { twMerge } from 'tailwind-merge';
 import ApplicationLogo from '@/Components/ApplicationLogo';
 import PwaControls from '@/Components/PwaControls';
 import NotificationBellModal from '@/Components/NotificationBellModal';
+import LanguageSwitcher from '@/Components/LanguageSwitcher';
 import { LiquidGlass } from '@liquidglass/react';
 import { useLang } from '@/lib/i18n';
 import { syncThemeColorMeta } from '@/lib/pwa';
@@ -35,7 +36,7 @@ function cn(...inputs: ClassValue[]) {
 
 export default function Authenticated({ children, header }: PropsWithChildren<{ header?: ReactNode }>) {
     const user = usePage().props.auth.user as any;
-    const { lang, toggleLang, t } = useLang();
+    const { t } = useLang();
     const [isSidebarOpen, setIsSidebarOpen] = useState(true);
     const [isDarkMode, setIsDarkMode] = useState(true);
     const [isMounted, setIsMounted] = useState(false);
@@ -204,14 +205,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                         <div className="flex items-center gap-1.5 sm:gap-2.5 lg:gap-3">
                             <PwaControls variant="navbar" />
 
-                            <button
-                                type="button"
-                                onClick={toggleLang}
-                                className="px-2.5 py-1 rounded-full bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-[10px] font-black uppercase tracking-widest text-neutral-700 dark:text-neutral-200 hover:border-lime-500/60 hover:text-lime-500 transition-colors"
-                                title={t('Ganti Bahasa ke English', 'Switch Language to Indonesian')}
-                            >
-                                {lang === 'id' ? 'ID' : 'EN'}
-                            </button>
+                            <LanguageSwitcher compact />
 
                             <button
                                 type="button"

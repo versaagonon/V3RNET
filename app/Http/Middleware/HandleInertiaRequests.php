@@ -4,6 +4,8 @@ namespace App\Http\Middleware;
 
 use App\Http\Controllers\BroadcastMessageController;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -48,6 +50,75 @@ class HandleInertiaRequests extends Middleware
                 ] : null,
             ],
             'notifications' => fn () => BroadcastMessageController::buildPayloadForUser($user),
+            'detected_lang' => self::detectPreferredLang($request),
         ];
+    }
+
+    public static function detectPreferredLang(Request $request): string
+    {
+        $country = self::resolveCountryCode($request);
+        if ($country !== null) {
+            if (in_array($country, ['CN', 'HK', 'TW', 'MO'], true)) {
+                return 'zh';
+            }
+            if ($country === 'ID') {
+                return 'id';
+            }
+            return 'en';
+        }
+
+        $accept = strtolower((string) $request->header('Accept-Language', ''));
+        if ($accept !== '') {
+            if (preg_match('/\bzh(?:-[a-z]+)?\b/', $accept)) {
+                return 'zh';
+            }
+            if (preg_match('/\bid(?:-[a-z]+)?\b/', $accept)) {
+                return 'id';
+            }
+            if (preg_match('/\ben(?:-[a-z]+)?\b/', $accept)) {
+                return 'en';
+            }
+        }
+
+        return 'id';
+    }
+
+    private static function resolveCountryCode(Request $request): ?string
+    {
+        foreach (['CF-IPCountry', 'X-Country-Code', 'X-Vercel-IP-Country', 'GeoIP-Country-Code'] as $header) {
+            $val = strtoupper(trim((string) $request->header($header, '')));
+            if (preg_match('/^[A-Z]{2}$/', $val) && ! in_array($val, ['XX', 'T1'], true)) {
+                return $val;
+            }
+        }
+
+        $ip = (string) $request->ip();
+        if ($ip === '' || ! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+            return null;
+        }
+
+        $cacheKey = 'v3rnet_geo_cc_' . md5($ip);
+        if (Cache::has($cacheKey)) {
+            $cached = Cache::get($cacheKey);
+            return is_string($cached) && $cached !== '' ? $cached : null;
+        }
+
+        try {
+            $resp = Http::connectTimeout(1)->timeout(1.5)->get("http://ip-api.com/json/{$ip}", [
+                'fields' => 'status,countryCode',
+            ]);
+            if ($resp->successful()) {
+                $cc = strtoupper(trim((string) ($resp->json('countryCode') ?? '')));
+                if ($resp->json('status') === 'success' && preg_match('/^[A-Z]{2}$/', $cc)) {
+                    Cache::put($cacheKey, $cc, now()->addHours(24));
+                    return $cc;
+                }
+            }
+        } catch (\Throwable) {
+            // Never delay page load if Geo-IP endpoint is unreachable
+        }
+
+        Cache::put($cacheKey, '', now()->addMinutes(10));
+        return null;
     }
 }

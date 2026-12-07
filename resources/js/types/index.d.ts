@@ -36,4 +36,5 @@ export type PageProps<
         user: User;
     };
     notifications?: NotificationPayload;
+    detected_lang?: 'id' | 'en' | 'zh';
 };
