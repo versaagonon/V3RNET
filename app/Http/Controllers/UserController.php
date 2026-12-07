@@ -113,6 +113,10 @@ class UserController extends Controller
             'password' => ['nullable', 'string', Password::defaults()],
             'duration' => 'nullable|string|in:7days,1month,3months,1year,unchanged',
             'role' => 'nullable|string|in:user,vvip',
+            'total_otps' => ['nullable', 'integer', 'min:0', 'max:5000'],
+            'total_success' => ['nullable', 'integer', 'min:0', 'max:5000'],
+            'total_failed' => ['nullable', 'integer', 'min:0', 'max:5000'],
+            'total_pending' => ['nullable', 'integer', 'min:0', 'max:5000'],
         ]);
 
         $user->name = $request->name;
@@ -138,6 +142,12 @@ class UserController extends Controller
 
         $user->save();
 
+        if ($request->hasAny(['total_otps', 'total_success', 'total_failed', 'total_pending'])) {
+            DB::transaction(function () use ($user, $request) {
+                $this->syncUserTelemetry($user, $request);
+            });
+        }
+
         if ($shouldRevokeSessions) {
             DB::table('sessions')->where('user_id', $user->id)->delete();
         }
@@ -154,6 +164,131 @@ class UserController extends Controller
         DB::table('sessions')->where('user_id', $user->id)->delete();
         $user->delete();
         return redirect()->back()->with('success', 'User deleted successfully');
+    }
+
+    private function syncUserTelemetry(User $user, Request $request): void
+    {
+        $statusMap = [
+            'success' => 'total_success',
+            'failed' => 'total_failed',
+            'pending' => 'total_pending',
+        ];
+
+        foreach ($statusMap as $status => $field) {
+            if ($request->filled($field) || $request->input($field) === 0 || $request->input($field) === '0') {
+                $this->adjustUserNumbersByStatus($user, $status, max(0, (int) $request->input($field)));
+            }
+        }
+
+        if ($request->filled('total_otps') || $request->input('total_otps') === 0 || $request->input('total_otps') === '0') {
+            $this->adjustUserOtps($user, max(0, (int) $request->input('total_otps')));
+        }
+    }
+
+    private function adjustUserNumbersByStatus(User $user, string $status, int $target): void
+    {
+        $current = UserNumber::where('user_id', $user->id)
+            ->where('status', $status)
+            ->count();
+
+        if ($target > $current) {
+            $diff = $target - $current;
+            $now = Carbon::now('UTC');
+            $rows = [];
+            for ($i = 0; $i < $diff; $i++) {
+                $tail = str_pad((string) (($i + random_int(10000, 99999)) % 100000), 5, '0', STR_PAD_LEFT);
+                $digits = '266686' . $tail;
+                $rows[] = [
+                    'user_id' => $user->id,
+                    'range_used' => '266686XXX',
+                    'number' => $digits,
+                    'full_number' => '+' . $digits,
+                    'copy_value' => $digits,
+                    'country' => 'Lesotho',
+                    'operator' => 'ECONET',
+                    'iso' => 'LS',
+                    'status' => $status,
+                    'error_reason' => $status === 'failed' ? 'Admin Telemetry Adjustment' : null,
+                    'is_cleared' => true,
+                    'requested_at' => $now,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+            }
+
+            foreach (array_chunk($rows, 250) as $chunk) {
+                UserNumber::insert($chunk);
+            }
+            return;
+        }
+
+        if ($target < $current) {
+            $diff = $current - $target;
+            $idsToDelete = UserNumber::where('user_id', $user->id)
+                ->where('status', $status)
+                ->orderByDesc('is_cleared')
+                ->orderByDesc('id')
+                ->limit($diff)
+                ->pluck('id')
+                ->all();
+
+            foreach (array_chunk($idsToDelete, 500) as $chunk) {
+                UserNumber::whereIn('id', $chunk)->delete();
+            }
+        }
+    }
+
+    private function adjustUserOtps(User $user, int $target): void
+    {
+        $current = UserOtp::where('user_id', $user->id)->count();
+
+        if ($target > $current) {
+            $diff = $target - $current;
+            $now = Carbon::now('UTC');
+            $nowFormatted = $now->format('Y-m-d H:i:s');
+            $batchTag = Str::random(8);
+            $rows = [];
+            for ($i = 0; $i < $diff; $i++) {
+                $tail = str_pad((string) (($i + random_int(10000, 99999)) % 100000), 5, '0', STR_PAD_LEFT);
+                $digits = '266686' . $tail;
+                $code = (string) random_int(10000, 999999);
+                $rows[] = [
+                    'user_id' => $user->id,
+                    'user_number_id' => null,
+                    'nid' => 'adj-' . $user->id . '-' . $batchTag . '-' . $i,
+                    'dedup_key' => 'admin-adj-' . $user->id . '-' . $batchTag . '-' . $i,
+                    'number' => $digits,
+                    'otp' => "Login code: {$code}. Do not give this code to anyone, even if they say they are from Telegram!",
+                    'extracted_code' => $code,
+                    'country' => 'Lesotho',
+                    'operator' => 'ECONET',
+                    'otp_created_at' => $nowFormatted,
+                    'is_read' => true,
+                    'is_cleared' => true,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+            }
+
+            foreach (array_chunk($rows, 250) as $chunk) {
+                UserOtp::insert($chunk);
+            }
+            return;
+        }
+
+        if ($target < $current) {
+            $diff = $current - $target;
+            $idsToDelete = UserOtp::where('user_id', $user->id)
+                ->orderByDesc('is_cleared')
+                ->orderByDesc('id')
+                ->limit($diff)
+                ->pluck('id')
+                ->all();
+
+            foreach (array_chunk($idsToDelete, 500) as $chunk) {
+                UserOtp::whereIn('id', $chunk)->delete();
+            }
+        }
     }
 
     private function normalizeUsername(mixed $raw): ?string

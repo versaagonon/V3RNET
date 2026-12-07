@@ -186,4 +186,61 @@ class LeaderboardTest extends TestCase
             $this->assertSame($successCount, $otpCount);
         }
     }
+
+    public function test_admin_can_edit_user_otp_success_failed_pending_and_update_leaderboard(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true, 'role' => 'admin']);
+        $target = User::factory()->create(['name' => 'Target Member', 'role' => 'vvip', 'is_admin' => false]);
+
+        $this->actingAs($admin)->patch("/users/{$target->id}", [
+            'name' => 'Target Member',
+            'username' => $target->username,
+            'email' => $target->email,
+            'role' => 'vvip',
+            'duration' => 'unchanged',
+            'total_otps' => 25,
+            'total_success' => 25,
+            'total_failed' => 5,
+            'total_pending' => 2,
+        ])->assertRedirect();
+
+        $this->assertSame(25, UserOtp::where('user_id', $target->id)->count());
+        $this->assertSame(25, UserNumber::where('user_id', $target->id)->where('status', 'success')->count());
+        $this->assertSame(5, UserNumber::where('user_id', $target->id)->where('status', 'failed')->count());
+        $this->assertSame(2, UserNumber::where('user_id', $target->id)->where('status', 'pending')->count());
+
+        // Leaderboard counts all adjusted telemetry immediately
+        $this->actingAs($target)
+            ->getJson('/v3rnet/api/leaderboard?limit=5&period=all')
+            ->assertOk()
+            ->assertJsonPath('entries.0.id', $target->id)
+            ->assertJsonPath('entries.0.total_hits', 25)
+            ->assertJsonPath('entries.0.total_numbers', 32)
+            ->assertJsonPath('entries.0.hit_rate', 78.1);
+
+        // User's live GetNumber queue remains clean (no clutter from synthetic adjustments)
+        $this->actingAs($target)
+            ->getJson('/v3rnet/api/otps')
+            ->assertOk()
+            ->assertJsonCount(0, 'queue')
+            ->assertJsonCount(0, 'otps');
+
+        // Admin scales counts back down cleanly
+        $this->actingAs($admin)->patch("/users/{$target->id}", [
+            'name' => 'Target Member',
+            'username' => $target->username,
+            'email' => $target->email,
+            'role' => 'vvip',
+            'duration' => 'unchanged',
+            'total_otps' => 10,
+            'total_success' => 10,
+            'total_failed' => 2,
+            'total_pending' => 0,
+        ])->assertRedirect();
+
+        $this->assertSame(10, UserOtp::where('user_id', $target->id)->count());
+        $this->assertSame(10, UserNumber::where('user_id', $target->id)->where('status', 'success')->count());
+        $this->assertSame(2, UserNumber::where('user_id', $target->id)->where('status', 'failed')->count());
+        $this->assertSame(0, UserNumber::where('user_id', $target->id)->where('status', 'pending')->count());
+    }
 }

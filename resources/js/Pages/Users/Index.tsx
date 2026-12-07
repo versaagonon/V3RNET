@@ -50,6 +50,10 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  password: '',
  duration: '1month',
  role: 'user',
+ total_otps: '' as string | number,
+ total_success: '' as string | number,
+ total_failed: '' as string | number,
+ total_pending: '' as string | number,
  });
 
  const openCreateModal = () => {
@@ -69,6 +73,10 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  password: '',
  duration: 'unchanged',
  role: user.role === 'vvip' ? 'vvip' : 'user',
+ total_otps: Number(user.total_otps_count ?? 0),
+ total_success: Number(user.total_success_count ?? 0),
+ total_failed: Number(user.total_failed_count ?? 0),
+ total_pending: Number(user.total_pending_count ?? 0),
  });
  clearErrors();
  setShowModal(true);
@@ -592,6 +600,105 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  </div>
  {errors.duration && <p className="text-red-500 text-[10px] font-bold italic">{'>'} {errors.duration}</p>}
  </div>
+
+ {editingUser && (() => {
+  const numSuccess = Math.max(0, Number(data.total_success || 0));
+  const numFailed = Math.max(0, Number(data.total_failed || 0));
+  const numPending = Math.max(0, Number(data.total_pending || 0));
+  const numOtps = Math.max(0, Number(data.total_otps || 0));
+  const totalReq = numSuccess + numFailed + numPending;
+  const estHitRate = totalReq > 0
+   ? Math.min(999.9, (numOtps / totalReq) * 100).toFixed(1)
+   : (numOtps > 0 ? '100.0' : '0.0');
+
+  return (
+   <div className="rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-950/70 p-4 space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+     <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-neutral-500">
+      <Zap size={12} className="text-lime-500" />
+      {t('Telemetri OTP & Leaderboard', 'OTP & Leaderboard Telemetry')}
+     </div>
+     <div className="flex items-center gap-1.5 font-mono text-[10px] font-black">
+      <span className="px-2 py-0.5 rounded bg-neutral-200/80 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200">
+       Req: {totalReq.toLocaleString()}
+      </span>
+      <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400">
+       Hit Rate: {estHitRate}%
+      </span>
+     </div>
+    </div>
+
+    <div className="grid grid-cols-2 gap-3">
+     <div className="space-y-1">
+      <label className="block text-[9px] font-black uppercase tracking-widest text-lime-500">
+       {t('OTP Masuk (Leaderboard)', 'OTP Hits (Leaderboard)')}
+      </label>
+      <input
+       type="number"
+       min={0}
+       max={5000}
+       value={data.total_otps}
+       onChange={e => setData('total_otps', e.target.value === '' ? 0 : Math.max(0, parseInt(e.target.value, 10) || 0))}
+       className="w-full bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-md px-3.5 py-2.5 text-sm font-mono font-bold focus:ring-2 focus:ring-lime-600 outline-none dark:text-white"
+      />
+      {errors.total_otps && <p className="text-red-500 text-[10px] font-bold italic">{'>'} {errors.total_otps}</p>}
+     </div>
+
+     <div className="space-y-1">
+      <label className="block text-[9px] font-black uppercase tracking-widest text-emerald-400">
+       {t('Nomor Success', 'Success Numbers')}
+      </label>
+      <input
+       type="number"
+       min={0}
+       max={5000}
+       value={data.total_success}
+       onChange={e => setData('total_success', e.target.value === '' ? 0 : Math.max(0, parseInt(e.target.value, 10) || 0))}
+       className="w-full bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-md px-3.5 py-2.5 text-sm font-mono font-bold focus:ring-2 focus:ring-emerald-500 outline-none dark:text-white"
+      />
+      {errors.total_success && <p className="text-red-500 text-[10px] font-bold italic">{'>'} {errors.total_success}</p>}
+     </div>
+
+     <div className="space-y-1">
+      <label className="block text-[9px] font-black uppercase tracking-widest text-red-400">
+       {t('Nomor Failed', 'Failed Numbers')}
+      </label>
+      <input
+       type="number"
+       min={0}
+       max={5000}
+       value={data.total_failed}
+       onChange={e => setData('total_failed', e.target.value === '' ? 0 : Math.max(0, parseInt(e.target.value, 10) || 0))}
+       className="w-full bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-md px-3.5 py-2.5 text-sm font-mono font-bold focus:ring-2 focus:ring-red-500 outline-none dark:text-white"
+      />
+      {errors.total_failed && <p className="text-red-500 text-[10px] font-bold italic">{'>'} {errors.total_failed}</p>}
+     </div>
+
+     <div className="space-y-1">
+      <label className="block text-[9px] font-black uppercase tracking-widest text-amber-400">
+       {t('Nomor Pending', 'Pending Numbers')}
+      </label>
+      <input
+       type="number"
+       min={0}
+       max={5000}
+       value={data.total_pending}
+       onChange={e => setData('total_pending', e.target.value === '' ? 0 : Math.max(0, parseInt(e.target.value, 10) || 0))}
+       className="w-full bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-md px-3.5 py-2.5 text-sm font-mono font-bold focus:ring-2 focus:ring-amber-500 outline-none dark:text-white"
+      />
+      {errors.total_pending && <p className="text-red-500 text-[10px] font-bold italic">{'>'} {errors.total_pending}</p>}
+     </div>
+    </div>
+
+    <p className="text-[10px] text-neutral-500 leading-relaxed">
+     {t(
+      'Perubahan angka langsung memperbarui statistik di panel & peringkat Leaderboard tanpa mengotori kotak masuk Get Number user.',
+      'Updating these counters immediately adjusts Users stats & Leaderboard ranking without cluttering the user\'s live Get Number inbox.'
+     )}
+    </p>
+   </div>
+  );
+ })()}
 
  <button
  disabled={processing}
