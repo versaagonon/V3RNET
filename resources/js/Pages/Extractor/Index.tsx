@@ -1,4 +1,4 @@
-import { FormEventHandler, useEffect, useMemo, useState } from 'react';
+import { FormEventHandler, useEffect, useMemo, useRef, useState } from 'react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, usePage } from '@inertiajs/react';
 import axios from 'axios';
@@ -91,8 +91,16 @@ export default function ExtractorIndex() {
     const [copiedKey, setCopiedKey] = useState<string>('');
     const [filterTier, setFilterTier] = useState<'ALL' | 'PREMIUM' | 'REGULAR'>('ALL');
     const [searchQuery, setSearchQuery] = useState<string>('');
+    const [currentPage, setCurrentPage] = useState<number>(1);
     const [finishModalOpen, setFinishModalOpen] = useState<boolean>(false);
     const [finishing, setFinishing] = useState<boolean>(false);
+    const lastRowNoRef = useRef<number>(
+        pageProps.initialJob?.rows?.length
+            ? pageProps.initialJob.rows[pageProps.initialJob.rows.length - 1].no
+            : 0
+    );
+
+    const PAGE_SIZE = 100;
 
     const handleCopy = (val: string, key: string) => {
         navigator.clipboard.writeText(val);
@@ -102,19 +110,25 @@ export default function ExtractorIndex() {
         }, 1600);
     };
 
-    // Real-time polling while scraping is active
+    // Real-time incremental polling while scraping is active
     useEffect(() => {
         if (step !== 'scraping') return;
 
         let active = true;
         const fetchStatus = async () => {
             try {
-                const resp = await axios.get(route('v3rnet.api.extractor.status'));
+                const resp = await axios.get(route('v3rnet.api.extractor.status'), {
+                    params: { after: lastRowNoRef.current },
+                });
                 if (!active) return;
                 if (resp.data?.active && resp.data?.job) {
                     const job = resp.data.job as ExtractorJobState;
                     setScrape(job.scrape);
-                    setRows(Array.isArray(job.rows) ? job.rows : []);
+                    const incoming = Array.isArray(job.rows) ? job.rows : [];
+                    if (incoming.length > 0) {
+                        lastRowNoRef.current = incoming[incoming.length - 1].no;
+                        setRows((prev) => [...prev, ...incoming]);
+                    }
                     if (job.account) setAccount(job.account);
                 }
             } catch {
@@ -181,11 +195,13 @@ export default function ExtractorIndex() {
         setSubmitting(true);
         try {
             const resp = await axios.post(route('v3rnet.api.extractor.verify'), {
-                code: otpCode.trim(),
+                code: step === 'password' ? '' : otpCode.trim(),
                 password: password2FA,
             });
             if (resp.data?.ok) {
                 setStep('scraping');
+                lastRowNoRef.current = 0;
+                setRows([]);
                 setAccount(resp.data.account || null);
                 setStatusNotice(resp.data.message || t('Berhasil login! Memulai proses scrape...', 'Authorized! Scraping started...'));
                 setScrape((prev) => ({
@@ -198,6 +214,7 @@ export default function ExtractorIndex() {
             const data = err?.response?.data;
             if (data?.status === 'password_required') {
                 setStep('password');
+                setOtpCode('');
                 setStatusNotice(data?.message || t('Akun membutuhkan password 2FA.', '2FA Password required.'));
             } else {
                 setErrorMsg(data?.message || t('Verifikasi gagal.', 'Verification failed.'));
@@ -221,7 +238,9 @@ export default function ExtractorIndex() {
             setOtpCode('');
             setPassword2FA('');
             setAccount(null);
+            lastRowNoRef.current = 0;
             setRows([]);
+            setCurrentPage(1);
             setScrape({
                 status: 'auth',
                 phase: '',
@@ -255,6 +274,17 @@ export default function ExtractorIndex() {
             );
         });
     }, [rows, filterTier, searchQuery]);
+
+    const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
+    const safePage = Math.min(currentPage, totalPages);
+    const pagedRows = useMemo(() => {
+        const start = (safePage - 1) * PAGE_SIZE;
+        return filteredRows.slice(start, start + PAGE_SIZE);
+    }, [filteredRows, safePage]);
+
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [filterTier, searchQuery]);
 
     const progressPct = useMemo(() => {
         if (scrape.status === 'done') return 100;
@@ -535,6 +565,7 @@ export default function ExtractorIndex() {
                     </div>
 
                     {filteredRows.length > 0 ? (
+                        <>
                         <div className="overflow-x-auto">
                             <table className="w-full text-left border-collapse">
                                 <thead>
@@ -547,7 +578,7 @@ export default function ExtractorIndex() {
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-neutral-200/70 dark:divide-neutral-800/80 text-xs">
-                                    {filteredRows.map((row) => (
+                                    {pagedRows.map((row) => (
                                         <tr
                                             key={`${row.user_id}-${row.no}`}
                                             className={
@@ -629,6 +660,32 @@ export default function ExtractorIndex() {
                                 </tbody>
                             </table>
                         </div>
+                        {totalPages > 1 && (
+                            <div className="px-4 py-3 border-t border-neutral-200 dark:border-neutral-800 flex items-center justify-between text-xs">
+                                <span className="font-mono text-neutral-500">
+                                    {t('Halaman', 'Page')} {safePage} / {totalPages} ({filteredRows.length} {t('baris', 'rows')})
+                                </span>
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        disabled={safePage <= 1}
+                                        onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                                        className="px-3 py-1 rounded bg-neutral-100 dark:bg-neutral-800 font-bold disabled:opacity-40"
+                                    >
+                                        {t('Sebelumnya', 'Prev')}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={safePage >= totalPages}
+                                        onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                                        className="px-3 py-1 rounded bg-neutral-100 dark:bg-neutral-800 font-bold disabled:opacity-40"
+                                    >
+                                        {t('Berikutnya', 'Next')}
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+                        </>
                     ) : (
                         <div className="py-12 px-4 text-center space-y-2">
                             <p className="text-xs font-bold text-neutral-500 dark:text-neutral-400">

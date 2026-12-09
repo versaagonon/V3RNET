@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Web-driven Telegram Phone & Username Scraper worker (based on extractor.py)."""
+"""Web-driven Telegram Phone & Username Scraper worker (hardened)."""
 
 from __future__ import annotations
 
@@ -15,12 +15,13 @@ from pathlib import Path
 
 from telethon import TelegramClient, functions
 from telethon.errors import (
+    ChatAdminRequiredError,
     FloodWaitError,
+    PasswordHashInvalidError,
     PhoneCodeExpiredError,
     PhoneCodeInvalidError,
     PhoneNumberInvalidError,
     SessionPasswordNeededError,
-    ChatAdminRequiredError,
 )
 from telethon.tl.types import Channel, Chat, User
 
@@ -29,6 +30,8 @@ DEFAULT_API_HASH = os.getenv("TELEGRAM_API_HASH", os.getenv("API_HASH", "8a59e28
 
 
 def write_json_atomic(path: Path, payload: dict) -> None:
+    if not path.parent.exists():
+        return
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)
@@ -37,6 +40,10 @@ def write_json_atomic(path: Path, payload: dict) -> None:
 def normalize_phone(raw: str) -> str:
     digits = re.sub(r"\D", "", raw or "")
     return f"+{digits}" if digits else ""
+
+
+def should_stop(session_dir: Path) -> bool:
+    return (not session_dir.exists()) or (session_dir / "stop.flag").exists()
 
 
 async def cmd_send_code(session_dir: Path, phone: str) -> dict:
@@ -87,6 +94,7 @@ async def cmd_verify(
     code: str,
     phone_code_hash: str,
     password: str | None,
+    step: str = "otp",
 ) -> dict:
     clean_phone = normalize_phone(phone)
     session_file = session_dir / "telegram.session"
@@ -94,11 +102,21 @@ async def cmd_verify(
     try:
         await client.connect()
         if not await client.is_user_authorized():
-            if password and not code:
+            if step == "password" or (password and not code):
+                if not password:
+                    return {
+                        "ok": False,
+                        "status": "password_required",
+                        "message": "Masukkan password 2FA Telegram.",
+                    }
                 await client.sign_in(password=password)
             else:
                 try:
-                    await client.sign_in(phone=clean_phone, code=code.strip(), phone_code_hash=phone_code_hash.strip())
+                    await client.sign_in(
+                        phone=clean_phone,
+                        code=code.strip(),
+                        phone_code_hash=phone_code_hash.strip(),
+                    )
                 except SessionPasswordNeededError:
                     if password:
                         await client.sign_in(password=password)
@@ -124,6 +142,8 @@ async def cmd_verify(
         return {"ok": False, "status": "error", "message": "Kode OTP salah."}
     except PhoneCodeExpiredError:
         return {"ok": False, "status": "error", "message": "Kode OTP sudah kadaluarsa. Kirim ulang OTP."}
+    except PasswordHashInvalidError:
+        return {"ok": False, "status": "password_required", "message": "Password 2FA salah. Silakan coba lagi."}
     except SessionPasswordNeededError:
         return {
             "ok": False,
@@ -154,13 +174,19 @@ async def _inspect_group_visibility(client: TelegramClient, entity: Channel | Ch
             )
             return count, is_hidden
     except FloodWaitError as exc:
-        await asyncio.sleep(exc.seconds + 1)
+        await asyncio.sleep(min(exc.seconds + 1, 15))
     except Exception:
         pass
     return count, False
 
 
 async def cmd_scrape(session_dir: Path) -> None:
+    if should_stop(session_dir):
+        return
+
+    pid_path = session_dir / "scraper.pid"
+    pid_path.write_text(str(os.getpid()), encoding="utf-8")
+
     status_path = session_dir / "status.json"
     results_path = session_dir / "results.jsonl"
     session_file = session_dir / "telegram.session"
@@ -188,6 +214,8 @@ async def cmd_scrape(session_dir: Path) -> None:
 
     def record_user(entity: object) -> None:
         nonlocal row_no
+        if should_stop(session_dir):
+            return
         if not isinstance(entity, User) or entity.bot or entity.deleted:
             return
         if entity.id in seen_user_ids:
@@ -213,8 +241,9 @@ async def cmd_scrape(session_dir: Path) -> None:
             "user_id": str(entity.id),
             "is_premium": is_prem,
         }
-        results_fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-        results_fh.flush()
+        if not should_stop(session_dir):
+            results_fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+            results_fh.flush()
 
         state["total_found"] = row_no
         if is_prem:
@@ -232,35 +261,41 @@ async def cmd_scrape(session_dir: Path) -> None:
             return
 
         # 1. Contacts
-        state["phase"] = "Mengambil daftar kontak..."
-        write_json_atomic(status_path, state)
-        try:
-            res = await client(functions.contacts.GetContactsRequest(hash=0))
-            for u in getattr(res, "users", []):
-                record_user(u)
-        except FloodWaitError as exc:
-            await asyncio.sleep(exc.seconds + 1)
-        except Exception:
-            pass
-        write_json_atomic(status_path, state)
+        if not should_stop(session_dir):
+            state["phase"] = "Mengambil daftar kontak..."
+            write_json_atomic(status_path, state)
+            try:
+                res = await client(functions.contacts.GetContactsRequest(hash=0))
+                for u in getattr(res, "users", []):
+                    if should_stop(session_dir):
+                        break
+                    record_user(u)
+            except FloodWaitError as exc:
+                await asyncio.sleep(min(exc.seconds + 1, 15))
+            except Exception:
+                pass
+            write_json_atomic(status_path, state)
 
         # 2. Dialogs + Collect Groups
-        state["phase"] = "Memindai percakapan & daftar grup..."
-        write_json_atomic(status_path, state)
         groups: list[tuple[str, Channel | Chat]] = []
-        async for dialog in client.iter_dialogs():
-            entity = dialog.entity
-            record_user(entity)
-            if isinstance(entity, (Chat, Channel)) and (
-                isinstance(entity, Chat)
-                or getattr(entity, "megagroup", False)
-                or getattr(entity, "gigagroup", False)
-            ):
-                title = dialog.name or str(entity.id)
-                groups.append((title, entity))
+        if not should_stop(session_dir):
+            state["phase"] = "Memindai percakapan & daftar grup..."
+            write_json_atomic(status_path, state)
+            async for dialog in client.iter_dialogs():
+                if should_stop(session_dir):
+                    break
+                entity = dialog.entity
+                record_user(entity)
+                if isinstance(entity, (Chat, Channel)) and (
+                    isinstance(entity, Chat)
+                    or getattr(entity, "megagroup", False)
+                    or getattr(entity, "gigagroup", False)
+                ):
+                    title = dialog.name or str(entity.id)
+                    groups.append((title, entity))
 
-        state["total_groups"] = len(groups)
-        write_json_atomic(status_path, state)
+            state["total_groups"] = len(groups)
+            write_json_atomic(status_path, state)
 
         # 3. Scan visible groups (parallel 3x like extractor.py)
         sem = asyncio.Semaphore(3)
@@ -269,7 +304,7 @@ async def cmd_scrape(session_dir: Path) -> None:
         async def scan_group(idx: int, title: str, entity: Channel | Chat) -> None:
             nonlocal last_flush
             async with sem:
-                if not session_dir.exists():
+                if should_stop(session_dir):
                     return
                 state["current_group"] = title
                 state["phase"] = f"Memindai grup [{idx}/{len(groups)}]: {title}"
@@ -278,10 +313,10 @@ async def cmd_scrape(session_dir: Path) -> None:
                     last_flush = time.monotonic()
 
                 _, is_hidden = await _inspect_group_visibility(client, entity)
-                if not is_hidden:
+                if not is_hidden and not should_stop(session_dir):
                     try:
                         async for member in client.iter_participants(entity):
-                            if not session_dir.exists():
+                            if should_stop(session_dir):
                                 return
                             record_user(member)
                             if time.monotonic() - last_flush >= 0.8:
@@ -297,18 +332,20 @@ async def cmd_scrape(session_dir: Path) -> None:
                 state["groups_done"] += 1
                 write_json_atomic(status_path, state)
 
-        await asyncio.gather(*(scan_group(i, t, e) for i, (t, e) in enumerate(groups, start=1)))
+        if not should_stop(session_dir):
+            await asyncio.gather(*(scan_group(i, t, e) for i, (t, e) in enumerate(groups, start=1)))
 
-        state["status"] = "done"
-        state["phase"] = "Scrape selesai!"
-        state["current_group"] = ""
-        state["finished_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        write_json_atomic(status_path, state)
+        if not should_stop(session_dir):
+            state["status"] = "done"
+            state["phase"] = "Scrape selesai!"
+            state["current_group"] = ""
+            state["finished_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            write_json_atomic(status_path, state)
     except Exception as exc:
-        state["status"] = "error"
-        state["error"] = str(exc)
-        state["phase"] = "Terjadi kesalahan saat scraping."
-        if session_dir.exists():
+        if not should_stop(session_dir):
+            state["status"] = "error"
+            state["error"] = str(exc)
+            state["phase"] = "Terjadi kesalahan saat scraping."
             write_json_atomic(status_path, state)
     finally:
         try:
@@ -331,10 +368,12 @@ def main() -> None:
 
     p_ver = sub.add_parser("verify")
     p_ver.add_argument("--session-dir", required=True)
-    p_ver.add_argument("--phone", required=True)
+    p_ver.add_argument("--stdin-json", action="store_true")
+    p_ver.add_argument("--phone", default="")
     p_ver.add_argument("--code", default="")
     p_ver.add_argument("--phone-code-hash", default="")
     p_ver.add_argument("--password", default="")
+    p_ver.add_argument("--step", default="otp")
 
     p_scr = sub.add_parser("scrape")
     p_scr.add_argument("--session-dir", required=True)
@@ -346,13 +385,28 @@ def main() -> None:
         res = asyncio.run(cmd_send_code(session_dir, args.phone))
         print(json.dumps(res, ensure_ascii=False))
     elif args.cmd == "verify":
+        phone = args.phone
+        code = args.code
+        phone_code_hash = args.phone_code_hash
+        password = args.password
+        step = args.step
+        if args.stdin_json:
+            raw = sys.stdin.read().strip()
+            payload = json.loads(raw) if raw else {}
+            phone = str(payload.get("phone", phone))
+            code = str(payload.get("code", code))
+            phone_code_hash = str(payload.get("phone_code_hash", phone_code_hash))
+            password = str(payload.get("password", password))
+            step = str(payload.get("step", step))
+
         res = asyncio.run(
             cmd_verify(
                 session_dir,
-                args.phone,
-                args.code,
-                args.phone_code_hash,
-                args.password or None,
+                phone,
+                code,
+                phone_code_hash,
+                password or None,
+                step=step,
             )
         )
         print(json.dumps(res, ensure_ascii=False))
