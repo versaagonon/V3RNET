@@ -190,11 +190,11 @@ export default function ConsoleIndex() {
     </div>
    </div>
 
- <div className="space-y-6">
+ <div className="space-y-6 w-full max-w-full min-w-0">
  {/* 3-Column Live Analytics Row */}
- <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+ <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
  {/* 1. Top Apps (Live Horizontal Chart) */}
- <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 flex flex-col">
+ <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-4 sm:p-6 flex flex-col min-w-0">
  <div className="flex items-center justify-between mb-5">
  <div className="flex items-center gap-2.5">
  <Activity size={18} className="text-lime-500" />
@@ -245,8 +245,8 @@ export default function ConsoleIndex() {
  </div>
 
  {/* 2. Carrier Dist. & Top Hit-Rate Countries */}
- <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 flex flex-col">
- <div className="flex items-center justify-between mb-4">
+ <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-4 sm:p-6 flex flex-col min-w-0">
+ <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
  <div className="flex items-center gap-2.5">
  <Globe size={18} className="text-cyan-400" />
  <h3 className="text-base font-black uppercase tracking-tight">{t('Operator & Negara Teratas', 'Carrier Dist. & Countries')}</h3>
@@ -335,7 +335,7 @@ export default function ConsoleIndex() {
  </div>
 
  {/* 3. Top Hit Ranges (Last 30m) */}
- <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 flex flex-col">
+ <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-4 sm:p-6 flex flex-col min-w-0">
  <div className="flex items-center justify-between mb-5">
  <div className="flex items-center gap-2.5">
  <Zap size={18} className="text-amber-400" />
@@ -399,7 +399,7 @@ export default function ConsoleIndex() {
  </div>
 
  {/* Live Feed Section */}
- <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6">
+ <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-4 sm:p-6 min-w-0">
  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-5">
  <div className="relative flex-1 max-w-xl">
  <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-500" />

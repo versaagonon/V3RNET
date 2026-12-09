@@ -220,19 +220,21 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                             </Link>
                         </div>
 
-                        <div className="flex items-center gap-1 sm:gap-2.5 lg:gap-3 flex-shrink-0">
-                            <PwaControls variant="navbar" />
+                        <div className="flex items-center gap-1.5 sm:gap-2.5 lg:gap-3 flex-shrink-0">
+                            <div className="hidden lg:flex items-center gap-2.5">
+                                <PwaControls variant="navbar" />
+
+                                <button
+                                    type="button"
+                                    onClick={toggleTheme}
+                                    className="p-1.5 rounded-md text-neutral-600 dark:text-neutral-400 hover:text-lime-500 transition-colors flex-shrink-0"
+                                    title={t('Ganti Tema', 'Toggle Theme')}
+                                >
+                                    {isDarkMode ? <Sun size={16} /> : <Moon size={16} />}
+                                </button>
+                            </div>
 
                             <LanguageSwitcher compact />
-
-                            <button
-                                type="button"
-                                onClick={toggleTheme}
-                                className="p-1 sm:p-1.5 rounded-md text-neutral-600 dark:text-neutral-400 hover:text-lime-500 transition-colors flex-shrink-0"
-                                title={t('Ganti Tema', 'Toggle Theme')}
-                            >
-                                {isDarkMode ? <Sun size={16} /> : <Moon size={16} />}
-                            </button>
 
                             <NotificationBellModal />
 
@@ -383,6 +385,18 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                             </div>
 
                             <div className="pt-1.5 border-t border-neutral-200 dark:border-neutral-800 space-y-1.5">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        toggleTheme();
+                                        setShowMobileAccount(false);
+                                    }}
+                                    className="w-full py-3.5 px-4 flex items-center justify-between bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-md text-xs font-black uppercase tracking-widest text-neutral-600 dark:text-neutral-300 active:scale-[0.98] transition-all"
+                                >
+                                    <span>{isDarkMode ? t('Mode Terang', 'Light Mode') : t('Mode Gelap', 'Dark Mode')}</span>
+                                    {isDarkMode ? <Sun size={16} className="text-amber-400" /> : <Moon size={16} className="text-lime-500" />}
+                                </button>
+
                                 <PwaControls variant="menu" onActionComplete={() => setShowMobileAccount(false)} />
 
                                 <Link
@@ -407,7 +421,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                     isSidebarOpen ? 'lg:pl-72' : 'lg:pl-20 px-0'
                 )}
             >
-                <main className="px-3.5 sm:px-5 lg:px-10 pt-[var(--v3r-main-pt)] pb-[calc(var(--v3r-dock-bottom)+6.4rem)] lg:pb-14 w-full max-w-[1600px] min-w-0 mx-auto">
+                <main className="px-3 sm:px-5 lg:px-6 xl:px-7 2xl:px-10 pt-[var(--v3r-main-pt)] pb-[calc(var(--v3r-dock-bottom)+6.4rem)] lg:pb-14 w-full max-w-[1600px] min-w-0 mx-auto">
                     {header && <div className="mb-6 sm:mb-8 w-full max-w-full min-w-0">{header}</div>}
                     <div className="w-full max-w-full min-w-0">{children}</div>
                 </main>

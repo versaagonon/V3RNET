@@ -999,14 +999,18 @@ export default function PrefixTrackerIndex() {
     <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 overflow-hidden">
       {filteredEntries.length > 0 ? (
        <>
-        {/* Mobile Card View */}
-        <div className="md:hidden divide-y divide-neutral-200/70 dark:divide-neutral-800">
+        {/* Mobile & Tablet/Small-Laptop Card Grid */}
+        <div className="xl:hidden grid grid-cols-1 md:grid-cols-2 gap-3 p-3 sm:p-3.5">
          {filteredEntries.map((entry) => {
           const isExpanded = !!expandedIds[entry.id];
           return (
            <div
             key={`m-${entry.id}`}
-            className={`p-4 space-y-3 ${entry.is_new ? 'bg-lime-500/[0.06]' : ''}`}
+            className={`rounded-md border p-3.5 space-y-2.5 min-w-0 flex flex-col justify-between ${
+             entry.is_new
+              ? 'bg-lime-500/[0.06] border-lime-500/40'
+              : 'bg-neutral-50/70 dark:bg-neutral-950/60 border-neutral-200/80 dark:border-neutral-800'
+            }`}
            >
             <div className="flex items-start justify-between gap-2">
              <div className="flex items-center gap-2.5 min-w-0">
@@ -1153,19 +1157,17 @@ export default function PrefixTrackerIndex() {
          })}
         </div>
 
-        {/* Desktop Table View */}
-        <div className="hidden md:block overflow-x-auto">
+        {/* Desktop Compact 6-Column Table */}
+        <div className="hidden xl:block overflow-x-auto">
         <table className="w-full text-left border-collapse">
          <thead>
           <tr className="border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 text-[10px] font-black uppercase tracking-widest text-neutral-400">
-           <th className="py-3.5 px-4">{t('Layanan', 'Service')}</th>
-           <th className="py-3.5 px-4">{t('Prefix Range', 'Prefix Range')}</th>
-           <th className="py-3.5 px-4">{t('Negara & Operator', 'Country & Carrier')}</th>
-           <th className="py-3.5 px-4">{t('Mulai Detect (WIB)', 'First Seen (WIB)')}</th>
-           <th className="py-3.5 px-4">{t('Last Detect (WIB)', 'Last Seen (WIB)')}</th>
-           <th className="py-3.5 px-4 text-right">{t('Total Hit', 'Total Hits')}</th>
-           <th className="py-3.5 px-4">{t('Nomor (>Prefix)', 'Numbers (>Prefix)')}</th>
-           <th className="py-3.5 px-4 text-right">{t('Aksi', 'Actions')}</th>
+           <th className="py-3 px-2.5 2xl:px-3.5">{t('Layanan', 'Service')}</th>
+           <th className="py-3 px-2.5 2xl:px-3.5">{t('Prefix & Negara', 'Prefix & Country')}</th>
+           <th className="py-3 px-2.5 2xl:px-3.5">{t('Waktu Detect (WIB)', 'First -> Last (WIB)')}</th>
+           <th className="py-3 px-2.5 2xl:px-3.5 text-right">{t('Total Hit', 'Total Hits')}</th>
+           <th className="py-3 px-2.5 2xl:px-3.5">{t('Nomor (>Prefix)', 'Numbers (>Prefix)')}</th>
+           <th className="py-3 px-2.5 2xl:px-3.5 text-right">{t('Aksi', 'Actions')}</th>
           </tr>
          </thead>
          <tbody className="divide-y divide-neutral-200/70 dark:divide-neutral-800/80 text-sm">
@@ -1180,13 +1182,13 @@ export default function PrefixTrackerIndex() {
                 : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/40'
               }`}
              >
-              {/* Service */}
-              <td className="py-3.5 px-4">
-               <div className="flex items-center gap-2.5">
+              {/* 1. Service */}
+              <td className="py-2.5 px-2.5 2xl:px-3.5 align-top">
+               <div className="flex items-center gap-2">
                 <ServiceLogo service={entry.service} size="sm" />
-                <div>
+                <div className="min-w-0">
                  <div className="flex items-center gap-1.5">
-                  <span className="font-black text-xs text-neutral-900 dark:text-white">
+                  <span className="font-black text-xs text-neutral-900 dark:text-white truncate">
                    {entry.service}
                   </span>
                   {entry.is_new && (
@@ -1195,7 +1197,7 @@ export default function PrefixTrackerIndex() {
                    </span>
                   )}
                  </div>
-                 <span className="text-[10px] font-bold text-neutral-400 uppercase">
+                 <span className="text-[10px] font-bold text-neutral-400 uppercase block truncate max-w-[115px]">
                   {entry.source === 'both'
                    ? 'Range + Live'
                    : entry.source === 'global-broadcast'
@@ -1206,27 +1208,35 @@ export default function PrefixTrackerIndex() {
                </div>
               </td>
 
-              {/* Prefix Range */}
-              <td className="py-3.5 px-4">
-               <div className="flex items-center gap-2">
+              {/* 2. Prefix & Country */}
+              <td className="py-2.5 px-2.5 2xl:px-3.5 align-top">
+               <div className="flex items-start gap-2 min-w-0">
                 <span
-                 className={`w-2 h-2 rounded-full flex-shrink-0 ${
+                 className={`mt-1.5 w-2 h-2 rounded-full flex-shrink-0 ${
                   entry.is_currently_active ? 'bg-emerald-400 shadow-sm shadow-emerald-400' : 'bg-neutral-500'
                  }`}
-                 title={entry.is_currently_active ? 'Active in latest 30s check' : 'Standby / Earlier today'}
+                 title={entry.is_currently_active ? 'Active in latest check' : 'Standby / Earlier today'}
                 />
-                <div>
-                 <span className="font-mono text-sm font-black text-lime-600 dark:text-lime-400">
-                  {entry.prefix_range}
-                 </span>
-                 <span className="block font-mono text-[10px] text-neutral-400">
-                  {entry.copy_prefix}
-                 </span>
+                <div className="min-w-0">
+                 <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="font-mono text-xs 2xl:text-sm font-black text-lime-600 dark:text-lime-400">
+                   {entry.prefix_range}
+                  </span>
+                  <span className="font-mono text-[10px] text-neutral-400">
+                   {entry.copy_prefix}
+                  </span>
+                 </div>
+                 <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                  <CountryFlag iso={entry.iso} country={entry.country} className="w-3.5 h-2.5 rounded-[2px] flex-shrink-0" />
+                  <span className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 truncate max-w-[175px] 2xl:max-w-[225px]">
+                   {entry.country} • {entry.operator}
+                  </span>
+                 </div>
                  {isAdmin && (() => {
                   const rep = repeatInfoById.get(entry.id);
                   if (!rep?.isRepeat || rep.candidates.length === 0) return null;
                   return (
-                   <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                   <div className="mt-1 flex flex-wrap items-center gap-1">
                     {rep.candidates.map((cand) => {
                      const candKey = `rep-${entry.id}-${cand}`;
                      return (
@@ -1252,55 +1262,32 @@ export default function PrefixTrackerIndex() {
                </div>
               </td>
 
-              {/* Country & Operator */}
-              <td className="py-3.5 px-4">
-               <div className="flex items-center gap-2">
-                <CountryFlag iso={entry.iso} country={entry.country} className="w-4 h-3 rounded-[2px] flex-shrink-0" />
-                <div className="min-w-0">
-                 <div className="text-xs font-bold text-neutral-900 dark:text-neutral-100 truncate max-w-[160px]">
-                  {entry.country}
-                 </div>
-                 <div className="text-[10px] font-semibold text-neutral-400 truncate max-w-[160px]">
-                  {entry.operator}
-                 </div>
-                </div>
-               </div>
-              </td>
-
-              {/* First Seen WIB */}
-              <td className="py-3.5 px-4 font-mono">
-               <span className="text-xs font-bold text-neutral-700 dark:text-neutral-200">
-                {entry.first_time_wib}
-               </span>
-               <span className="block text-[10px] text-neutral-400">WIB</span>
-              </td>
-
-              {/* Last Seen WIB */}
-              <td className="py-3.5 px-4 font-mono">
-               <div className="flex items-center gap-1.5">
-                <span
-                 className={`text-xs font-black ${
-                  entry.is_recent_hit ? 'text-emerald-400' : 'text-neutral-700 dark:text-neutral-200'
-                 }`}
-                >
+              {/* 3. Merged First -> Last WIB */}
+              <td className="py-2.5 px-2.5 2xl:px-3.5 align-top font-mono whitespace-nowrap">
+               <div className="text-[11px] font-bold text-neutral-600 dark:text-neutral-300">
+                {entry.first_time_wib}{' '}
+                <span className="text-neutral-400">→</span>{' '}
+                <span className={entry.is_recent_hit ? 'text-emerald-400 font-black' : 'text-neutral-900 dark:text-white font-black'}>
                  {entry.last_time_wib}
                 </span>
+               </div>
+               <div className="flex items-center gap-1.5 mt-0.5">
                 {entry.duration_label !== '0s' && (
                  <span className="px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-[9px] font-bold text-neutral-400">
                   {entry.duration_label}
                  </span>
                 )}
+                {entry.sample_otp_code && (
+                 <span className="text-[10px] text-amber-400 font-bold">
+                  OTP: {entry.sample_otp_code}
+                 </span>
+                )}
                </div>
-               {entry.sample_otp_code && (
-                <span className="block text-[10px] text-amber-400 font-bold">
-                 OTP: {entry.sample_otp_code}
-                </span>
-               )}
               </td>
 
-              {/* Total Hits */}
-              <td className="py-3.5 px-4 text-right font-mono">
-               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-500 dark:text-emerald-400 text-xs font-black">
+              {/* 4. Total Hits */}
+              <td className="py-2.5 px-2.5 2xl:px-3.5 align-top text-right font-mono whitespace-nowrap">
+               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 dark:text-emerald-400 text-xs font-black">
                 <Zap size={11} />
                 {entry.total_hits.toLocaleString()}
                </span>
@@ -1311,38 +1298,38 @@ export default function PrefixTrackerIndex() {
                )}
               </td>
 
-              {/* Captured Numbers (>Prefix) */}
-              <td className="py-3.5 px-4">
+              {/* 5. Captured Numbers (>Prefix) */}
+              <td className="py-2.5 px-2.5 2xl:px-3.5 align-top">
                {entry.captured_numbers_count > 0 ? (
                 <button
                  onClick={() => toggleExpand(entry.id)}
-                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-500 dark:text-cyan-300 text-xs font-black transition-all"
+                 className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-500 dark:text-cyan-300 text-[11px] font-black transition-all whitespace-nowrap"
                 >
-                 <PhoneCall size={12} />
+                 <PhoneCall size={11} />
                  <span>
                   {entry.captured_numbers_count} {t('Nomor', 'Nums')}
-                  {entry.full_numbers_count > 0 ? ` (${entry.full_numbers_count} Full)` : ''}
+                  {entry.full_numbers_count > 0 ? ` (${entry.full_numbers_count}F)` : ''}
                  </span>
-                 {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                 {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
                 </button>
                ) : (
-                <span className="text-[11px] font-semibold text-neutral-400">
+                <span className="text-[11px] font-semibold text-neutral-400 whitespace-nowrap">
                  {t('Hanya prefix', 'Prefix only')}
                 </span>
                )}
                {entry.sample_number && (
-                <span className="block font-mono text-[10px] text-neutral-400 mt-0.5 truncate max-w-[155px]">
+                <span className="block font-mono text-[10px] text-neutral-400 mt-0.5 truncate max-w-[130px] 2xl:max-w-[155px]">
                  {entry.sample_number}
                 </span>
                )}
               </td>
 
-              {/* Actions */}
-              <td className="py-3.5 px-4 text-right">
-               <div className="inline-flex items-center gap-1.5">
+              {/* 6. Actions */}
+              <td className="py-2.5 px-2.5 2xl:px-3.5 align-top text-right whitespace-nowrap">
+               <div className="inline-flex items-center justify-end gap-1 whitespace-nowrap">
                 <button
                  onClick={() => handleCopy(entry.copy_prefix, `p-${entry.id}`)}
-                 className="px-2 py-1.5 rounded bg-neutral-100 dark:bg-neutral-800 hover:text-lime-400 text-[10px] font-mono font-black transition-colors"
+                 className="px-2 py-1.5 rounded bg-neutral-100 dark:bg-neutral-800 hover:text-lime-400 text-[10px] font-mono font-black transition-colors whitespace-nowrap"
                  title={t('Salin +Prefix', 'Copy +Prefix')}
                 >
                  {copiedKey === `p-${entry.id}` ? <Check size={13} className="text-lime-400" /> : entry.copy_prefix}
@@ -1350,7 +1337,7 @@ export default function PrefixTrackerIndex() {
 
                 <button
                  onClick={() => handleCopy(entry.prefix_range, `r-${entry.id}`)}
-                 className="p-1.5 rounded bg-neutral-100 dark:bg-neutral-800 hover:text-lime-400 transition-colors"
+                 className="p-1.5 rounded bg-neutral-100 dark:bg-neutral-800 hover:text-lime-400 transition-colors flex-shrink-0"
                  title={t('Salin Range XXX', 'Copy Range XXX')}
                 >
                  {copiedKey === `r-${entry.id}` ? <Check size={13} className="text-lime-400" /> : <Copy size={13} />}
@@ -1359,7 +1346,7 @@ export default function PrefixTrackerIndex() {
                 {isAdmin && (
                  <Link
                   href={buildAnalyticsUrl(entry.service, entry.digits_prefix)}
-                  className="p-1.5 rounded bg-neutral-100 dark:bg-neutral-800 hover:text-lime-400 transition-colors"
+                  className="p-1.5 rounded bg-neutral-100 dark:bg-neutral-800 hover:text-lime-400 transition-colors flex-shrink-0"
                   title={t('Lihat Pola Jam & Probabilitas', 'View Time Pattern & Probability')}
                  >
                   <BarChart3 size={13} />
@@ -1368,7 +1355,7 @@ export default function PrefixTrackerIndex() {
 
                 <Link
                  href={route('get-number', { range: entry.prefix_range })}
-                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-lime-500 hover:bg-lime-400 text-neutral-950 text-[10px] font-black uppercase tracking-wider transition-colors"
+                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-lime-500 hover:bg-lime-400 text-neutral-950 text-[10px] font-black uppercase tracking-wider transition-colors whitespace-nowrap flex-shrink-0"
                 >
                  {t('Pakai', 'Use')}
                  <ArrowUpRight size={12} />
@@ -1380,7 +1367,7 @@ export default function PrefixTrackerIndex() {
              {/* Expandable Captured Numbers Drawer */}
              {isExpanded && entry.numbers.length > 0 && (
               <tr className="bg-neutral-50/90 dark:bg-neutral-950/90">
-               <td colSpan={8} className="px-6 py-4 border-l-4 border-cyan-400">
+               <td colSpan={6} className="px-6 py-4 border-l-4 border-cyan-400">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                  <span className="text-[11px] font-black uppercase tracking-wider text-cyan-400">
                   {t(

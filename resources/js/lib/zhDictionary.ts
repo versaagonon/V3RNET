@@ -474,6 +474,15 @@ export const ZH_DICTIONARY: Record<string, string> = {
     'Copy full number (Admin)': '复制完整号码（管理员）',
     'Last hit:': '最近命中：',
     'Just now (<1m)': '刚刚 (<1分钟)',
+    'Permanent': '永久',
+    'Lifetime Access': '永久有效',
+    'Light Mode': '浅色模式',
+    'Dark Mode': '深色模式',
+    'Prefix & Region': '前缀与地区',
+    'Probability': '来码概率',
+    '24h Pattern & Best Hours': '24小时规律与最佳时段',
+    'First -> Last (WIB)': '首末命中 (WIB)',
+    'Prefix & Country': '前缀与国家',
 };
 
 export function translateToZh(enText: string, idText?: string): string {

@@ -151,7 +151,7 @@ export default function AnnouncementsIndex({
     };
 
     return (
-        <div className="max-w-7xl mx-auto space-y-6 pb-10">
+        <div className="max-w-7xl mx-auto space-y-6 pb-10 w-full min-w-0">
             <Head title={t('Siaran Pesan', 'Broadcast Center')} />
 
             {/* Header */}
@@ -177,11 +177,11 @@ export default function AnnouncementsIndex({
                 </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
                 {/* Left Column: Composer */}
                 <form
                     onSubmit={handleSubmit}
-                    className="lg:col-span-5 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 space-y-5"
+                    className="lg:col-span-5 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-4 sm:p-6 space-y-5 min-w-0"
                 >
                     <div className="flex items-center justify-between pb-3.5 border-b border-neutral-200/70 dark:border-neutral-800">
                         <div className="flex items-center gap-2">
@@ -315,7 +315,7 @@ export default function AnnouncementsIndex({
                 </form>
 
                 {/* Right Column: Sent History */}
-                <div className="lg:col-span-7 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 overflow-hidden">
+                <div className="lg:col-span-7 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 overflow-hidden min-w-0">
                     <div className="p-5 border-b border-neutral-200 dark:border-neutral-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <h2 className="text-xs font-black uppercase tracking-widest text-neutral-900 dark:text-white">
                             {t('Riwayat Pesan Terkirim', 'Sent History')} ({filteredMessages.length})
@@ -390,11 +390,11 @@ export default function AnnouncementsIndex({
                                                     }
                                                     className="text-left block w-full group"
                                                 >
-                                                    <h3 className="text-sm font-black text-neutral-900 dark:text-white group-hover:text-lime-500 transition-colors">
+                                                    <h3 className="text-sm font-black text-neutral-900 dark:text-white group-hover:text-lime-500 transition-colors break-words">
                                                         {msg.title}
                                                     </h3>
                                                     <p
-                                                        className={`mt-1 text-xs text-neutral-600 dark:text-neutral-300 whitespace-pre-wrap leading-relaxed ${
+                                                        className={`mt-1 text-xs text-neutral-600 dark:text-neutral-300 whitespace-pre-wrap break-words leading-relaxed ${
                                                             isExpanded ? '' : 'line-clamp-2'
                                                         }`}
                                                     >

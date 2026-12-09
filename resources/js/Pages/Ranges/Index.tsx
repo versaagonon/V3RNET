@@ -137,7 +137,7 @@ export default function RangesIndex() {
      </h2>
     </div>
 
-    <div className="flex items-center gap-3">
+    <div className="flex flex-wrap items-center gap-2.5">
      <span className="px-3.5 py-2 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-xs font-bold text-neutral-500 dark:text-neutral-300">
       {t('Menampilkan', 'Showing')} <span className="text-lime-500 font-black">{filtered.length}</span> {t('hasil', 'results')}
      </span>
@@ -152,9 +152,9 @@ export default function RangesIndex() {
     </div>
    </div>
 
- <div className="space-y-6">
+ <div className="space-y-6 w-full max-w-full min-w-0">
  {/* Filter & Controls */}
- <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-5 space-y-4">
+ <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-3.5 sm:p-5 space-y-4">
  <div className="flex flex-col md:flex-row gap-3">
  <div className="relative flex-1">
  <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-500" />
@@ -213,7 +213,7 @@ export default function RangesIndex() {
  {filtered.map((item) => (
  <div
  key={`${item.service}-${item.range}-${item.tag}`}
- className="p-5 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-lime-500/45 transition-all flex flex-col justify-between gap-4 group"
+ className="p-3.5 sm:p-5 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-lime-500/45 transition-all flex flex-col justify-between gap-3.5 sm:gap-4 group min-w-0"
  >
  <div className="flex items-start justify-between gap-3">
  <div className="flex items-center gap-3.5 min-w-0">

@@ -694,12 +694,12 @@ export default function GetNumberIndex() {
                 </h2>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 w-full max-w-full min-w-0">
                 {/* Left Column: Request Number Form */}
-                <div className="lg:col-span-5 space-y-6">
+                <div className="lg:col-span-5 space-y-6 min-w-0">
                     <form
                         onSubmit={handleProvision}
-                        className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 space-y-5"
+                        className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-4 sm:p-6 space-y-5"
                     >
                         <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2.5">
@@ -802,7 +802,7 @@ export default function GetNumberIndex() {
                             </div>
                         )}
 
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <label className="flex items-center gap-2.5 p-3 rounded-md bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 cursor-pointer text-xs font-bold">
                                 <input
                                     type="checkbox"
@@ -854,7 +854,7 @@ export default function GetNumberIndex() {
                 </div>
 
                 {/* Right Column: Live Number & OTP Queue */}
-                <div className="lg:col-span-7 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 flex flex-col">
+                <div className="lg:col-span-7 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-4 sm:p-6 flex flex-col min-w-0">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                         <div className="flex items-center gap-2.5">
                             <Inbox size={18} className="text-cyan-400" />

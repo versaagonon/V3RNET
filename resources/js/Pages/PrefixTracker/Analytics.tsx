@@ -890,8 +890,8 @@ export default function PrefixTimePatternAnalytics() {
                         </div>
                     ) : (
                         <>
-                            {/* Mobile PWA Card View */}
-                            <div className="md:hidden divide-y divide-neutral-200/80 dark:divide-neutral-800">
+                            {/* Mobile & Tablet/Small-Laptop Card Grid (Zero Horizontal Clipping) */}
+                            <div className="xl:hidden grid grid-cols-1 md:grid-cols-2 gap-3 p-3 sm:p-3.5">
                                 {visiblePatterns.map((p) => {
                                     const activeProb =
                                         focusedHour !== null
@@ -899,145 +899,155 @@ export default function PrefixTimePatternAnalytics() {
                                             : p.now_probability;
 
                                     return (
-                                        <div key={p.key} className="p-3.5 space-y-3 w-full max-w-full min-w-0">
-                                            {/* Row 1: Service + Range + Status */}
-                                            <div className="flex items-start justify-between gap-2 min-w-0">
-                                                <div className="flex items-center gap-2.5 min-w-0">
-                                                    <ServiceLogo service={p.service} size="sm" />
-                                                    <div className="min-w-0">
-                                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                                            <span className="text-[11px] font-black text-neutral-900 dark:text-white uppercase">
-                                                                {p.service}
-                                                            </span>
-                                                            <span className="font-mono text-sm font-black text-lime-600 dark:text-lime-400">
-                                                                {p.prefix_range}
-                                                            </span>
+                                        <div
+                                            key={p.key}
+                                            className="rounded-md bg-neutral-50/70 dark:bg-neutral-950/60 border border-neutral-200/80 dark:border-neutral-800 p-3.5 flex flex-col justify-between gap-2.5 min-w-0"
+                                        >
+                                            <div className="space-y-2.5 min-w-0">
+                                                {/* Row 1: Service + Range + Status */}
+                                                <div className="flex items-start justify-between gap-2 min-w-0">
+                                                    <div className="flex items-center gap-2.5 min-w-0">
+                                                        <ServiceLogo service={p.service} size="sm" />
+                                                        <div className="min-w-0">
+                                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                                                <span className="text-[11px] font-black text-neutral-900 dark:text-white uppercase">
+                                                                    {p.service}
+                                                                </span>
+                                                                <span className="font-mono text-sm font-black text-lime-600 dark:text-lime-400">
+                                                                    {p.prefix_range}
+                                                                </span>
+                                                            </div>
+                                                            <div className="flex items-center gap-1.5 text-[11px] text-neutral-500 dark:text-neutral-400 min-w-0">
+                                                                <CountryFlag
+                                                                    iso={p.iso}
+                                                                    country={p.country}
+                                                                    className="w-3.5 h-2.5 rounded-[2px] flex-shrink-0"
+                                                                />
+                                                                <span className="font-semibold truncate">
+                                                                    {p.country} • {p.operator}
+                                                                </span>
+                                                            </div>
                                                         </div>
-                                                        <div className="flex items-center gap-1.5 text-[11px] text-neutral-500 dark:text-neutral-400 min-w-0">
-                                                            <CountryFlag
-                                                                iso={p.iso}
-                                                                country={p.country}
-                                                                className="w-3.5 h-2.5 rounded-[2px] flex-shrink-0"
-                                                            />
-                                                            <span className="font-semibold truncate">
-                                                                {p.country} • {p.operator}
-                                                            </span>
-                                                        </div>
                                                     </div>
+
+                                                    <div className="flex-shrink-0">{renderMomentumBadge(p.momentum_status)}</div>
                                                 </div>
 
-                                                <div className="flex-shrink-0">{renderMomentumBadge(p.momentum_status)}</div>
-                                            </div>
-
-                                            {/* Admin-only repeat full number chip */}
-                                            {isAdmin && p.admin_full_number && (
-                                                <div className="flex items-center gap-1.5">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleCopy(p.admin_full_number!, `afm-${p.key}`)}
-                                                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-black border transition-colors ${
-                                                            copiedKey === `afm-${p.key}`
-                                                                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400'
-                                                                : 'bg-amber-500/10 border-amber-500/30 text-amber-500 dark:text-amber-400'
-                                                        }`}
-                                                    >
-                                                        {copiedKey === `afm-${p.key}` ? 'COPIED' : p.admin_full_number}
-                                                    </button>
-                                                    <span className="text-[10px] font-mono text-neutral-400">
-                                                        {formatRecencyText(p.minutes_since_last_hit, p.last_hit_time_wib)}
-                                                    </span>
-                                                </div>
-                                            )}
-
-                                            {/* Row 2: Probability Meter (Now vs +1h) */}
-                                            <div className="grid grid-cols-2 gap-2 p-2.5 rounded-md bg-neutral-50 dark:bg-neutral-950 border border-neutral-200/80 dark:border-neutral-800">
-                                                <div>
-                                                    <div className="flex items-center justify-between text-[10px] font-bold text-neutral-400">
-                                                        <span>
-                                                            {focusedHour !== null
-                                                                ? `${String(focusedHour).padStart(2, '0')}:00 WIB`
-                                                                : t('Prob. Jam Ini', 'Now Prob.')}
-                                                        </span>
-                                                        <span className={`font-mono text-xs font-black ${probTextColor(activeProb)}`}>
-                                                            {activeProb}%
-                                                        </span>
-                                                    </div>
-                                                    <div className="mt-1 h-1.5 w-full rounded-full bg-neutral-200 dark:bg-neutral-800 overflow-hidden">
-                                                        <div
-                                                            className={`h-full rounded-full ${probBarColor(activeProb)}`}
-                                                            style={{ width: `${Math.max(4, activeProb)}%` }}
-                                                        />
-                                                    </div>
-                                                </div>
-
-                                                <div>
-                                                    <div className="flex items-center justify-between text-[10px] font-bold text-neutral-400">
-                                                        <span>{t('Prob. +1 Jam', 'Next +1h')}</span>
-                                                        <span
-                                                            className={`font-mono text-xs font-black ${probTextColor(
-                                                                p.next_hour_probability
-                                                            )}`}
+                                                {/* Admin-only repeat full number chip */}
+                                                {isAdmin && p.admin_full_number && (
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleCopy(p.admin_full_number!, `afm-${p.key}`)}
+                                                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-black border transition-colors ${
+                                                                copiedKey === `afm-${p.key}`
+                                                                    ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400'
+                                                                    : 'bg-amber-500/10 border-amber-500/30 text-amber-500 dark:text-amber-400'
+                                                            }`}
                                                         >
-                                                            {p.next_hour_probability}%
+                                                            {copiedKey === `afm-${p.key}` ? 'COPIED' : p.admin_full_number}
+                                                        </button>
+                                                        <span className="text-[10px] font-mono text-neutral-400">
+                                                            {formatRecencyText(p.minutes_since_last_hit, p.last_hit_time_wib)}
                                                         </span>
                                                     </div>
-                                                    <div className="mt-1 h-1.5 w-full rounded-full bg-neutral-200 dark:bg-neutral-800 overflow-hidden">
-                                                        <div
-                                                            className={`h-full rounded-full ${probBarColor(p.next_hour_probability)}`}
-                                                            style={{ width: `${Math.max(4, p.next_hour_probability)}%` }}
-                                                        />
+                                                )}
+
+                                                {/* Row 2: Probability Meter (Now vs +1h) */}
+                                                <div className="grid grid-cols-2 gap-2 p-2.5 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-800">
+                                                    <div>
+                                                        <div className="flex items-center justify-between text-[10px] font-bold text-neutral-400">
+                                                            <span>
+                                                                {focusedHour !== null
+                                                                    ? `${String(focusedHour).padStart(2, '0')}:00 WIB`
+                                                                    : t('Prob. Jam Ini', 'Now Prob.')}
+                                                            </span>
+                                                            <span className={`font-mono text-xs font-black ${probTextColor(activeProb)}`}>
+                                                                {activeProb}%
+                                                            </span>
+                                                        </div>
+                                                        <div className="mt-1 h-1.5 w-full rounded-full bg-neutral-200 dark:bg-neutral-800 overflow-hidden">
+                                                            <div
+                                                                className={`h-full rounded-full ${probBarColor(activeProb)}`}
+                                                                style={{ width: `${Math.max(4, activeProb)}%` }}
+                                                            />
+                                                        </div>
+                                                    </div>
+
+                                                    <div>
+                                                        <div className="flex items-center justify-between text-[10px] font-bold text-neutral-400">
+                                                            <span>{t('Prob. +1 Jam', 'Next +1h')}</span>
+                                                            <span
+                                                                className={`font-mono text-xs font-black ${probTextColor(
+                                                                    p.next_hour_probability
+                                                                )}`}
+                                                            >
+                                                                {p.next_hour_probability}%
+                                                            </span>
+                                                        </div>
+                                                        <div className="mt-1 h-1.5 w-full rounded-full bg-neutral-200 dark:bg-neutral-800 overflow-hidden">
+                                                            <div
+                                                                className={`h-full rounded-full ${probBarColor(p.next_hour_probability)}`}
+                                                                style={{ width: `${Math.max(4, p.next_hour_probability)}%` }}
+                                                            />
+                                                        </div>
                                                     </div>
                                                 </div>
-                                            </div>
 
-                                            {/* Row 3: 24-Hour Mini Timeline Bar (00..23 WIB) */}
-                                            <div className="space-y-1">
-                                                <div className="flex items-center justify-between text-[10px]">
-                                                    {renderDurationTypeBadge(p.pattern_type, p.est_window_minutes)}
-                                                    <span className="font-mono text-neutral-400">
-                                                        {p.total_otp_hits} OTP • {p.active_days_count}d
-                                                    </span>
-                                                </div>
-                                                <div className="grid grid-cols-[repeat(24,minmax(0,1fr))] gap-[2px] pt-0.5">
-                                                    {p.hours.map((hc) => (
-                                                        <div
-                                                            key={hc.hour}
-                                                            title={`${hc.label} WIB: ${hc.probability}% (${hc.otp_hits} OTP)`}
-                                                            className={`h-2.5 rounded-[1px] ${cellBgColor(
-                                                                hc.probability,
-                                                                hc.hour === data.current_hour_wib,
-                                                                focusedHour === hc.hour
-                                                            )}`}
-                                                        />
-                                                    ))}
-                                                </div>
-                                                <div className="flex justify-between text-[8px] font-mono text-neutral-400">
-                                                    <span>00</span>
-                                                    <span>06</span>
-                                                    <span>12</span>
-                                                    <span>18</span>
-                                                    <span>23 WIB</span>
+                                                {/* Row 3: 24-Hour Mini Timeline Bar (00..23 WIB) */}
+                                                <div className="space-y-1">
+                                                    <div className="flex items-center justify-between gap-2 text-[10px]">
+                                                        {renderDurationTypeBadge(p.pattern_type, p.est_window_minutes)}
+                                                        <span className="font-mono text-neutral-400 flex-shrink-0">
+                                                            {p.total_otp_hits} OTP • {p.active_days_count}d
+                                                        </span>
+                                                    </div>
+                                                    <div className="grid grid-cols-[repeat(24,minmax(0,1fr))] gap-[2px] pt-0.5">
+                                                        {p.hours.map((hc) => (
+                                                            <div
+                                                                key={hc.hour}
+                                                                title={`${hc.label} WIB: ${hc.probability}% (${hc.otp_hits} OTP)`}
+                                                                className={`h-2.5 rounded-[1px] ${cellBgColor(
+                                                                    hc.probability,
+                                                                    hc.hour === data.current_hour_wib,
+                                                                    focusedHour === hc.hour
+                                                                )}`}
+                                                            />
+                                                        ))}
+                                                    </div>
+                                                    <div className="flex justify-between text-[8px] font-mono text-neutral-400">
+                                                        <span>00</span>
+                                                        <span>06</span>
+                                                        <span>12</span>
+                                                        <span>18</span>
+                                                        <span>23 WIB</span>
+                                                    </div>
                                                 </div>
                                             </div>
 
                                             {/* Row 4: Peak Hours + Actions */}
-                                            <div className="flex items-center justify-between gap-2 pt-1">
+                                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-neutral-200/70 dark:border-neutral-800/80">
                                                 <div className="flex flex-wrap items-center gap-1 min-w-0">
                                                     {p.peak_hours.slice(0, 2).map((pk) => (
-                                                        <span
+                                                        <button
                                                             key={pk.hour}
-                                                            className="px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-[9px] font-mono font-bold text-neutral-600 dark:text-neutral-300"
+                                                            type="button"
+                                                            onClick={() =>
+                                                                setFocusedHour((prev) => (prev === pk.hour ? null : pk.hour))
+                                                            }
+                                                            className="px-1.5 py-0.5 rounded bg-neutral-200/70 dark:bg-neutral-800 text-[9px] font-mono font-bold text-neutral-700 dark:text-neutral-300 whitespace-nowrap"
                                                         >
-                                                            {pk.window} ({pk.probability}%)
-                                                        </span>
+                                                            {String(pk.hour).padStart(2, '0')}:00{' '}
+                                                            <span className="text-lime-500">{pk.probability}%</span>
+                                                        </button>
                                                     ))}
                                                 </div>
 
-                                                <div className="flex items-center gap-1.5 flex-shrink-0">
+                                                <div className="flex items-center gap-1.5 flex-shrink-0 ml-auto">
                                                     <button
                                                         type="button"
                                                         onClick={() => handleCopy(p.copy_prefix, `mcp-${p.key}`)}
-                                                        className="px-2 py-1.5 rounded bg-neutral-100 dark:bg-neutral-800 text-[10px] font-mono font-black text-neutral-700 dark:text-neutral-200"
+                                                        className="px-2 py-1.5 rounded bg-neutral-200/70 dark:bg-neutral-800 text-[10px] font-mono font-black text-neutral-700 dark:text-neutral-200"
                                                     >
                                                         {copiedKey === `mcp-${p.key}` ? (
                                                             <Check size={12} className="text-lime-400" />
@@ -1048,7 +1058,7 @@ export default function PrefixTimePatternAnalytics() {
 
                                                     <Link
                                                         href={`/get-number?range=${encodeURIComponent(p.prefix_range)}`}
-                                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-lime-500 text-neutral-950 text-[10px] font-black uppercase"
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-lime-500 text-neutral-950 text-[10px] font-black uppercase whitespace-nowrap"
                                                     >
                                                         <span>{t('Pakai', 'Use')}</span>
                                                         <ArrowUpRight size={12} />
@@ -1060,18 +1070,16 @@ export default function PrefixTimePatternAnalytics() {
                                 })}
                             </div>
 
-                            {/* Desktop Table View */}
-                            <div className="hidden md:block overflow-x-auto">
+                            {/* Desktop Compact 5-Column Table (Fits cleanly without horizontal clipping) */}
+                            <div className="hidden xl:block overflow-x-auto">
                                 <table className="w-full text-left border-collapse">
                                     <thead>
                                         <tr className="border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 text-[10px] font-black uppercase tracking-widest text-neutral-400">
-                                            <th className="py-3.5 px-4">{t('Layanan & Prefix', 'Service & Prefix')}</th>
-                                            <th className="py-3.5 px-4">{t('Negara & Operator', 'Country & Carrier')}</th>
-                                            <th className="py-3.5 px-4">{t('Status & Durasi', 'Momentum & Window')}</th>
-                                            <th className="py-3.5 px-4">{t('Probabilitas OTP', 'OTP Probability')}</th>
-                                            <th className="py-3.5 px-4">{t('Pola 24 Jam (00-23 WIB)', '24h Pattern (00-23 WIB)')}</th>
-                                            <th className="py-3.5 px-4">{t('Jam Terbaik (WIB)', 'Best Hours (WIB)')}</th>
-                                            <th className="py-3.5 px-4 text-right">{t('Aksi', 'Actions')}</th>
+                                            <th className="py-3 px-2.5 2xl:px-3.5">{t('Prefix & Wilayah', 'Prefix & Region')}</th>
+                                            <th className="py-3 px-2.5 2xl:px-3.5">{t('Status & Durasi', 'Momentum & Window')}</th>
+                                            <th className="py-3 px-2.5 2xl:px-3.5">{t('Probabilitas', 'Probability')}</th>
+                                            <th className="py-3 px-2.5 2xl:px-3.5">{t('Pola 24 Jam & Jam Terbaik', '24h Pattern & Best Hours')}</th>
+                                            <th className="py-3 px-2.5 2xl:px-3.5 text-right">{t('Aksi', 'Actions')}</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-neutral-200/70 dark:divide-neutral-800/80 text-sm">
@@ -1086,24 +1094,31 @@ export default function PrefixTimePatternAnalytics() {
                                                     key={p.key}
                                                     className="hover:bg-neutral-50 dark:hover:bg-neutral-800/40 transition-colors"
                                                 >
-                                                    {/* Service & Prefix */}
-                                                    <td className="py-3.5 px-4">
-                                                        <div className="flex items-center gap-2.5">
+                                                    {/* 1. Prefix & Region */}
+                                                    <td className="py-2.5 px-2.5 2xl:px-3.5 align-top">
+                                                        <div className="flex items-start gap-2.5 min-w-0">
                                                             <ServiceLogo service={p.service} size="sm" />
-                                                            <div>
-                                                                <div className="flex items-center gap-1.5">
-                                                                    <span className="text-xs font-black text-neutral-900 dark:text-white">
+                                                            <div className="min-w-0">
+                                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                                    <span className="text-[11px] font-black text-neutral-900 dark:text-white uppercase">
                                                                         {p.service}
                                                                     </span>
-                                                                    <span className="font-mono text-sm font-black text-lime-600 dark:text-lime-400">
+                                                                    <span className="font-mono text-xs 2xl:text-sm font-black text-lime-600 dark:text-lime-400">
                                                                         {p.prefix_range}
                                                                     </span>
                                                                 </div>
-                                                                <div className="flex items-center gap-1.5 mt-0.5">
-                                                                    <span className="font-mono text-[10px] text-neutral-400">
-                                                                        {p.copy_prefix}
+                                                                <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                                                                    <CountryFlag
+                                                                        iso={p.iso}
+                                                                        country={p.country}
+                                                                        className="w-3.5 h-2.5 rounded-[2px] flex-shrink-0"
+                                                                    />
+                                                                    <span className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 truncate max-w-[175px] 2xl:max-w-[220px]">
+                                                                        {p.country} • {p.operator}
                                                                     </span>
-                                                                    {isAdmin && p.admin_full_number && (
+                                                                </div>
+                                                                {isAdmin && p.admin_full_number && (
+                                                                    <div className="mt-1">
                                                                         <button
                                                                             type="button"
                                                                             onClick={() =>
@@ -1120,45 +1135,25 @@ export default function PrefixTimePatternAnalytics() {
                                                                                 ? 'COPIED'
                                                                                 : p.admin_full_number}
                                                                         </button>
-                                                                    )}
-                                                                </div>
+                                                                    </div>
+                                                                )}
                                                             </div>
                                                         </div>
                                                     </td>
 
-                                                    {/* Country & Operator */}
-                                                    <td className="py-3.5 px-4">
-                                                        <div className="flex items-center gap-2">
-                                                            <CountryFlag
-                                                                iso={p.iso}
-                                                                country={p.country}
-                                                                className="w-4 h-3 rounded-[2px] flex-shrink-0"
-                                                            />
-                                                            <div className="min-w-0">
-                                                                <div className="text-xs font-bold text-neutral-900 dark:text-neutral-100 truncate max-w-[150px]">
-                                                                    {p.country}
-                                                                </div>
-                                                                <div className="text-[10px] font-semibold text-neutral-400 truncate max-w-[150px]">
-                                                                    {p.operator}
-                                                                </div>
-                                                            </div>
-                                                        </div>
-                                                    </td>
-
-                                                    {/* Momentum & Window */}
-                                                    <td className="py-3.5 px-4">
+                                                    {/* 2. Momentum & Duration */}
+                                                    <td className="py-2.5 px-2.5 2xl:px-3.5 align-top">
                                                         <div className="space-y-1">
                                                             <div>{renderMomentumBadge(p.momentum_status)}</div>
                                                             <div>{renderDurationTypeBadge(p.pattern_type, p.est_window_minutes)}</div>
-                                                            <div className="text-[10px] font-mono text-neutral-400">
-                                                                {t('Hit terakhir:', 'Last hit:')}{' '}
+                                                            <div className="text-[10px] font-mono text-neutral-400 whitespace-nowrap">
                                                                 {formatRecencyText(p.minutes_since_last_hit, p.last_hit_time_wib)}
                                                             </div>
                                                         </div>
                                                     </td>
 
-                                                    {/* OTP Probability */}
-                                                    <td className="py-3.5 px-4 min-w-[165px]">
+                                                    {/* 3. Probability */}
+                                                    <td className="py-2.5 px-2.5 2xl:px-3.5 align-top w-[132px] 2xl:w-[150px]">
                                                         <div className="space-y-1.5">
                                                             <div>
                                                                 <div className="flex items-center justify-between text-[10px] font-bold">
@@ -1188,68 +1183,62 @@ export default function PrefixTimePatternAnalytics() {
                                                         </div>
                                                     </td>
 
-                                                    {/* 24h Pattern Sparkbar */}
-                                                    <td className="py-3.5 px-4 min-w-[195px]">
-                                                        <div className="space-y-1">
-                                                            <div className="grid grid-cols-[repeat(24,minmax(0,1fr))] gap-[2px]">
-                                                                {p.hours.map((hc) => (
-                                                                    <button
-                                                                        key={hc.hour}
-                                                                        type="button"
-                                                                        onClick={() =>
-                                                                            setFocusedHour((prev) => (prev === hc.hour ? null : hc.hour))
-                                                                        }
-                                                                        title={`${hc.label} WIB • ${hc.probability}% • ${hc.otp_hits} OTP`}
-                                                                        className={`h-3.5 rounded-[1px] transition-transform hover:scale-y-125 ${cellBgColor(
-                                                                            hc.probability,
-                                                                            hc.hour === data.current_hour_wib,
-                                                                            focusedHour === hc.hour
-                                                                        )}`}
-                                                                    />
-                                                                ))}
+                                                    {/* 4. 24h Sparkbar + Compact Best Hours */}
+                                                    <td className="py-2.5 px-2.5 2xl:px-3.5 align-top min-w-[190px] max-w-[245px]">
+                                                        <div className="space-y-1.5">
+                                                            <div className="space-y-0.5">
+                                                                <div className="grid grid-cols-[repeat(24,minmax(0,1fr))] gap-[2px]">
+                                                                    {p.hours.map((hc) => (
+                                                                        <button
+                                                                            key={hc.hour}
+                                                                            type="button"
+                                                                            onClick={() =>
+                                                                                setFocusedHour((prev) => (prev === hc.hour ? null : hc.hour))
+                                                                            }
+                                                                            title={`${hc.label} WIB • ${hc.probability}% • ${hc.otp_hits} OTP`}
+                                                                            className={`h-3 rounded-[1px] transition-transform hover:scale-y-125 ${cellBgColor(
+                                                                                hc.probability,
+                                                                                hc.hour === data.current_hour_wib,
+                                                                                focusedHour === hc.hour
+                                                                            )}`}
+                                                                        />
+                                                                    ))}
+                                                                </div>
+                                                                <div className="flex items-center justify-between text-[9px] font-mono text-neutral-400">
+                                                                    <span>00 • 06 • 12 • 18</span>
+                                                                    <span>
+                                                                        {p.total_otp_hits} OTP ({p.active_days_count}d)
+                                                                    </span>
+                                                                </div>
                                                             </div>
-                                                            <div className="flex items-center justify-between text-[9px] font-mono text-neutral-400">
-                                                                <span>00</span>
-                                                                <span>06</span>
-                                                                <span>12</span>
-                                                                <span>18</span>
-                                                                <span>
-                                                                    {p.total_otp_hits} OTP / {p.active_days_count}d
-                                                                </span>
-                                                            </div>
-                                                        </div>
-                                                    </td>
 
-                                                    {/* Peak Hours WIB */}
-                                                    <td className="py-3.5 px-4">
-                                                        <div className="flex flex-wrap gap-1 max-w-[180px]">
-                                                            {p.peak_hours.length === 0 ? (
-                                                                <span className="text-[10px] text-neutral-400">-</span>
-                                                            ) : (
-                                                                p.peak_hours.map((pk) => (
-                                                                    <button
-                                                                        key={pk.hour}
-                                                                        type="button"
-                                                                        onClick={() =>
-                                                                            setFocusedHour((prev) => (prev === pk.hour ? null : pk.hour))
-                                                                        }
-                                                                        className="px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 hover:border-lime-500/40 border border-neutral-200 dark:border-neutral-700 text-[10px] font-mono font-bold text-neutral-700 dark:text-neutral-200"
-                                                                    >
-                                                                        {pk.window}{' '}
-                                                                        <span className="text-lime-500">{pk.probability}%</span>
-                                                                    </button>
-                                                                ))
+                                                            {p.peak_hours.length > 0 && (
+                                                                <div className="flex flex-wrap items-center gap-1">
+                                                                    {p.peak_hours.slice(0, 3).map((pk) => (
+                                                                        <button
+                                                                            key={pk.hour}
+                                                                            type="button"
+                                                                            onClick={() =>
+                                                                                setFocusedHour((prev) => (prev === pk.hour ? null : pk.hour))
+                                                                            }
+                                                                            className="px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 hover:border-lime-500/40 border border-neutral-200 dark:border-neutral-700 text-[9px] font-mono font-bold text-neutral-700 dark:text-neutral-200 whitespace-nowrap"
+                                                                        >
+                                                                            {String(pk.hour).padStart(2, '0')}:00{' '}
+                                                                            <span className="text-lime-500">{pk.probability}%</span>
+                                                                        </button>
+                                                                    ))}
+                                                                </div>
                                                             )}
                                                         </div>
                                                     </td>
 
-                                                    {/* Actions */}
-                                                    <td className="py-3.5 px-4 text-right">
-                                                        <div className="inline-flex items-center gap-1.5">
+                                                    {/* 5. Actions */}
+                                                    <td className="py-2.5 px-2.5 2xl:px-3.5 text-right align-top whitespace-nowrap">
+                                                        <div className="inline-flex items-center justify-end gap-1 whitespace-nowrap">
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleCopy(p.copy_prefix, `dcp-${p.key}`)}
-                                                                className="px-2 py-1.5 rounded bg-neutral-100 dark:bg-neutral-800 hover:text-lime-400 text-[10px] font-mono font-black transition-colors"
+                                                                className="px-2 py-1.5 rounded bg-neutral-100 dark:bg-neutral-800 hover:text-lime-400 text-[10px] font-mono font-black transition-colors whitespace-nowrap"
                                                                 title={t('Salin +Prefix', 'Copy +Prefix')}
                                                             >
                                                                 {copiedKey === `dcp-${p.key}` ? (
@@ -1262,7 +1251,7 @@ export default function PrefixTimePatternAnalytics() {
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleCopy(p.prefix_range, `dcr-${p.key}`)}
-                                                                className="p-1.5 rounded bg-neutral-100 dark:bg-neutral-800 hover:text-lime-400 transition-colors"
+                                                                className="p-1.5 rounded bg-neutral-100 dark:bg-neutral-800 hover:text-lime-400 transition-colors flex-shrink-0"
                                                                 title={t('Salin Range XXX', 'Copy Range XXX')}
                                                             >
                                                                 {copiedKey === `dcr-${p.key}` ? (
@@ -1274,7 +1263,7 @@ export default function PrefixTimePatternAnalytics() {
 
                                                             <Link
                                                                 href={`/get-number?range=${encodeURIComponent(p.prefix_range)}`}
-                                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-lime-500 hover:bg-lime-400 text-neutral-950 text-[10px] font-black uppercase tracking-wider transition-colors"
+                                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-lime-500 hover:bg-lime-400 text-neutral-950 text-[10px] font-black uppercase tracking-wider transition-colors whitespace-nowrap flex-shrink-0"
                                                             >
                                                                 <span>{t('Pakai', 'Use')}</span>
                                                                 <ArrowUpRight size={12} />

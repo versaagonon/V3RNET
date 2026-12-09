@@ -67,7 +67,7 @@ class UserController extends Controller
             'email' => 'required|string|lowercase|email|max:255|unique:users,email',
             'phone_number' => 'nullable|string|max:20',
             'password' => ['required', 'string', Password::defaults()],
-            'duration' => 'required|string|in:7days,1month,3months,1year',
+            'duration' => 'required|string|in:7days,1month,3months,1year,permanent',
             'role' => 'nullable|string|in:user,vvip',
         ]);
 
@@ -111,7 +111,7 @@ class UserController extends Controller
             'email' => 'required|string|lowercase|email|max:255|unique:users,email,' . $user->id,
             'phone_number' => 'nullable|string|max:20',
             'password' => ['nullable', 'string', Password::defaults()],
-            'duration' => 'nullable|string|in:7days,1month,3months,1year,unchanged',
+            'duration' => 'nullable|string|in:7days,1month,3months,1year,permanent,unchanged',
             'role' => 'nullable|string|in:user,vvip',
             'total_otps' => ['nullable', 'integer', 'min:0', 'max:5000'],
             'total_success' => ['nullable', 'integer', 'min:0', 'max:5000'],
@@ -308,6 +308,7 @@ class UserController extends Controller
             '1month' => $now->addMonth(),
             '3months' => $now->addMonths(3),
             '1year' => $now->addYear(),
+            'permanent' => null,
             default => null,
         };
     }

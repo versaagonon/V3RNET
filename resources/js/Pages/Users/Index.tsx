@@ -163,8 +163,8 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
    </div>
 
  {stats && (
- <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 mb-8">
- <div className="p-6 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-lime-500/40 transition-all">
+ <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 sm:gap-5 mb-6 sm:mb-8">
+ <div className="p-4 sm:p-6 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-lime-500/40 transition-all min-w-0">
  <div className="flex items-center justify-between mb-3">
  <div className="w-10 h-10 rounded-md bg-lime-500/10 border border-lime-500/20 flex items-center justify-center text-lime-500">
  <Users size={20} />
@@ -181,7 +181,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  </p>
  </div>
 
- <div className="p-6 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-cyan-500/40 transition-all">
+ <div className="p-4 sm:p-6 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-cyan-500/40 transition-all min-w-0">
  <div className="flex items-center justify-between mb-3">
  <div className="w-10 h-10 rounded-md bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
  <Zap size={20} />
@@ -198,7 +198,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  </p>
  </div>
 
- <div className="p-6 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-emerald-500/40 transition-all">
+ <div className="p-4 sm:p-6 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-emerald-500/40 transition-all min-w-0">
  <div className="flex items-center justify-between mb-3">
  <div className="w-10 h-10 rounded-md bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
  <CheckCircle2 size={20} />
@@ -238,8 +238,8 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  </div>
 
  <div className="bg-white dark:bg-neutral-900 rounded-md border border-neutral-200 dark:border-neutral-800 shadow-sm overflow-hidden w-full max-w-full min-w-0">
- {/* Mobile / Small Tablet Card List (Zero Horizontal Clipping) */}
- <div className="md:hidden divide-y divide-neutral-200/80 dark:divide-neutral-800">
+ {/* Mobile & Tablet/Small-Laptop Card Grid (Zero Horizontal Clipping) */}
+ <div className="xl:hidden grid grid-cols-1 md:grid-cols-2 gap-3 p-3">
  {users.map((user) => {
  const reqCount = Number(user.total_requests_count ?? 0);
  const okCount = Number(user.total_success_count ?? 0);
@@ -266,7 +266,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  : null;
 
  return (
- <div key={`m-${user.id}`} className="p-3 space-y-2.5 w-full max-w-full min-w-0">
+ <div key={`m-${user.id}`} className="rounded-md border border-neutral-200/80 dark:border-neutral-800 bg-neutral-50/60 dark:bg-neutral-950/50 p-3 space-y-2.5 min-w-0 flex flex-col justify-between">
  <div className="flex items-start justify-between gap-2 min-w-0">
  <div className="flex items-center gap-2.5 min-w-0 flex-1">
  <div className="w-9 h-9 rounded-lg bg-lime-600/10 flex items-center justify-center text-lime-600 border border-lime-600/20 overflow-hidden flex-shrink-0 font-black text-[11px]">
@@ -381,7 +381,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  </div>
 
  {/* Desktop Compact Table (Fits cleanly without horizontal clipping) */}
- <div className="hidden md:block overflow-x-auto">
+ <div className="hidden xl:block overflow-x-auto">
  <table className="w-full text-left border-collapse">
  <thead>
  <tr className="border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950/50">
@@ -695,16 +695,18 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  
  <div className="grid grid-cols-2 gap-3">
  {[
- { id: '7days', label: t('7 Hari', '7 Days'), desc: t('Paket Dasar', 'Standard Plan') },
- { id: '1month', label: t('1 Bulan', '1 Month'), desc: t('Paket Populer', 'Popular Plan') },
- { id: '3months', label: t('3 Bulan', '3 Months'), desc: t('Paket Pro', 'Pro Plan') },
- { id: '1year', label: t('1 Tahun', '1 Year'), desc: t('Paket Penuh', 'Full Access') },
+ { id: '7days', label: t('7 Hari', '7 Days'), desc: t('Paket Dasar', 'Standard Plan'), span: false },
+ { id: '1month', label: t('1 Bulan', '1 Month'), desc: t('Paket Populer', 'Popular Plan'), span: false },
+ { id: '3months', label: t('3 Bulan', '3 Months'), desc: t('Paket Pro', 'Pro Plan'), span: false },
+ { id: '1year', label: t('1 Tahun', '1 Year'), desc: t('Paket Penuh', 'Full Access'), span: false },
+ { id: 'permanent', label: t('Permanen', 'Permanent'), desc: t('Tanpa Batas Waktu', 'Lifetime Access'), span: true },
  ].map((opt) => (
  <div
  key={opt.id}
  onClick={() => setData('duration', opt.id)}
  className={cn(
  "cursor-pointer p-4 rounded-md border transition-all duration-300 relative overflow-hidden group",
+ opt.span && "col-span-2",
  data.duration === opt.id 
  ? "bg-lime-600 text-white border-lime-600 shadow-lg shadow-lime-600/20" 
  : "bg-neutral-50 dark:bg-neutral-950 border-neutral-200 dark:border-neutral-800 hover:border-lime-500/30 text-neutral-600 dark:text-neutral-400"

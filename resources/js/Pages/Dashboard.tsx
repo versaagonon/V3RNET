@@ -303,9 +303,9 @@ export default function Dashboard() {
  </div>
 
  {/* Two Column Live Overview */}
- <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+ <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6">
  {/* Top Hot Ranges */}
- <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 sm:p-8">
+ <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-4 sm:p-6 min-w-0">
  <div className="flex items-center justify-between mb-6">
  <div>
  <h3 className="text-lg font-black uppercase tracking-tight italic">{t('Range Teratas', 'Top Hit Ranges')}</h3>
@@ -357,7 +357,7 @@ export default function Dashboard() {
  </div>
 
  {/* Latest Global OTP Stream */}
- <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 sm:p-8">
+ <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-4 sm:p-6 min-w-0">
  <div className="flex items-center justify-between mb-6">
  <div className="flex items-center gap-2">
  <Radio size={16} className="text-emerald-400 animate-pulse" />
