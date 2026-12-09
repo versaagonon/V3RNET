@@ -18,6 +18,7 @@ import {
     Moon,
     ChevronDown,
     ChevronUp,
+    Database,
     Megaphone,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -169,6 +170,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
         },
     ];
 
+    navItems.push({ name: t('Scraper TG', 'TG Extractor'), shortName: t('Scraper', 'Extract'), icon: Database, href: route('extractor'), active: Boolean(route().current('extractor')), badge: '' });
     navItems.push({ name: t('Profil', 'Profile'), shortName: t('Profil', 'Profile'), icon: UserCog, href: route('profile.edit'), active: Boolean(route().current('profile.*')), badge: '' });
 
     if (user?.is_admin) {
@@ -334,6 +336,21 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                             </div>
 
                             <div className="space-y-1">
+                                <Link
+                                    href={route('extractor')}
+                                    prefetch
+                                    onClick={() => setShowMobileAccount(false)}
+                                    className={cn(
+                                        'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
+                                        route().current('extractor')
+                                            ? 'bg-lime-500 text-neutral-950'
+                                            : 'text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                                    )}
+                                >
+                                    <Database size={15} />
+                                    {t('Scraper TG', 'TG Extractor')}
+                                </Link>
+
                                 <Link
                                     href={route('profile.edit')}
                                     prefetch

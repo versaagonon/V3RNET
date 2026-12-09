@@ -1238,10 +1238,10 @@ export default function GetNumberIndex() {
                                 return (
                                     <div
                                         key={row.id}
-                                        className="p-3 sm:p-4 rounded-md bg-neutral-50 dark:bg-neutral-950 border border-neutral-200/80 dark:border-neutral-800 hover:border-lime-500/40 transition-all"
+                                        className="p-2.5 sm:p-4 rounded-md bg-neutral-50 dark:bg-neutral-950 border border-neutral-200/80 dark:border-neutral-800 hover:border-lime-500/40 transition-all"
                                     >
-                                        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                                            <div className="flex items-center gap-2.5 flex-wrap">
+                                        <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 mb-1.5 sm:mb-2">
+                                            <div className="flex items-center gap-1.5 sm:gap-2.5 flex-wrap min-w-0">
                                                 <Phone size={14} className="text-lime-500 flex-shrink-0" />
                                                 <span className="font-mono text-sm font-black text-neutral-900 dark:text-white">
                                                     {row.display_number}
@@ -1281,8 +1281,8 @@ export default function GetNumberIndex() {
                                                 </span>
                                             </div>
 
-                                            <div className="flex items-center gap-2">
-                                                <span className="font-mono text-[10px] text-neutral-500">{row.timestamp}</span>
+                                            <div className="flex items-center gap-1.5 sm:gap-2">
+                                                <span className="hidden sm:inline font-mono text-[10px] text-neutral-500">{row.timestamp}</span>
                                                 <button
                                                     type="button"
                                                     onClick={() => handleCopy(row.copy_value, `num-${row.id}`)}
@@ -1334,29 +1334,38 @@ export default function GetNumberIndex() {
                                                                 }`}
                                                         >
                                                             <div className="min-w-0 flex-1 space-y-0.5">
-                                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                                <div className="flex items-center gap-1.5 overflow-hidden">
                                                                     {isFreshUnread ? (
-                                                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-lime-500/20 border border-lime-500/40 text-[9px] font-black uppercase tracking-wider text-lime-600 dark:text-lime-400">
+                                                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-lime-500/20 border border-lime-500/40 text-[8.5px] sm:text-[9px] font-black uppercase tracking-wider text-lime-600 dark:text-lime-400 flex-shrink-0">
                                                                             <span className="w-1.5 h-1.5 rounded-full bg-lime-500 animate-pulse" />
                                                                             {t('OTP BARU', 'NEW OTP')}
                                                                         </span>
                                                                     ) : isNewest ? (
-                                                                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-neutral-200/80 dark:bg-neutral-800 text-[9px] font-black uppercase tracking-wider text-neutral-600 dark:text-neutral-300">
+                                                                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-neutral-200/80 dark:bg-neutral-800 text-[8.5px] sm:text-[9px] font-black uppercase tracking-wider text-neutral-600 dark:text-neutral-300 flex-shrink-0">
                                                                             {hasMultiple ? t('TERBARU • DIBACA', 'LATEST • READ') : t('DIBACA', 'READ')}
                                                                         </span>
                                                                     ) : (
-                                                                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-neutral-200 dark:bg-neutral-800 text-[9px] font-black uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                                                                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-neutral-200 dark:bg-neutral-800 text-[8.5px] sm:text-[9px] font-black uppercase tracking-wider text-neutral-500 dark:text-neutral-400 flex-shrink-0">
                                                                             {t('OTP LAMA', 'OLD OTP')}
                                                                         </span>
                                                                     )}
                                                                     {(o.created_at_iso || o.created_at) && (
-                                                                        <span className="inline-flex items-center gap-1 text-[9.5px] sm:text-[10px] font-mono font-bold text-neutral-500 dark:text-neutral-400">
-                                                                            <Clock size={10} />
-                                                                            {formatLocalTimestamp(
-                                                                                o.created_at_iso || o.created_at,
-                                                                                userTz,
-                                                                                o.created_at
-                                                                            )}
+                                                                        <span className="inline-flex items-center gap-1 text-[9.5px] sm:text-[10px] font-mono font-bold text-neutral-500 dark:text-neutral-400 truncate">
+                                                                            <Clock size={10} className="flex-shrink-0" />
+                                                                            <span className="hidden sm:inline">
+                                                                                {formatLocalTimestamp(
+                                                                                    o.created_at_iso || o.created_at,
+                                                                                    userTz,
+                                                                                    o.created_at
+                                                                                )}
+                                                                            </span>
+                                                                            <span className="sm:hidden">
+                                                                                {formatLocalTimestamp(
+                                                                                    o.created_at_iso || o.created_at,
+                                                                                    userTz,
+                                                                                    o.created_at
+                                                                                ).split(' ').pop()}
+                                                                            </span>
                                                                             {(() => {
                                                                                 const otpRel = formatRelativeTime(
                                                                                     (o.created_ts && o.created_ts > 0 ? o.created_ts : 0) ||
@@ -1370,13 +1379,13 @@ export default function GetNumberIndex() {
                                                                         </span>
                                                                     )}
                                                                     {displayNid && (
-                                                                        <span className="text-[9px] font-mono text-neutral-500/90 truncate max-w-[110px] sm:max-w-none">
+                                                                        <span className={`${isExpanded ? 'inline' : 'hidden sm:inline'} text-[9px] font-mono text-neutral-500/90 truncate max-w-[110px] sm:max-w-none`}>
                                                                             • {displayNid}
                                                                         </span>
                                                                     )}
                                                                 </div>
                                                                 <p
-                                                                    className={`text-[10.5px] sm:text-xs leading-tight sm:leading-snug font-mono break-words ${isExpanded ? '' : 'line-clamp-2 sm:line-clamp-none'} ${isFreshUnread
+                                                                    className={`text-[10.5px] sm:text-xs leading-tight sm:leading-snug font-mono ${isExpanded ? 'whitespace-normal break-words' : 'truncate sm:whitespace-normal sm:break-words'} ${isFreshUnread
                                                                             ? 'text-neutral-900 dark:text-neutral-100 font-semibold'
                                                                             : isNewest
                                                                                 ? 'text-neutral-700 dark:text-neutral-300'

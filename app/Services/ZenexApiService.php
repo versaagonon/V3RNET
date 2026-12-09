@@ -1508,11 +1508,15 @@ class ZenexApiService
                 $finalize = static function (array $accMap): array {
                     $out = [];
                     foreach ($accMap as $k => $v) {
-                        if ($v['total'] <= 0) {
+                        if ($v['total'] < 3 || $v['success'] <= 0) {
+                            continue;
+                        }
+                        $winRate = (int) round(($v['success'] / $v['total']) * 100);
+                        if ($winRate < 15) {
                             continue;
                         }
                         $out[(string) $k] = [
-                            'win_rate' => (int) round(($v['success'] / $v['total']) * 100),
+                            'win_rate' => $winRate,
                             'avg_otp_seconds' => $v['speed_cnt'] > 0
                                 ? (int) max(1, round($v['speed_sum'] / $v['speed_cnt']))
                                 : null,

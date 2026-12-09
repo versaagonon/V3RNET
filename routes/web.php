@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\BroadcastMessageController;
+use App\Http\Controllers\ExtractorController;
 use App\Http\Controllers\LeaderboardController;
 use App\Http\Controllers\PrefixTrackerController;
 use App\Http\Controllers\ProfileController;
@@ -25,6 +26,24 @@ Route::middleware(['auth', 'verified', 'check.expiry'])->group(function () {
     Route::get('/get-number', [ZenexController::class, 'getNumber'])->name('get-number');
     Route::get('/console', [ZenexController::class, 'console'])->name('console');
     Route::get('/ranges', [ZenexController::class, 'ranges'])->name('ranges');
+    Route::get('/extractor', [ExtractorController::class, 'index'])->name('extractor');
+
+    // Telegram Extractor APIs (User-scoped ephemeral session)
+    Route::post('/v3rnet/api/extractor/send-code', [ExtractorController::class, 'sendCode'])
+        ->middleware('throttle:15,1')
+        ->name('v3rnet.api.extractor.send-code');
+    Route::post('/v3rnet/api/extractor/verify', [ExtractorController::class, 'verify'])
+        ->middleware('throttle:20,1')
+        ->name('v3rnet.api.extractor.verify');
+    Route::get('/v3rnet/api/extractor/status', [ExtractorController::class, 'status'])
+        ->middleware('throttle:120,1')
+        ->name('v3rnet.api.extractor.status');
+    Route::get('/v3rnet/api/extractor/download', [ExtractorController::class, 'download'])
+        ->middleware('throttle:20,1')
+        ->name('v3rnet.api.extractor.download');
+    Route::post('/v3rnet/api/extractor/finish', [ExtractorController::class, 'finish'])
+        ->middleware('throttle:20,1')
+        ->name('v3rnet.api.extractor.finish');
 
     // Internal V3RNET Proxy APIs -> Server-side Masked Upstream Engine with Rate Limiting
     Route::post('/v3rnet/api/getnum', [ZenexController::class, 'apiProvisionNumber'])

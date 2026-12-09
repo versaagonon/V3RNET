@@ -945,24 +945,11 @@ export default function PrefixTimePatternAnalytics() {
                                                                     {p.country} • {p.operator}
                                                                 </span>
                                                             </div>
-                                                            {typeof p.win_rate === 'number' && (
+                                                            {typeof p.avg_otp_seconds === 'number' && p.avg_otp_seconds > 0 && (
                                                                 <div className="mt-1 flex flex-wrap items-center gap-1">
-                                                                    <span
-                                                                        className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-black ${
-                                                                            p.win_rate >= 60
-                                                                                ? 'bg-emerald-500/15 text-emerald-400'
-                                                                                : p.win_rate >= 35
-                                                                                ? 'bg-amber-500/15 text-amber-400'
-                                                                                : 'bg-red-500/15 text-red-400'
-                                                                        }`}
-                                                                    >
-                                                                        Win Rate: {p.win_rate}%
+                                                                    <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-400 text-[9px] font-mono font-black">
+                                                                        Avg OTP: {p.avg_otp_seconds}s
                                                                     </span>
-                                                                    {typeof p.avg_otp_seconds === 'number' && (
-                                                                        <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-400 text-[9px] font-mono font-black">
-                                                                            Avg OTP: {p.avg_otp_seconds}s
-                                                                        </span>
-                                                                    )}
                                                                 </div>
                                                             )}
                                                         </div>
@@ -1155,24 +1142,11 @@ export default function PrefixTimePatternAnalytics() {
                                                                         {p.country} • {p.operator}
                                                                     </span>
                                                                 </div>
-                                                                {typeof p.win_rate === 'number' && (
+                                                                {typeof p.avg_otp_seconds === 'number' && p.avg_otp_seconds > 0 && (
                                                                     <div className="mt-1 flex flex-wrap items-center gap-1">
-                                                                        <span
-                                                                            className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-black ${
-                                                                                p.win_rate >= 60
-                                                                                    ? 'bg-emerald-500/15 text-emerald-400'
-                                                                                    : p.win_rate >= 35
-                                                                                    ? 'bg-amber-500/15 text-amber-400'
-                                                                                    : 'bg-red-500/15 text-red-400'
-                                                                            }`}
-                                                                        >
-                                                                            Win: {p.win_rate}%
+                                                                        <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-400 text-[9px] font-mono font-black">
+                                                                            Avg: {p.avg_otp_seconds}s
                                                                         </span>
-                                                                        {typeof p.avg_otp_seconds === 'number' && (
-                                                                            <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-400 text-[9px] font-mono font-black">
-                                                                                Avg: {p.avg_otp_seconds}s
-                                                                            </span>
-                                                                        )}
                                                                     </div>
                                                                 )}
                                                                 {isAdmin && p.admin_full_number && (

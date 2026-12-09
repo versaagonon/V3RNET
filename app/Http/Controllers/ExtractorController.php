@@ -1,0 +1,387 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Str;
+use Inertia\Inertia;
+use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class ExtractorController extends Controller
+{
+    private function pythonBin(): string
+    {
+        return (string) env('PYTHON_BIN', PHP_OS_FAMILY === 'Windows' ? 'python' : 'python3');
+    }
+
+    private function scriptPath(): string
+    {
+        return resource_path('scripts/web_extractor.py');
+    }
+
+    private function sessionBaseDir(): string
+    {
+        return storage_path('app/extractor_sessions');
+    }
+
+    private function resolveSessionDir(string $jobId, int $userId): ?string
+    {
+        if (!preg_match('/^u' . $userId . '_[a-f0-9-]{36}$/', $jobId)) {
+            return null;
+        }
+        return $this->sessionBaseDir() . DIRECTORY_SEPARATOR . $jobId;
+    }
+
+    public function index(Request $request): Response
+    {
+        $job = $request->session()->get('extractor_job');
+        $initialState = null;
+
+        if (is_array($job) && !empty($job['job_id'])) {
+            $dir = $this->resolveSessionDir((string) $job['job_id'], (int) $request->user()->id);
+            if ($dir && File::isDirectory($dir)) {
+                $initialState = $this->readJobStatus($dir, $job);
+            } else {
+                $request->session()->forget('extractor_job');
+            }
+        }
+
+        return Inertia::render('Extractor/Index', [
+            'initialJob' => $initialState,
+        ]);
+    }
+
+    public function sendCode(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'phone' => ['required', 'string', 'min:7', 'max:25'],
+        ]);
+
+        $digits = preg_replace('/\D+/', '', $validated['phone']) ?? '';
+        if (strlen($digits) < 7) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Format nomor HP tidak valid.',
+            ], 422);
+        }
+
+        $userId = (int) $request->user()->id;
+
+        // Clean up any previous unfinished session for this user
+        $prev = $request->session()->get('extractor_job');
+        if (is_array($prev) && !empty($prev['job_id'])) {
+            $prevDir = $this->resolveSessionDir((string) $prev['job_id'], $userId);
+            if ($prevDir && File::isDirectory($prevDir)) {
+                File::deleteDirectory($prevDir);
+            }
+        }
+
+        $jobId = 'u' . $userId . '_' . Str::uuid()->toString();
+        $sessionDir = $this->sessionBaseDir() . DIRECTORY_SEPARATOR . $jobId;
+        File::ensureDirectoryExists($sessionDir);
+
+        $result = Process::timeout(30)->run([
+            $this->pythonBin(),
+            $this->scriptPath(),
+            'send-code',
+            '--session-dir',
+            $sessionDir,
+            '--phone',
+            '+' . $digits,
+        ]);
+
+        $json = json_decode(trim($result->output()), true);
+        if (!is_array($json)) {
+            File::deleteDirectory($sessionDir);
+            return response()->json([
+                'ok' => false,
+                'message' => 'Gagal menjalankan mesin Telegram extractor. ' . trim($result->errorOutput()),
+            ], 500);
+        }
+
+        if (empty($json['ok'])) {
+            File::deleteDirectory($sessionDir);
+            return response()->json([
+                'ok' => false,
+                'message' => $json['message'] ?? 'Gagal mengirim kode OTP.',
+            ], 422);
+        }
+
+        $step = ($json['status'] ?? '') === 'already_authorized' ? 'scraping' : 'otp';
+        $jobMeta = [
+            'job_id' => $jobId,
+            'phone' => '+' . $digits,
+            'phone_code_hash' => (string) ($json['phone_code_hash'] ?? ''),
+            'step' => $step,
+            'account' => $json['account'] ?? null,
+        ];
+        $request->session()->put('extractor_job', $jobMeta);
+
+        if ($step === 'scraping') {
+            $this->spawnBackgroundScrape($sessionDir);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'status' => $json['status'] ?? 'otp_required',
+            'step' => $step,
+            'phone' => '+' . $digits,
+            'message' => $json['message'] ?? 'Kode OTP dikirim.',
+        ]);
+    }
+
+    public function verify(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'code' => ['nullable', 'string', 'max:16'],
+            'password' => ['nullable', 'string', 'max:128'],
+        ]);
+
+        $userId = (int) $request->user()->id;
+        $job = $request->session()->get('extractor_job');
+        if (!is_array($job) || empty($job['job_id'])) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Sesi extractor tidak ditemukan. Masukkan nomor HP lagi.',
+            ], 404);
+        }
+
+        $sessionDir = $this->resolveSessionDir((string) $job['job_id'], $userId);
+        if (!$sessionDir || !File::isDirectory($sessionDir)) {
+            $request->session()->forget('extractor_job');
+            return response()->json([
+                'ok' => false,
+                'message' => 'Direktori sesi sudah tidak ada. Mulai ulang dari nomor HP.',
+            ], 404);
+        }
+
+        $code = trim((string) ($validated['code'] ?? ''));
+        $password = (string) ($validated['password'] ?? '');
+
+        if ($code === '' && $password === '') {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Masukkan kode OTP atau password 2FA.',
+            ], 422);
+        }
+
+        $result = Process::timeout(30)->run([
+            $this->pythonBin(),
+            $this->scriptPath(),
+            'verify',
+            '--session-dir',
+            $sessionDir,
+            '--phone',
+            (string) $job['phone'],
+            '--code',
+            $code,
+            '--phone-code-hash',
+            (string) ($job['phone_code_hash'] ?? ''),
+            '--password',
+            $password,
+        ]);
+
+        $json = json_decode(trim($result->output()), true);
+        if (!is_array($json)) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Gagal memverifikasi sesi Telegram. ' . trim($result->errorOutput()),
+            ], 500);
+        }
+
+        $status = (string) ($json['status'] ?? 'error');
+        if ($status === 'password_required') {
+            $job['step'] = 'password';
+            $request->session()->put('extractor_job', $job);
+
+            return response()->json([
+                'ok' => false,
+                'status' => 'password_required',
+                'step' => 'password',
+                'message' => $json['message'] ?? 'Akun membutuhkan password 2FA.',
+            ]);
+        }
+
+        if (empty($json['ok']) || $status !== 'authorized') {
+            return response()->json([
+                'ok' => false,
+                'status' => $status,
+                'message' => $json['message'] ?? 'Verifikasi gagal.',
+            ], 422);
+        }
+
+        $job['step'] = 'scraping';
+        $job['account'] = $json['account'] ?? null;
+        $request->session()->put('extractor_job', $job);
+
+        $this->spawnBackgroundScrape($sessionDir);
+
+        return response()->json([
+            'ok' => true,
+            'status' => 'authorized',
+            'step' => 'scraping',
+            'account' => $job['account'],
+            'message' => $json['message'] ?? 'Login berhasil! Memulai scrape...',
+        ]);
+    }
+
+    public function status(Request $request): JsonResponse
+    {
+        $userId = (int) $request->user()->id;
+        $job = $request->session()->get('extractor_job');
+        if (!is_array($job) || empty($job['job_id'])) {
+            return response()->json([
+                'ok' => true,
+                'active' => false,
+                'job' => null,
+            ]);
+        }
+
+        $sessionDir = $this->resolveSessionDir((string) $job['job_id'], $userId);
+        if (!$sessionDir || !File::isDirectory($sessionDir)) {
+            $request->session()->forget('extractor_job');
+            return response()->json([
+                'ok' => true,
+                'active' => false,
+                'job' => null,
+            ]);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'active' => true,
+            'job' => $this->readJobStatus($sessionDir, $job),
+        ]);
+    }
+
+    public function download(Request $request): StreamedResponse|JsonResponse
+    {
+        $userId = (int) $request->user()->id;
+        $job = $request->session()->get('extractor_job');
+        if (!is_array($job) || empty($job['job_id'])) {
+            return response()->json(['ok' => false, 'message' => 'Tidak ada sesi aktif.'], 404);
+        }
+
+        $sessionDir = $this->resolveSessionDir((string) $job['job_id'], $userId);
+        if (!$sessionDir || !File::isDirectory($sessionDir)) {
+            return response()->json(['ok' => false, 'message' => 'Data tidak ditemukan.'], 404);
+        }
+
+        $rows = $this->readResults($sessionDir);
+        $phoneTag = preg_replace('/\D+/', '', (string) ($job['phone'] ?? '')) ?: 'session';
+        $filename = 'v3rnet_scraper_' . $phoneTag . '_' . date('Ymd_His') . '.txt';
+
+        return response()->streamDownload(function () use ($rows, $job) {
+            echo "V3RNET TELEGRAM EXTRACTOR RESULT\n";
+            echo 'Account: ' . ($job['phone'] ?? '-') . "\n";
+            echo 'Exported: ' . now()->format('Y-m-d H:i:s') . "\n";
+            echo 'Total: ' . count($rows) . " numbers\n";
+            echo str_repeat('=', 60) . "\n\n";
+
+            $prem = array_values(array_filter($rows, static fn ($r) => !empty($r['is_premium'])));
+            $reg = array_values(array_filter($rows, static fn ($r) => empty($r['is_premium'])));
+
+            echo '[PREMIUM] (' . count($prem) . ")\n";
+            foreach ($prem as $r) {
+                echo sprintf("%s | %s | ID: %s | PREMIUM\n", $r['phone'], $r['username'], $r['user_id']);
+            }
+
+            echo "\n[BIASA] (" . count($reg) . ")\n";
+            foreach ($reg as $r) {
+                echo sprintf("%s | %s | ID: %s | BIASA\n", $r['phone'], $r['username'], $r['user_id']);
+            }
+        }, $filename, [
+            'Content-Type' => 'text/plain; charset=UTF-8',
+        ]);
+    }
+
+    public function finish(Request $request): JsonResponse
+    {
+        $userId = (int) $request->user()->id;
+        $job = $request->session()->get('extractor_job');
+        if (is_array($job) && !empty($job['job_id'])) {
+            $sessionDir = $this->resolveSessionDir((string) $job['job_id'], $userId);
+            if ($sessionDir && File::isDirectory($sessionDir)) {
+                File::deleteDirectory($sessionDir);
+            }
+        }
+        $request->session()->forget('extractor_job');
+
+        return response()->json([
+            'ok' => true,
+            'message' => 'Sesi Telegram dan data hasil scrape berhasil dihapus.',
+        ]);
+    }
+
+    private function spawnBackgroundScrape(string $sessionDir): void
+    {
+        $py = escapeshellarg($this->pythonBin());
+        $script = escapeshellarg($this->scriptPath());
+        $dir = escapeshellarg($sessionDir);
+        $cmd = "{$py} {$script} scrape --session-dir {$dir}";
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            pclose(popen('start /B "" ' . $cmd, 'r'));
+        } else {
+            exec($cmd . ' > /dev/null 2>&1 &');
+        }
+    }
+
+    private function readResults(string $sessionDir): array
+    {
+        $resultsPath = $sessionDir . DIRECTORY_SEPARATOR . 'results.jsonl';
+        if (!File::exists($resultsPath)) {
+            return [];
+        }
+
+        $lines = @file($resultsPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        if (!is_array($lines)) {
+            return [];
+        }
+
+        $rows = [];
+        foreach ($lines as $line) {
+            $decoded = json_decode($line, true);
+            if (is_array($decoded)) {
+                $rows[] = $decoded;
+            }
+        }
+        return $rows;
+    }
+
+    private function readJobStatus(string $sessionDir, array $jobMeta): array
+    {
+        $statusPath = $sessionDir . DIRECTORY_SEPARATOR . 'status.json';
+        $status = [
+            'status' => ($jobMeta['step'] ?? 'otp') === 'scraping' ? 'running' : 'auth',
+            'phase' => 'Menunggu verifikasi...',
+            'total_groups' => 0,
+            'groups_done' => 0,
+            'current_group' => '',
+            'total_found' => 0,
+            'premium_count' => 0,
+            'regular_count' => 0,
+            'error' => null,
+        ];
+
+        if (File::exists($statusPath)) {
+            $decoded = json_decode((string) File::get($statusPath), true);
+            if (is_array($decoded)) {
+                $status = array_merge($status, $decoded);
+            }
+        }
+
+        return [
+            'job_id' => $jobMeta['job_id'],
+            'phone' => $jobMeta['phone'] ?? '',
+            'step' => $jobMeta['step'] ?? 'otp',
+            'account' => $jobMeta['account'] ?? null,
+            'scrape' => $status,
+            'rows' => $this->readResults($sessionDir),
+        ];
+    }
+}

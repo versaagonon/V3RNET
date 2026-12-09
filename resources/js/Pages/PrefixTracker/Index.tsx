@@ -26,6 +26,7 @@ import {
  RefreshCw,
  Search,
  Sparkles,
+ X,
  Zap,
 } from 'lucide-react';
 
@@ -274,6 +275,8 @@ export default function PrefixTrackerIndex() {
  const [copiedKey, setCopiedKey] = useState<string>('');
  const [syncingManual, setSyncingManual] = useState<boolean>(false);
  const [syncBanner, setSyncBanner] = useState<string>('');
+ const [platformModalOpen, setPlatformModalOpen] = useState<boolean>(false);
+ const [platformSearch, setPlatformSearch] = useState<string>('');
  const intervalSec = snapshot.engine.standby_interval_sec || 5;
  const [countdownSec, setCountdownSec] = useState<number>(initialTracker.engine.next_sync_in_sec || intervalSec);
 
@@ -958,8 +961,37 @@ export default function PrefixTrackerIndex() {
       />
      </div>
 
-     {/* Service Chips */}
-     <div className="flex flex-wrap gap-2">
+     {/* Service Selector: Mobile Option Popup + Desktop Chips */}
+     <div className="md:hidden">
+      {(() => {
+       const currentSvc = snapshot.service_breakdown.find((s) => s.service === selectedService);
+       const currentCount = selectedService === 'ALL'
+        ? snapshot.summary.total_prefixes
+        : (currentSvc?.prefixes_count ?? 0);
+       return (
+        <button
+         type="button"
+         onClick={() => setPlatformModalOpen(true)}
+         className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-left transition-all active:scale-[0.99]"
+        >
+         <div className="flex items-center gap-2 min-w-0">
+          <span className="text-[10px] font-black uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+           {t('Platform:', 'Platform:')}
+          </span>
+          <span className="text-xs font-black uppercase tracking-wider text-neutral-900 dark:text-white truncate">
+           {selectedService}
+          </span>
+          <span className="px-1.5 py-0.5 rounded bg-lime-500/20 text-lime-600 dark:text-lime-400 font-mono text-[10px] font-black">
+           {currentCount}
+          </span>
+         </div>
+         <ChevronDown className="w-4 h-4 text-neutral-500 flex-shrink-0" />
+        </button>
+       );
+      })()}
+     </div>
+
+     <div className="hidden md:flex flex-wrap gap-2">
       <button
        onClick={() => setSelectedService('ALL')}
        className={`px-3 py-1.5 rounded-md text-[10px] font-black uppercase tracking-wider transition-all ${
@@ -996,6 +1028,130 @@ export default function PrefixTrackerIndex() {
        );
       })}
      </div>
+
+     {platformModalOpen && (
+      <div
+       className="fixed inset-0 z-[70] md:hidden flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4"
+       onClick={() => {
+        setPlatformModalOpen(false);
+        setPlatformSearch('');
+       }}
+      >
+       <div
+        className="w-full sm:max-w-md max-h-[80vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white dark:bg-neutral-900 border-t sm:border border-neutral-200 dark:border-neutral-800 shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)]"
+        onClick={(e) => e.stopPropagation()}
+       >
+        <div className="flex items-center justify-between px-4 py-3 border-b border-neutral-200 dark:border-neutral-800">
+         <div>
+          <h3 className="text-xs font-black uppercase tracking-widest text-neutral-900 dark:text-white">
+           {t('Pilih Platform', 'Select Platform')}
+          </h3>
+          <p className="text-[10px] text-neutral-500 dark:text-neutral-400">
+           {snapshot.service_breakdown.length} {t('platform terdeteksi', 'platforms detected')}
+          </p>
+         </div>
+         <button
+          type="button"
+          onClick={() => {
+           setPlatformModalOpen(false);
+           setPlatformSearch('');
+          }}
+          className="p-1.5 rounded-lg bg-neutral-100 dark:bg-neutral-800 text-neutral-500 hover:text-neutral-900 dark:hover:text-white"
+          aria-label="Close"
+         >
+          <X className="w-4 h-4" />
+         </button>
+        </div>
+
+        <div className="p-3 border-b border-neutral-200 dark:border-neutral-800">
+         <div className="relative">
+          <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+           type="text"
+           value={platformSearch}
+           onChange={(e) => setPlatformSearch(e.target.value)}
+           placeholder={t('Cari platform (contoh: telegram, whatsapp)...', 'Search platform (e.g. telegram, whatsapp)...')}
+           autoFocus
+           className="w-full pl-9 pr-8 py-2 rounded-lg bg-neutral-100 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-xs font-bold text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none focus:border-lime-500"
+          />
+          {platformSearch && (
+           <button
+            type="button"
+            onClick={() => setPlatformSearch('')}
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-200"
+           >
+            <X className="w-3.5 h-3.5" />
+           </button>
+          )}
+         </div>
+        </div>
+
+        <div className="overflow-y-auto p-3 space-y-1.5">
+         {(!platformSearch.trim() || 'all'.includes(platformSearch.trim().toLowerCase())) && (
+          <button
+           type="button"
+           onClick={() => {
+            setSelectedService('ALL');
+            setPlatformModalOpen(false);
+            setPlatformSearch('');
+           }}
+           className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
+            selectedService === 'ALL'
+             ? 'bg-lime-500 text-neutral-950'
+             : 'bg-neutral-100 dark:bg-neutral-800/80 text-neutral-800 dark:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-neutral-800'
+           }`}
+          >
+           <span>ALL</span>
+           <span className={`px-2 py-0.5 rounded font-mono text-[10px] ${
+            selectedService === 'ALL' ? 'bg-neutral-950/20 text-neutral-950' : 'bg-neutral-200 dark:bg-neutral-900 text-lime-500'
+           }`}>
+            {snapshot.summary.total_prefixes}
+           </span>
+          </button>
+         )}
+
+         {snapshot.service_breakdown
+          .filter((svc) => svc.service.toLowerCase().includes(platformSearch.trim().toLowerCase()))
+          .map((svc) => {
+           const active = selectedService === svc.service;
+           return (
+            <button
+             key={svc.service}
+             type="button"
+             onClick={() => {
+              setSelectedService(svc.service);
+              setPlatformModalOpen(false);
+              setPlatformSearch('');
+             }}
+             className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
+              active
+               ? 'bg-lime-500 text-neutral-950'
+               : 'bg-neutral-100 dark:bg-neutral-800/80 text-neutral-800 dark:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-neutral-800'
+             }`}
+            >
+             <span className="truncate">{svc.service}</span>
+             <span className={`px-2 py-0.5 rounded font-mono text-[10px] flex-shrink-0 ${
+              active ? 'bg-neutral-950/20 text-neutral-950' : 'bg-neutral-200 dark:bg-neutral-900 text-lime-500'
+             }`}>
+              {svc.prefixes_count}
+              {svc.numbers_count > 0 ? ` • ${svc.numbers_count}N` : ''}
+             </span>
+            </button>
+           );
+          })}
+
+         {snapshot.service_breakdown.filter((svc) =>
+          svc.service.toLowerCase().includes(platformSearch.trim().toLowerCase())
+         ).length === 0 &&
+          !'all'.includes(platformSearch.trim().toLowerCase()) && (
+           <div className="py-8 text-center text-xs text-neutral-500 dark:text-neutral-400">
+            {t('Platform tidak ditemukan.', 'No matching platform.')}
+           </div>
+          )}
+        </div>
+       </div>
+      </div>
+     )}
     </div>
 
     {/* 5A. PREFIX DAILY RECAP (Mobile Cards + Desktop Table) */}
@@ -1036,24 +1192,11 @@ export default function PrefixTrackerIndex() {
                 <CountryFlag iso={entry.iso} country={entry.country} className="w-4 h-2.5 rounded-[1px] flex-shrink-0" />
                 <span className="truncate">{entry.country} • {entry.operator}</span>
                </div>
-               {typeof entry.win_rate === 'number' && (
+               {typeof entry.avg_otp_seconds === 'number' && entry.avg_otp_seconds > 0 && (
                 <div className="mt-1 flex flex-wrap items-center gap-1">
-                 <span
-                  className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-black ${
-                   entry.win_rate >= 60
-                    ? 'bg-emerald-500/15 text-emerald-400'
-                    : entry.win_rate >= 35
-                    ? 'bg-amber-500/15 text-amber-400'
-                    : 'bg-red-500/15 text-red-400'
-                  }`}
-                 >
-                  Win Rate: {entry.win_rate}%
+                 <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-400 text-[9px] font-mono font-black">
+                  Avg OTP: {entry.avg_otp_seconds}s
                  </span>
-                 {typeof entry.avg_otp_seconds === 'number' && (
-                  <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-400 text-[9px] font-mono font-black">
-                   Avg OTP: {entry.avg_otp_seconds}s
-                  </span>
-                 )}
                 </div>
                )}
                {isAdmin && (() => {
@@ -1255,24 +1398,11 @@ export default function PrefixTrackerIndex() {
                    {entry.country} • {entry.operator}
                   </span>
                  </div>
-                 {typeof entry.win_rate === 'number' && (
+                 {typeof entry.avg_otp_seconds === 'number' && entry.avg_otp_seconds > 0 && (
                   <div className="mt-1 flex flex-wrap items-center gap-1">
-                   <span
-                    className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-black ${
-                     entry.win_rate >= 60
-                      ? 'bg-emerald-500/15 text-emerald-400'
-                      : entry.win_rate >= 35
-                      ? 'bg-amber-500/15 text-amber-400'
-                      : 'bg-red-500/15 text-red-400'
-                    }`}
-                   >
-                    Win: {entry.win_rate}%
+                   <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-400 text-[9px] font-mono font-black">
+                    Avg: {entry.avg_otp_seconds}s
                    </span>
-                   {typeof entry.avg_otp_seconds === 'number' && (
-                    <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-400 text-[9px] font-mono font-black">
-                     Avg: {entry.avg_otp_seconds}s
-                    </span>
-                   )}
                   </div>
                  )}
                  {isAdmin && (() => {
