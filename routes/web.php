@@ -94,14 +94,22 @@ Route::middleware(['auth', 'verified', 'check.expiry'])->group(function () {
 
         Route::resource('users', UserController::class);
         Route::get('/announcements', [BroadcastMessageController::class, 'index'])->name('announcements.index');
-        Route::post('/announcements', [BroadcastMessageController::class, 'store'])->name('announcements.store');
-        Route::delete('/announcements/{broadcastMessage}', [BroadcastMessageController::class, 'destroy'])->name('announcements.destroy');
+        Route::post('/announcements', [BroadcastMessageController::class, 'store'])
+            ->middleware('throttle:20,1')
+            ->name('announcements.store');
+        Route::delete('/announcements/{broadcastMessage}', [BroadcastMessageController::class, 'destroy'])
+            ->middleware('throttle:20,1')
+            ->name('announcements.destroy');
     });
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
-    Route::post('/profile/avatar', [ProfileController::class, 'updateAvatar'])->name('profile.avatar.update');
-    Route::delete('/profile/avatar', [ProfileController::class, 'destroyAvatar'])->name('profile.avatar.destroy');
+    Route::post('/profile/avatar', [ProfileController::class, 'updateAvatar'])
+        ->middleware('throttle:10,1')
+        ->name('profile.avatar.update');
+    Route::delete('/profile/avatar', [ProfileController::class, 'destroyAvatar'])
+        ->middleware('throttle:10,1')
+        ->name('profile.avatar.destroy');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 });
 

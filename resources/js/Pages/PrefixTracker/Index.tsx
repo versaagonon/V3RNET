@@ -72,6 +72,9 @@ interface TrackerEntry {
  first_time_wib: string;
  last_time_wib: string;
  duration_label: string;
+ win_rate?: number | null;
+ avg_otp_seconds?: number | null;
+ perf_samples?: number;
  numbers: NestedCapturedNumber[];
 }
 
@@ -1033,6 +1036,26 @@ export default function PrefixTrackerIndex() {
                 <CountryFlag iso={entry.iso} country={entry.country} className="w-4 h-2.5 rounded-[1px] flex-shrink-0" />
                 <span className="truncate">{entry.country} • {entry.operator}</span>
                </div>
+               {typeof entry.win_rate === 'number' && (
+                <div className="mt-1 flex flex-wrap items-center gap-1">
+                 <span
+                  className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-black ${
+                   entry.win_rate >= 60
+                    ? 'bg-emerald-500/15 text-emerald-400'
+                    : entry.win_rate >= 35
+                    ? 'bg-amber-500/15 text-amber-400'
+                    : 'bg-red-500/15 text-red-400'
+                  }`}
+                 >
+                  Win Rate: {entry.win_rate}%
+                 </span>
+                 {typeof entry.avg_otp_seconds === 'number' && (
+                  <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-400 text-[9px] font-mono font-black">
+                   Avg OTP: {entry.avg_otp_seconds}s
+                  </span>
+                 )}
+                </div>
+               )}
                {isAdmin && (() => {
                 const rep = repeatInfoById.get(entry.id);
                 if (!rep?.isRepeat || rep.candidates.length === 0) return null;
@@ -1232,6 +1255,26 @@ export default function PrefixTrackerIndex() {
                    {entry.country} • {entry.operator}
                   </span>
                  </div>
+                 {typeof entry.win_rate === 'number' && (
+                  <div className="mt-1 flex flex-wrap items-center gap-1">
+                   <span
+                    className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-black ${
+                     entry.win_rate >= 60
+                      ? 'bg-emerald-500/15 text-emerald-400'
+                      : entry.win_rate >= 35
+                      ? 'bg-amber-500/15 text-amber-400'
+                      : 'bg-red-500/15 text-red-400'
+                    }`}
+                   >
+                    Win: {entry.win_rate}%
+                   </span>
+                   {typeof entry.avg_otp_seconds === 'number' && (
+                    <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-400 text-[9px] font-mono font-black">
+                     Avg: {entry.avg_otp_seconds}s
+                    </span>
+                   )}
+                  </div>
+                 )}
                  {isAdmin && (() => {
                   const rep = repeatInfoById.get(entry.id);
                   if (!rep?.isRepeat || rep.candidates.length === 0) return null;

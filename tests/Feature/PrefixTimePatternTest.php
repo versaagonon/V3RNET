@@ -125,7 +125,7 @@ class PrefixTimePatternTest extends TestCase
             'last_hit_at' => "{$yesterday} " . sprintf('%02d:45:00', $nextHour),
         ]);
 
-        $this->mock(ZenexApiService::class, function ($mock) {
+        $this->partialMock(ZenexApiService::class, function ($mock) {
             $mock->shouldReceive('pullFreshUpstreamForTracker')->andReturn([
                 'ranges_ok' => false,
                 'broadcast_ok' => false,

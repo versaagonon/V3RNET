@@ -62,7 +62,7 @@ class ZenexController extends Controller
     public function apiProvisionNumber(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'range' => 'required|string|max:32',
+            'range' => ['required', 'string', 'max:32', 'regex:/^\+?[0-9Xx]{3,24}$/'],
             'is_national' => 'boolean',
             'remove_plus' => 'boolean',
         ]);

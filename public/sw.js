@@ -1,6 +1,6 @@
 /* V3RNET Service Worker — Real-Time Safe PWA Engine */
-const SHELL_CACHE = 'v3rnet-shell-v6';
-const STATIC_CACHE = 'v3rnet-static-v6';
+const SHELL_CACHE = 'v3rnet-shell-v7';
+const STATIC_CACHE = 'v3rnet-static-v7';
 const OFFLINE_URL = '/offline.html';
 
 const PRECACHE_URLS = [
@@ -141,4 +141,28 @@ self.addEventListener('fetch', (event) => {
             })
         );
     }
+});
+
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+    const targetUrl = (event.notification.data && event.notification.data.url) || '/get-number';
+
+    event.waitUntil(
+        self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+            for (const client of clientList) {
+                if (client.url.includes('/get-number') && 'focus' in client) {
+                    return client.focus();
+                }
+            }
+            for (const client of clientList) {
+                if ('focus' in client) {
+                    return client.focus();
+                }
+            }
+            if (self.clients.openWindow) {
+                return self.clients.openWindow(targetUrl);
+            }
+            return undefined;
+        })
+    );
 });

@@ -1281,6 +1281,7 @@ class ZenexApiService
         if ($cacheOnly && !$forceFresh) {
             $cachedDir = Cache::get('v3rnet_master_directory_payload');
             if (is_array($cachedDir) && !empty($cachedDir['ranges'])) {
+                $cachedDir['ranges'] = $this->attachPerformanceToRanges($cachedDir['ranges']);
                 return $cachedDir;
             }
         }
@@ -1388,6 +1389,8 @@ class ZenexApiService
         }
         Cache::put('v3rnet_master_directory', $rekeyed, now()->addMinutes(30));
 
+        $list = $this->attachPerformanceToRanges($list);
+
         $payload = [
             'ok' => $activeRes['ok'],
             'synced_at' => now()->format('h:i:s A'),
@@ -1397,6 +1400,169 @@ class ZenexApiService
         Cache::put('v3rnet_master_directory_payload', $payload, now()->addMinutes(10));
 
         return $payload;
+    }
+
+    /**
+     * Computes real internal Win Rate (%) and Avg OTP arrival speed (seconds)
+     * from user_numbers & user_otps over the last 30 days (cached 30s).
+     */
+    public function getInternalPrefixPerformanceMap(): array
+    {
+        return Cache::remember('v3rnet_prefix_perf_map_v1', 30, function () {
+            try {
+                $since = now()->subDays(30);
+                $cutoffPending = now()->subMinutes(20);
+
+                $numbers = UserNumber::query()
+                    ->select(['id', 'range_used', 'status', 'requested_at'])
+                    ->whereNotNull('range_used')
+                    ->where('requested_at', '>=', $since)
+                    ->get();
+
+                if ($numbers->isEmpty()) {
+                    return ['by_range' => [], 'by_digits' => []];
+                }
+
+                $earliestOtpAt = [];
+                $otpRows = UserOtp::query()
+                    ->select(['user_number_id', 'otp_created_at', 'created_at'])
+                    ->whereNotNull('user_number_id')
+                    ->where('created_at', '>=', $since)
+                    ->get();
+
+                foreach ($otpRows as $otpRow) {
+                    $nid = (int) $otpRow->user_number_id;
+                    $tsRaw = $otpRow->otp_created_at ?: $otpRow->created_at;
+                    if (! $tsRaw) {
+                        continue;
+                    }
+                    try {
+                        $ts = Carbon::parse((string) $tsRaw, 'UTC')->getTimestamp();
+                    } catch (\Throwable) {
+                        continue;
+                    }
+                    if (! isset($earliestOtpAt[$nid]) || $ts < $earliestOtpAt[$nid]) {
+                        $earliestOtpAt[$nid] = $ts;
+                    }
+                }
+
+                $rangeAcc = [];
+                $digitsAcc = [];
+
+                foreach ($numbers as $num) {
+                    $normRange = strtoupper(ltrim(trim((string) $num->range_used), '+'));
+                    if ($normRange === '') {
+                        continue;
+                    }
+                    $prefixPart = explode('X', $normRange)[0];
+                    $digits = preg_replace('/\D+/', '', $prefixPart) ?? '';
+                    $digits6 = strlen($digits) >= 6 ? substr($digits, 0, 6) : $digits;
+
+                    $hasOtp = isset($earliestOtpAt[$num->id]);
+                    $isSuccess = $num->status === 'success' || $hasOtp;
+                    $isTimedOutPending = $num->status === 'pending'
+                        && $num->requested_at
+                        && $num->requested_at->lt($cutoffPending);
+                    $isDecided = $isSuccess || $num->status === 'failed' || $isTimedOutPending;
+
+                    if (! $isDecided) {
+                        continue;
+                    }
+
+                    $speedSec = null;
+                    if ($hasOtp && $num->requested_at) {
+                        $reqTs = $num->requested_at->copy()->utc()->getTimestamp();
+                        $diff = $earliestOtpAt[$num->id] - $reqTs;
+                        if ($diff >= 0 && $diff <= 1800) {
+                            $speedSec = $diff;
+                        }
+                    }
+
+                    if (! isset($rangeAcc[$normRange])) {
+                        $rangeAcc[$normRange] = ['total' => 0, 'success' => 0, 'speed_sum' => 0, 'speed_cnt' => 0];
+                    }
+                    $rangeAcc[$normRange]['total']++;
+                    if ($isSuccess) {
+                        $rangeAcc[$normRange]['success']++;
+                    }
+                    if ($speedSec !== null) {
+                        $rangeAcc[$normRange]['speed_sum'] += $speedSec;
+                        $rangeAcc[$normRange]['speed_cnt']++;
+                    }
+
+                    if ($digits6 !== '') {
+                        if (! isset($digitsAcc[$digits6])) {
+                            $digitsAcc[$digits6] = ['total' => 0, 'success' => 0, 'speed_sum' => 0, 'speed_cnt' => 0];
+                        }
+                        $digitsAcc[$digits6]['total']++;
+                        if ($isSuccess) {
+                            $digitsAcc[$digits6]['success']++;
+                        }
+                        if ($speedSec !== null) {
+                            $digitsAcc[$digits6]['speed_sum'] += $speedSec;
+                            $digitsAcc[$digits6]['speed_cnt']++;
+                        }
+                    }
+                }
+
+                $finalize = static function (array $accMap): array {
+                    $out = [];
+                    foreach ($accMap as $k => $v) {
+                        if ($v['total'] <= 0) {
+                            continue;
+                        }
+                        $out[(string) $k] = [
+                            'win_rate' => (int) round(($v['success'] / $v['total']) * 100),
+                            'avg_otp_seconds' => $v['speed_cnt'] > 0
+                                ? (int) max(1, round($v['speed_sum'] / $v['speed_cnt']))
+                                : null,
+                            'samples' => (int) $v['total'],
+                        ];
+                    }
+                    return $out;
+                };
+
+                return [
+                    'by_range' => $finalize($rangeAcc),
+                    'by_digits' => $finalize($digitsAcc),
+                ];
+            } catch (\Throwable) {
+                return ['by_range' => [], 'by_digits' => []];
+            }
+        });
+    }
+
+    public function lookupPrefixPerformance(array $perfMap, ?string $prefixRange, ?string $digitsPrefix = null): ?array
+    {
+        $normRange = strtoupper(ltrim(trim((string) $prefixRange), '+'));
+        if ($normRange !== '' && isset($perfMap['by_range'][$normRange])) {
+            return $perfMap['by_range'][$normRange];
+        }
+
+        $cleanDigits = preg_replace('/\D+/', '', (string) $digitsPrefix) ?? '';
+        if ($cleanDigits === '' && $normRange !== '') {
+            $cleanDigits = preg_replace('/\D+/', '', explode('X', $normRange)[0]) ?? '';
+        }
+        $d6 = strlen($cleanDigits) >= 6 ? substr($cleanDigits, 0, 6) : $cleanDigits;
+
+        if ($d6 !== '' && isset($perfMap['by_digits'][$d6])) {
+            return $perfMap['by_digits'][$d6];
+        }
+
+        return null;
+    }
+
+    private function attachPerformanceToRanges(array $list): array
+    {
+        $perfMap = $this->getInternalPrefixPerformanceMap();
+        foreach ($list as &$item) {
+            $perf = $this->lookupPrefixPerformance($perfMap, (string) ($item['range'] ?? ''), null);
+            $item['win_rate'] = $perf['win_rate'] ?? null;
+            $item['avg_otp_seconds'] = $perf['avg_otp_seconds'] ?? null;
+            $item['perf_samples'] = $perf['samples'] ?? 0;
+        }
+        unset($item);
+        return $list;
     }
 
     private function mergeIntoRollingDirectory(array $newEvents): void

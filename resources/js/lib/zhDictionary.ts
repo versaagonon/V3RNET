@@ -483,6 +483,13 @@ export const ZH_DICTIONARY: Record<string, string> = {
     '24h Pattern & Best Hours': '24小时规律与最佳时段',
     'First -> Last (WIB)': '首末命中 (WIB)',
     'Prefix & Country': '前缀与国家',
+    'This page tracks active hours (WIB) and OTP appearance probability for each prefix, so you can tell when a prefix is hot, a brief burst, or cooling down.': '此页面追踪各号段的活跃时段（WIB）与来码概率，帮助您快速判断当前高热、短时爆发或刚消退的号段。',
+    'Sound': '提示音',
+    'Auto-Copy': '自动复制',
+    'PWA Push': 'PWA推送',
+    'OTP Auto-Copied': '已自动复制验证码',
+    'Not Supported': '不支持',
+    'Permission Blocked': '权限被拒绝',
 };
 
 export function translateToZh(enText: string, idText?: string): string {

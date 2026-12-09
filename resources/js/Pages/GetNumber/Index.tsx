@@ -6,10 +6,13 @@ import { useLang } from '@/lib/i18n';
 import FloatingToastStack, { FloatingToastItem } from '@/Components/FloatingToast';
 import {
     AlertCircle,
+    BellOff,
+    BellRing,
     Check,
     CheckCircle2,
     ChevronLeft,
     ChevronRight,
+    ClipboardCheck,
     Clock,
     Copy,
     Download,
@@ -20,6 +23,8 @@ import {
     Search,
     Sparkles,
     Trash2,
+    Volume2,
+    VolumeX,
     XCircle,
     Zap,
 } from 'lucide-react';
@@ -258,6 +263,114 @@ export default function GetNumberIndex() {
     const [nowMs, setNowMs] = useState<number>(() => Date.now());
     const [toasts, setToasts] = useState<FloatingToastItem[]>([]);
     const userTz = useMemo(() => getUserTimeZone(), []);
+
+    const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+        if (typeof window === 'undefined') return true;
+        try {
+            return localStorage.getItem('v3rnet_sound_otp') !== '0';
+        } catch {
+            return true;
+        }
+    });
+    const [autoCopyEnabled, setAutoCopyEnabled] = useState<boolean>(() => {
+        if (typeof window === 'undefined') return false;
+        try {
+            return localStorage.getItem('v3rnet_autocopy_otp') === '1';
+        } catch {
+            return false;
+        }
+    });
+    const [pushEnabled, setPushEnabled] = useState<boolean>(() => {
+        if (typeof window === 'undefined' || !('Notification' in window)) return false;
+        try {
+            return Notification.permission === 'granted' && localStorage.getItem('v3rnet_push_otp') !== '0';
+        } catch {
+            return false;
+        }
+    });
+
+    const soundRef = useRef<boolean>(soundEnabled);
+    soundRef.current = soundEnabled;
+    const autoCopyRef = useRef<boolean>(autoCopyEnabled);
+    autoCopyRef.current = autoCopyEnabled;
+    const pushRef = useRef<boolean>(pushEnabled);
+    pushRef.current = pushEnabled;
+    const audioCtxRef = useRef<AudioContext | null>(null);
+    const knownOtpKeysRef = useRef<Set<string>>(
+        new Set(
+            (Array.isArray(initialOtps?.otps) ? (initialOtps.otps as OtpItem[]) : []).map((o) =>
+                otpRecordKey(o)
+            )
+        )
+    );
+    const hasSeededKnownOtpsRef = useRef<boolean>(false);
+
+    const playSoftOtpChime = useCallback(() => {
+        if (typeof window === 'undefined') return;
+        try {
+            const Ctx =
+                window.AudioContext ||
+                (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+            if (!Ctx) return;
+            if (!audioCtxRef.current) {
+                audioCtxRef.current = new Ctx();
+            }
+            const ctx = audioCtxRef.current;
+            if (ctx.state === 'suspended') {
+                ctx.resume().catch(() => { });
+            }
+            const now = ctx.currentTime;
+            const playTone = (freq: number, startOffset: number, dur: number) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(freq, now + startOffset);
+                gain.gain.setValueAtTime(0.0001, now + startOffset);
+                gain.gain.exponentialRampToValueAtTime(0.11, now + startOffset + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + dur);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(now + startOffset);
+                osc.stop(now + startOffset + dur + 0.02);
+            };
+            playTone(1046.5, 0, 0.16);
+            playTone(1318.5, 0.1, 0.24);
+        } catch {
+            // Ignore audio restrictions
+        }
+    }, []);
+
+    const showWebPushOtp = useCallback((otpItem: OtpItem) => {
+        if (typeof window === 'undefined' || !('Notification' in window)) return;
+        if (Notification.permission !== 'granted') return;
+        const code = (otpItem.extracted_code || otpItem.otp || '').trim();
+        const title = `V3RNET OTP • +${normalizeDigits(otpItem.number)}`;
+        const body = `${otpItem.country || ''} (${otpItem.operator || ''}) — ${code}`.trim();
+        const opts: NotificationOptions = {
+            body,
+            icon: '/icons/pwa-192x192.png',
+            badge: '/icons/pwa-192x192.png',
+            tag: `v3rnet-otp-${otpRecordKey(otpItem)}`,
+            data: { url: '/get-number' },
+        };
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.ready
+                .then((reg) => reg.showNotification(title, opts))
+                .catch(() => {
+                    try {
+                        new Notification(title, opts);
+                    } catch {
+                        // ignore
+                    }
+                });
+            return;
+        }
+        try {
+            new Notification(title, opts);
+        } catch {
+            // ignore
+        }
+    }, []);
     const [archive, setArchive] = useState<ArchiveMeta>(() => ({
         selected_date: initialOtps?.archive?.selected_date || '',
         today_date: initialOtps?.archive?.today_date || '',
@@ -313,7 +426,47 @@ export default function GetNumberIndex() {
                 setQueue(resp.data.queue);
             }
             if (Array.isArray(resp.data?.otps)) {
-                setOtps(mergeOtpLists(resp.data.otps as OtpItem[], []));
+                const incomingOtps = mergeOtpLists(resp.data.otps as OtpItem[], []);
+                const isViewingToday = resp.data?.archive ? Boolean(resp.data.archive.is_today) : isTodayRef.current;
+
+                if (!hasSeededKnownOtpsRef.current) {
+                    incomingOtps.forEach((o) => knownOtpKeysRef.current.add(otpRecordKey(o)));
+                    hasSeededKnownOtpsRef.current = true;
+                } else if (isViewingToday) {
+                    const freshOtps = incomingOtps.filter((o) => !knownOtpKeysRef.current.has(otpRecordKey(o)));
+                    incomingOtps.forEach((o) => knownOtpKeysRef.current.add(otpRecordKey(o)));
+
+                    if (freshOtps.length > 0) {
+                        const newest = freshOtps[0];
+                        const codeToCopy = (newest.extracted_code || newest.otp || '').trim();
+
+                        if (soundRef.current) {
+                            playSoftOtpChime();
+                        }
+
+                        if (
+                            autoCopyRef.current &&
+                            codeToCopy &&
+                            typeof document !== 'undefined' &&
+                            document.visibilityState === 'visible'
+                        ) {
+                            navigator.clipboard?.writeText(codeToCopy).catch(() => { });
+                            pushToast({
+                                type: 'success',
+                                title: t('OTP Disalin Otomatis', 'OTP Auto-Copied'),
+                                subtitle: `+${normalizeDigits(newest.number)}`,
+                                detail: codeToCopy,
+                                durationMs: 3600,
+                            });
+                        }
+
+                        if (pushRef.current) {
+                            showWebPushOtp(newest);
+                        }
+                    }
+                }
+
+                setOtps(incomingOtps);
                 setOtpFetchedAt(resp.data.fetched_at || '');
             }
             if (resp.data?.archive) {
@@ -350,7 +503,8 @@ export default function GetNumberIndex() {
     useEffect(() => {
         pollOtps();
         const tmr = setInterval(() => {
-            if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+            const isHidden = typeof document !== 'undefined' && document.visibilityState !== 'visible';
+            if (isHidden && !pushRef.current) {
                 return;
             }
             if (!isTodayRef.current) {
@@ -359,7 +513,7 @@ export default function GetNumberIndex() {
             setOtpCooldown((prev) => {
                 if (prev <= 1) {
                     pollOtps();
-                    return 4;
+                    return isHidden ? 6 : 4;
                 }
                 return prev - 1;
             });
@@ -884,17 +1038,115 @@ export default function GetNumberIndex() {
                         </div>
                     </div>
 
-                    {/* Toolbar inside Live Number & OTP Queue: Fetch OTP on LEFT, Filter buttons aligned RIGHT */}
+                    {/* Toolbar inside Live Number & OTP Queue: Fetch OTP + Sound/AutoCopy/Push on LEFT, Filter buttons aligned RIGHT */}
                     <div className="flex flex-wrap items-center justify-between gap-2.5 mb-5 pb-4 border-b border-neutral-200/70 dark:border-neutral-800">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                             <button
                                 type="button"
                                 onClick={() => pollOtps()}
                                 disabled={otpPolling}
-                                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md bg-neutral-100 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[11px] font-black uppercase tracking-wider hover:border-lime-500/50 transition-colors"
+                                className="inline-flex items-center gap-2 px-3 py-2 rounded-md bg-neutral-100 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[11px] font-black uppercase tracking-wider hover:border-lime-500/50 transition-colors"
                             >
                                 <RefreshCw size={13} className={otpPolling ? 'animate-spin text-lime-500' : 'text-lime-500'} />
                                 {t('Cek OTP', 'Fetch OTPs')}
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const next = !soundEnabled;
+                                    setSoundEnabled(next);
+                                    try {
+                                        localStorage.setItem('v3rnet_sound_otp', next ? '1' : '0');
+                                    } catch {
+                                        // ignore
+                                    }
+                                    if (next) playSoftOtpChime();
+                                }}
+                                title={t('Toggle suara notifikasi saat OTP masuk', 'Toggle sound chime on incoming OTP')}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-md border text-[10px] font-black uppercase tracking-wider transition-colors ${
+                                    soundEnabled
+                                        ? 'bg-lime-500/15 border-lime-500/40 text-lime-500'
+                                        : 'bg-neutral-100 dark:bg-neutral-950 border-neutral-200 dark:border-neutral-800 text-neutral-500'
+                                }`}
+                            >
+                                {soundEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
+                                <span className="hidden sm:inline">{t('Suara', 'Sound')}</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const next = !autoCopyEnabled;
+                                    setAutoCopyEnabled(next);
+                                    try {
+                                        localStorage.setItem('v3rnet_autocopy_otp', next ? '1' : '0');
+                                    } catch {
+                                        // ignore
+                                    }
+                                }}
+                                title={t('Salin otomatis kode OTP terbaru saat tab aktif', 'Auto-copy latest OTP code while tab is active')}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-md border text-[10px] font-black uppercase tracking-wider transition-colors ${
+                                    autoCopyEnabled
+                                        ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-400'
+                                        : 'bg-neutral-100 dark:bg-neutral-950 border-neutral-200 dark:border-neutral-800 text-neutral-500'
+                                }`}
+                            >
+                                <ClipboardCheck size={13} />
+                                <span className="hidden sm:inline">{t('Auto-Copy', 'Auto-Copy')}</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={async () => {
+                                    if (typeof window === 'undefined' || !('Notification' in window)) {
+                                        pushToast({
+                                            type: 'error',
+                                            title: t('Tidak Didukung', 'Not Supported'),
+                                            subtitle: 'Web Push',
+                                            detail: t('Browser ini belum mendukung notifikasi PWA.', 'Notifications are not supported in this browser.'),
+                                            durationMs: 4000,
+                                        });
+                                        return;
+                                    }
+                                    if (Notification.permission === 'default') {
+                                        const perm = await Notification.requestPermission();
+                                        const granted = perm === 'granted';
+                                        setPushEnabled(granted);
+                                        try {
+                                            localStorage.setItem('v3rnet_push_otp', granted ? '1' : '0');
+                                        } catch {
+                                            // ignore
+                                        }
+                                        return;
+                                    }
+                                    if (Notification.permission === 'denied') {
+                                        pushToast({
+                                            type: 'error',
+                                            title: t('Izin Ditolak', 'Permission Blocked'),
+                                            subtitle: 'Web Push',
+                                            detail: t('Aktifkan izin notifikasi di pengaturan browser.', 'Enable notification permission in browser settings.'),
+                                            durationMs: 4500,
+                                        });
+                                        return;
+                                    }
+                                    const next = !pushEnabled;
+                                    setPushEnabled(next);
+                                    try {
+                                        localStorage.setItem('v3rnet_push_otp', next ? '1' : '0');
+                                    } catch {
+                                        // ignore
+                                    }
+                                }}
+                                title={t('Notifikasi Web Push PWA saat aplikasi diminimize', 'PWA Web Push notification when minimized')}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-md border text-[10px] font-black uppercase tracking-wider transition-colors ${
+                                    pushEnabled
+                                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
+                                        : 'bg-neutral-100 dark:bg-neutral-950 border-neutral-200 dark:border-neutral-800 text-neutral-500'
+                                }`}
+                            >
+                                {pushEnabled ? <BellRing size={13} /> : <BellOff size={13} />}
+                                <span className="hidden sm:inline">{t('Push PWA', 'PWA Push')}</span>
                             </button>
                         </div>
 

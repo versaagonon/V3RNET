@@ -614,6 +614,8 @@ class PrefixTrackerService
         $earliestFirst = null;
         $latestLast = null;
 
+        $perfMap = $this->zenex->getInternalPrefixPerformanceMap();
+
         foreach ($entriesCollection as $e) {
             $firstStr = (string) $e->first_detected_at;
             $lastStr = (string) $e->last_detected_at;
@@ -694,6 +696,8 @@ class PrefixTrackerService
                 ];
             }
 
+            $perf = $this->zenex->lookupPrefixPerformance($perfMap, (string) $e->prefix_range, (string) $e->digits_prefix);
+
             $entries[] = [
                 'id' => $e->id,
                 'tracked_date' => $selectedDate,
@@ -722,6 +726,9 @@ class PrefixTrackerService
                 'first_time_wib' => $firstTime,
                 'last_time_wib' => $lastTime,
                 'duration_label' => $this->formatDurationBetween($firstStr, $lastStr),
+                'win_rate' => $perf['win_rate'] ?? null,
+                'avg_otp_seconds' => $perf['avg_otp_seconds'] ?? null,
+                'perf_samples' => $perf['samples'] ?? 0,
                 'numbers' => $mappedNums,
             ];
         }
@@ -1676,6 +1683,7 @@ class PrefixTrackerService
                 ];
             }
 
+            $perfMap = $this->zenex->getInternalPrefixPerformanceMap();
             $patterns = [];
             $hotNowCount = 0;
             $flashBurstCount = 0;
@@ -1869,6 +1877,7 @@ class PrefixTrackerService
 
                 $lastHitStr = (string) ($g['last_hit_at'] ?? '');
                 $lastHitTimeWib = strlen($lastHitStr) >= 19 ? substr($lastHitStr, 11, 8) : '--:--:--';
+                $perf = $this->zenex->lookupPrefixPerformance($perfMap, (string) $g['prefix_range'], (string) $g['digits_prefix']);
 
                 $patterns[] = [
                     'key' => (string) $pKey,
@@ -1895,6 +1904,9 @@ class PrefixTrackerService
                     'last_hit_at' => $lastHitStr,
                     'last_hit_time_wib' => $lastHitTimeWib,
                     'minutes_since_last_hit' => $minutesSinceLastHit,
+                    'win_rate' => $perf['win_rate'] ?? null,
+                    'avg_otp_seconds' => $perf['avg_otp_seconds'] ?? null,
+                    'perf_samples' => $perf['samples'] ?? 0,
                     'peak_hours' => $peakHours,
                     'hours' => array_values($hoursOutput),
                 ];

@@ -16,7 +16,7 @@ import {
  Zap,
 } from 'lucide-react';
 
-interface MasterRangeItem {
+ interface MasterRangeItem {
  id: string;
  initial: string;
  service: string;
@@ -26,6 +26,9 @@ interface MasterRangeItem {
  tag: string;
  hits: number;
  source: string;
+ win_rate?: number | null;
+ avg_otp_seconds?: number | null;
+ perf_samples?: number;
 }
 
 export default function RangesIndex() {
@@ -227,6 +230,26 @@ export default function RangesIndex() {
  <span className="truncate">{item.country}</span>
  </div>
  <p className="text-[11px] font-bold text-neutral-400 truncate">{item.operator}</p>
+ {typeof item.win_rate === 'number' && (
+ <div className="mt-1 flex flex-wrap items-center gap-1">
+ <span
+ className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-black ${
+ item.win_rate >= 60
+ ? 'bg-emerald-500/15 text-emerald-400'
+ : item.win_rate >= 35
+ ? 'bg-amber-500/15 text-amber-400'
+ : 'bg-red-500/15 text-red-400'
+ }`}
+ >
+ Win: {item.win_rate}%
+ </span>
+ {typeof item.avg_otp_seconds === 'number' && (
+ <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-400 text-[9px] font-mono font-black">
+ Avg: {item.avg_otp_seconds}s
+ </span>
+ )}
+ </div>
+ )}
  </div>
  </div>
 

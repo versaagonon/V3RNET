@@ -48,7 +48,13 @@ class ProfileController extends Controller
     public function updateAvatar(Request $request): RedirectResponse
     {
         $request->validate([
-            'avatar' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'avatar' => [
+                'required',
+                'image',
+                'mimes:jpg,jpeg,png,webp',
+                'dimensions:min_width=32,min_height=32,max_width=2048,max_height=2048',
+                'max:2048',
+            ],
         ]);
 
         $user = $request->user();
@@ -69,7 +75,7 @@ class ProfileController extends Controller
             }
         }
 
-        $extension = strtolower($file->getClientOriginalExtension() ?: 'png');
+        $extension = strtolower($file->extension() ?: 'png');
         $filename = sprintf('user_%d_%s.%s', $user->id, Str::random(12), $extension);
         $file->move($directory, $filename);
 

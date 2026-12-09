@@ -104,12 +104,12 @@ class HandleInertiaRequests extends Middleware
         }
 
         try {
-            $resp = Http::connectTimeout(1)->timeout(1.5)->get("http://ip-api.com/json/{$ip}", [
-                'fields' => 'status,countryCode',
+            $resp = Http::connectTimeout(1)->timeout(1.5)->get("https://ipwho.is/{$ip}", [
+                'fields' => 'success,country_code',
             ]);
             if ($resp->successful()) {
-                $cc = strtoupper(trim((string) ($resp->json('countryCode') ?? '')));
-                if ($resp->json('status') === 'success' && preg_match('/^[A-Z]{2}$/', $cc)) {
+                $cc = strtoupper(trim((string) ($resp->json('country_code') ?? '')));
+                if ((bool) $resp->json('success') === true && preg_match('/^[A-Z]{2}$/', $cc)) {
                     Cache::put($cacheKey, $cc, now()->addHours(24));
                     return $cc;
                 }

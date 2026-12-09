@@ -14,6 +14,7 @@ import {
     Copy,
     FastForward,
     Flame,
+    Info,
     Layers,
     Radar,
     RefreshCw,
@@ -70,6 +71,9 @@ interface PrefixPatternRow {
     last_hit_at: string;
     last_hit_time_wib: string;
     minutes_since_last_hit: number | null;
+    win_rate?: number | null;
+    avg_otp_seconds?: number | null;
+    perf_samples?: number;
     peak_hours: PeakHourItem[];
     hours: HourlyCell[];
 }
@@ -226,6 +230,9 @@ function normalizePayload(raw: unknown): TimePatternPayload {
             last_hit_time_wib: p?.last_hit_time_wib || '--:--:--',
             minutes_since_last_hit:
                 typeof p?.minutes_since_last_hit === 'number' ? p.minutes_since_last_hit : null,
+            win_rate: typeof p?.win_rate === 'number' ? p.win_rate : null,
+            avg_otp_seconds: typeof p?.avg_otp_seconds === 'number' ? p.avg_otp_seconds : null,
+            perf_samples: Number(p?.perf_samples ?? 0),
             peak_hours: peakHours,
             hours,
         };
@@ -570,6 +577,17 @@ export default function PrefixTimePatternAnalytics() {
             </div>
 
             <div className="space-y-5 w-full max-w-full min-w-0">
+                {/* Quick Guide Notice */}
+                <div className="w-full max-w-full min-w-0 rounded-md bg-lime-500/[0.07] dark:bg-lime-500/[0.08] border border-lime-500/30 px-3.5 py-2.5 flex items-start sm:items-center gap-2.5">
+                    <Info size={15} className="text-lime-600 dark:text-lime-400 flex-shrink-0 mt-0.5 sm:mt-0" />
+                    <p className="text-[11px] sm:text-xs font-semibold text-neutral-700 dark:text-neutral-200 leading-relaxed">
+                        {t(
+                            'Halaman ini melacak pola jam aktif (WIB) dan peluang munculnya OTP di setiap prefix, sehingga Anda bisa tahu jam berapa suatu prefix sedang gacor, hanya burst singkat, atau sudah mulai reda.',
+                            'This page tracks active hours (WIB) and OTP appearance probability for each prefix, so you can tell when a prefix is hot, a brief burst, or cooling down.'
+                        )}
+                    </p>
+                </div>
+
                 {/* 1. 4-Card Operational Intelligence Summary (2x2 on Mobile, 4-col on Desktop) */}
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5 w-full max-w-full min-w-0">
                     <div className="p-3.5 sm:p-4 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 min-w-0">
@@ -870,7 +888,7 @@ export default function PrefixTimePatternAnalytics() {
                                           `Peringkat Probabilitas Jam ${String(focusedHour).padStart(2, '0')}:00 WIB`,
                                           `Probability Ranking for ${String(focusedHour).padStart(2, '0')}:00 WIB`
                                       )
-                                    : t('Peringkat Probabilitas & Pola Jam Prefix', 'Prefix Probability & Active Hour Patterns')}
+                                    : t('Peringkat Pola Jam Prefix', 'Prefix Probability & Active Hour Patterns')}
                             </span>
                         </div>
                         <span className="text-[11px] font-mono font-bold text-neutral-400">
@@ -927,6 +945,26 @@ export default function PrefixTimePatternAnalytics() {
                                                                     {p.country} • {p.operator}
                                                                 </span>
                                                             </div>
+                                                            {typeof p.win_rate === 'number' && (
+                                                                <div className="mt-1 flex flex-wrap items-center gap-1">
+                                                                    <span
+                                                                        className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-black ${
+                                                                            p.win_rate >= 60
+                                                                                ? 'bg-emerald-500/15 text-emerald-400'
+                                                                                : p.win_rate >= 35
+                                                                                ? 'bg-amber-500/15 text-amber-400'
+                                                                                : 'bg-red-500/15 text-red-400'
+                                                                        }`}
+                                                                    >
+                                                                        Win Rate: {p.win_rate}%
+                                                                    </span>
+                                                                    {typeof p.avg_otp_seconds === 'number' && (
+                                                                        <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-400 text-[9px] font-mono font-black">
+                                                                            Avg OTP: {p.avg_otp_seconds}s
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            )}
                                                         </div>
                                                     </div>
 
@@ -1117,6 +1155,26 @@ export default function PrefixTimePatternAnalytics() {
                                                                         {p.country} • {p.operator}
                                                                     </span>
                                                                 </div>
+                                                                {typeof p.win_rate === 'number' && (
+                                                                    <div className="mt-1 flex flex-wrap items-center gap-1">
+                                                                        <span
+                                                                            className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-black ${
+                                                                                p.win_rate >= 60
+                                                                                    ? 'bg-emerald-500/15 text-emerald-400'
+                                                                                    : p.win_rate >= 35
+                                                                                    ? 'bg-amber-500/15 text-amber-400'
+                                                                                    : 'bg-red-500/15 text-red-400'
+                                                                            }`}
+                                                                        >
+                                                                            Win: {p.win_rate}%
+                                                                        </span>
+                                                                        {typeof p.avg_otp_seconds === 'number' && (
+                                                                            <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-400 text-[9px] font-mono font-black">
+                                                                                Avg: {p.avg_otp_seconds}s
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                )}
                                                                 {isAdmin && p.admin_full_number && (
                                                                     <div className="mt-1">
                                                                         <button

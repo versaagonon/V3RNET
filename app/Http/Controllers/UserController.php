@@ -65,7 +65,7 @@ class UserController extends Controller
             'name' => 'required|string|max:255',
             'username' => ['nullable', 'string', 'min:3', 'max:32', 'regex:/^[a-z0-9_.-]+$/', 'unique:users,username'],
             'email' => 'required|string|lowercase|email|max:255|unique:users,email',
-            'phone_number' => 'nullable|string|max:20',
+            'phone_number' => ['nullable', 'string', 'max:20', 'regex:/^[0-9+\-\s()]{5,20}$/'],
             'password' => ['required', 'string', Password::defaults()],
             'duration' => 'required|string|in:7days,1month,3months,1year,permanent',
             'role' => 'nullable|string|in:user,vvip',
@@ -74,7 +74,7 @@ class UserController extends Controller
         $expiry = $this->calculateExpiry($request->duration);
         $role = $request->input('role') === 'vvip' ? 'vvip' : 'user';
 
-        User::create([
+        $user = new User([
             'name' => $request->name,
             'username' => $normalizedUsername,
             'email' => $request->email,
@@ -82,9 +82,10 @@ class UserController extends Controller
             'avatar_path' => 'images/profile/default.png',
             'password' => Hash::make($request->password),
             'expired_at' => $expiry,
-            'is_admin' => false,
             'role' => $role,
         ]);
+        $user->is_admin = false;
+        $user->save();
 
         return redirect()->back()->with('success', 'User created successfully');
     }
@@ -109,7 +110,7 @@ class UserController extends Controller
                 Rule::unique('users', 'username')->ignore($user->id),
             ],
             'email' => 'required|string|lowercase|email|max:255|unique:users,email,' . $user->id,
-            'phone_number' => 'nullable|string|max:20',
+            'phone_number' => ['nullable', 'string', 'max:20', 'regex:/^[0-9+\-\s()]{5,20}$/'],
             'password' => ['nullable', 'string', Password::defaults()],
             'duration' => 'nullable|string|in:7days,1month,3months,1year,permanent,unchanged',
             'role' => 'nullable|string|in:user,vvip',
