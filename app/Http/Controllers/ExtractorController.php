@@ -15,7 +15,22 @@ class ExtractorController extends Controller
 {
     private function pythonBin(): string
     {
-        return (string) env('PYTHON_BIN', PHP_OS_FAMILY === 'Windows' ? 'python' : 'python3');
+        $configured = trim((string) env('PYTHON_BIN', ''));
+        if ($configured !== '') {
+            return $configured;
+        }
+
+        $candidates = PHP_OS_FAMILY === 'Windows'
+            ? [base_path('.venv/Scripts/python.exe'), base_path('venv/Scripts/python.exe'), 'python']
+            : [base_path('.venv/bin/python'), base_path('venv/bin/python'), 'python3'];
+
+        foreach ($candidates as $bin) {
+            if ($bin === 'python' || $bin === 'python3' || is_executable($bin)) {
+                return $bin;
+            }
+        }
+
+        return PHP_OS_FAMILY === 'Windows' ? 'python' : 'python3';
     }
 
     private function scriptPath(): string

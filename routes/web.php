@@ -33,7 +33,7 @@ Route::middleware(['auth', 'verified', 'check.expiry'])->group(function () {
 
     // Internal V3RNET Proxy APIs -> Server-side Masked Upstream Engine with Rate Limiting
     Route::post('/v3rnet/api/getnum', [ZenexController::class, 'apiProvisionNumber'])
-        ->middleware('throttle:30,1')
+        ->middleware('throttle:90,1')
         ->name('v3rnet.api.getnum');
     Route::get('/v3rnet/api/otps', [ZenexController::class, 'apiFetchOtps'])
         ->middleware('throttle:60,1')

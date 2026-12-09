@@ -213,8 +213,6 @@ export default function GetNumberIndex() {
     const [bulkInput, setBulkInput] = useState<string>('');
     const [bulkDelayMs, setBulkDelayMs] = useState<number>(2000);
     const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
-    const [isNational, setIsNational] = useState<boolean>(false);
-    const [removePlus, setRemovePlus] = useState<boolean>(false);
     const [provisioning, setProvisioning] = useState<boolean>(false);
     const [provError, setProvError] = useState<string>('');
 
@@ -550,8 +548,8 @@ export default function GetNumberIndex() {
             try {
                 const resp = await axios.post(route('v3rnet.api.getnum'), {
                     range: cleanRange,
-                    is_national: isNational,
-                    remove_plus: removePlus,
+                    is_national: false,
+                    remove_plus: false,
                 });
                 const savedItem = resp.data?.queue_item as ProvisionedNumber | undefined;
                 if (resp.data?.ok && resp.data?.data) {
@@ -608,11 +606,21 @@ export default function GetNumberIndex() {
 
     const handleProvision: FormEventHandler = async (e) => {
         e.preventDefault();
+        if (provisioning) return;
         setProvError('');
 
         if (inputMode === 'single') {
-            const cleanRange = rangeInput.trim();
+            const cleanRange = rangeInput.trim().replace(/[\s\-()]+/g, '').toUpperCase();
             if (!cleanRange) return;
+            if (!/^\+?[0-9][0-9X]{2,23}$/.test(cleanRange)) {
+                setProvError(
+                    t(
+                        'Format nomor/prefix tidak valid. Gunakan angka (boleh spasi atau + di depan), contoh: +62 878 61022767 atau 263777XXX.',
+                        'Invalid number/prefix format. Use digits (spaces or leading + allowed), e.g. +62 878 61022767 or 263777XXX.'
+                    )
+                );
+                return;
+            }
             setProvisioning(true);
             try {
                 await provisionSingleRange(cleanRange);
@@ -955,27 +963,6 @@ export default function GetNumberIndex() {
                                 </div>
                             </div>
                         )}
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <label className="flex items-center gap-2.5 p-3 rounded-md bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 cursor-pointer text-xs font-bold">
-                                <input
-                                    type="checkbox"
-                                    checked={isNational}
-                                    onChange={(e) => setIsNational(e.target.checked)}
-                                    className="rounded text-lime-500 focus:ring-lime-500"
-                                />
-                                <span>{t('Format Lokal (Is National)', 'Is National')}</span>
-                            </label>
-                            <label className="flex items-center gap-2.5 p-3 rounded-md bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 cursor-pointer text-xs font-bold">
-                                <input
-                                    type="checkbox"
-                                    checked={removePlus}
-                                    onChange={(e) => setRemovePlus(e.target.checked)}
-                                    className="rounded text-lime-500 focus:ring-lime-500"
-                                />
-                                <span>{t('Tanpa Tanda + (Remove Plus)', 'Remove Plus')}</span>
-                            </label>
-                        </div>
 
                         {provError && (
                             <div className="flex items-center gap-2 p-3 rounded-md bg-red-500/10 border border-red-500/30 text-xs font-bold text-red-400">

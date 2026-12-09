@@ -30,6 +30,11 @@ class SecurityAndPrefixPerformanceTest extends TestCase
             ->postJson('/v3rnet/api/getnum', ['range' => '<script>alert(1)</script>'])
             ->assertStatus(422)
             ->assertJsonValidationErrors(['range']);
+
+        // Spaced phone number with leading + should pass validation (may fail upstream gateway in test env, not 422)
+        $spacedResp = $this->actingAs($user)
+            ->postJson('/v3rnet/api/getnum', ['range' => '+62 878 61022767']);
+        $this->assertNotEquals(422, $spacedResp->getStatusCode());
     }
 
     public function test_avatar_upload_rejects_non_image_or_oversized_files(): void

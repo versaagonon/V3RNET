@@ -61,15 +61,21 @@ class ZenexController extends Controller
 
     public function apiProvisionNumber(Request $request): JsonResponse
     {
+        $rawRange = (string) $request->input('range', '');
+        $normalizedRange = strtoupper(preg_replace('/[\s\-()]+/', '', trim($rawRange)) ?? '');
+        $request->merge(['range' => $normalizedRange]);
+
         $validated = $request->validate([
-            'range' => ['required', 'string', 'max:32', 'regex:/^\+?[0-9Xx]{3,24}$/'],
+            'range' => ['required', 'string', 'min:3', 'max:25', 'regex:/^\+?[0-9][0-9X]{2,23}$/'],
             'is_national' => 'boolean',
             'remove_plus' => 'boolean',
         ]);
 
+        $cleanRange = ltrim($validated['range'], '+');
+
         $res = $this->zenex->provisionNumberForUser(
             (int) $request->user()->id,
-            $validated['range'],
+            $cleanRange,
             (bool) ($validated['is_national'] ?? false),
             (bool) ($validated['remove_plus'] ?? false),
         );
