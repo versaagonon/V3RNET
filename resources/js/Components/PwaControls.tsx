@@ -71,11 +71,11 @@ export default function PwaControls({ variant = 'navbar', onActionComplete }: Pw
                 <button
                     type="button"
                     onClick={handleInstallClick}
-                    className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-lime-500 hover:bg-lime-400 text-neutral-950 text-[10px] font-black uppercase tracking-wider transition-all shadow-md shadow-lime-500/20 active:scale-95"
+                    className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 rounded-full bg-lime-500 hover:bg-lime-400 text-neutral-950 text-[10px] font-black uppercase tracking-wider transition-all shadow-md shadow-lime-500/20 active:scale-95 flex-shrink-0"
                     title={t('Install Aplikasi PWA Layar Penuh', 'Install Fullscreen PWA App')}
                 >
                     <Download size={12} />
-                    <span className="hidden xs:inline sm:inline">{t('Install App', 'Install App')}</span>
+                    <span className="hidden sm:inline">{t('Install App', 'Install App')}</span>
                 </button>
             )}
 
@@ -83,7 +83,7 @@ export default function PwaControls({ variant = 'navbar', onActionComplete }: Pw
                 <button
                     type="button"
                     onClick={handleFullscreenClick}
-                    className="p-1.5 rounded-md text-neutral-600 dark:text-neutral-400 hover:text-lime-500 transition-colors"
+                    className="hidden sm:inline-flex p-1.5 rounded-md text-neutral-600 dark:text-neutral-400 hover:text-lime-500 transition-colors flex-shrink-0"
                     title={isFullscreen ? t('Keluar Layar Penuh', 'Exit Fullscreen') : t('Layar Penuh', 'Fullscreen')}
                 >
                     {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}

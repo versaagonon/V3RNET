@@ -58,7 +58,7 @@ export default function LanguageSwitcher({ compact = false }: { compact?: boolea
                 onClick={() => setOpen((prev) => !prev)}
                 aria-expanded={open}
                 title="ID / EN / 中文"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-[10px] font-black uppercase tracking-widest text-neutral-700 dark:text-neutral-200 hover:border-lime-500/60 hover:text-lime-500 transition-colors"
+                className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-[10px] font-black uppercase tracking-widest text-neutral-700 dark:text-neutral-200 hover:border-lime-500/60 hover:text-lime-500 transition-colors flex-shrink-0"
             >
                 {!compact && <Globe size={11} className="text-lime-500 hidden sm:inline" />}
                 <span>{activeOpt.short}</span>

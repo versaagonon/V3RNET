@@ -188,7 +188,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
             {/* Upper Floating Navbar (Dynamic Glass) */}
             <nav
                 className={cn(
-                    'fixed top-[var(--v3r-nav-top)] left-0 right-0 z-[200] h-14 sm:h-[60px] flex items-center justify-center px-3 sm:px-4 transition-all duration-500',
+                    'fixed top-[var(--v3r-nav-top)] left-0 right-0 z-[200] h-14 sm:h-[60px] flex items-center justify-center px-2.5 sm:px-4 transition-all duration-500',
                     isSidebarOpen ? 'lg:left-72' : 'lg:left-20'
                 )}
             >
@@ -201,10 +201,10 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                     shadowIntensity={0}
                     displacementScale={1}
                     elasticity={0.6}
-                    className="w-full max-w-7xl h-[52px] sm:h-14 bg-white/85 dark:bg-neutral-900/85 border border-neutral-200/70 dark:border-neutral-800/70 backdrop-blur-md shadow-xl shadow-neutral-900/10"
+                    className="w-full max-w-7xl h-[50px] sm:h-14 bg-white/85 dark:bg-neutral-900/85 border border-neutral-200/70 dark:border-neutral-800/70 backdrop-blur-md shadow-xl shadow-neutral-900/10"
                 >
-                    <div className="w-full h-full flex items-center justify-between px-3.5 sm:px-6 lg:px-8">
-                        <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
+                    <div className="w-full h-full flex items-center justify-between gap-2 px-3 sm:px-6 lg:px-8">
+                        <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-shrink-0">
                             {/* Sidebar Open/Close Toggle: Desktop ONLY (hidden on mobile/PWA) */}
                             <button
                                 type="button"
@@ -216,11 +216,11 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                             </button>
 
                             <Link href={route('dashboard')} className="lg:hidden flex items-center">
-                                <ApplicationLogo className="scale-90 origin-left" />
+                                <ApplicationLogo />
                             </Link>
                         </div>
 
-                        <div className="flex items-center gap-1.5 sm:gap-2.5 lg:gap-3">
+                        <div className="flex items-center gap-1 sm:gap-2.5 lg:gap-3 flex-shrink-0">
                             <PwaControls variant="navbar" />
 
                             <LanguageSwitcher compact />
@@ -228,10 +228,10 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                             <button
                                 type="button"
                                 onClick={toggleTheme}
-                                className="p-1.5 rounded-md text-neutral-600 dark:text-neutral-400 hover:text-lime-500 transition-colors"
+                                className="p-1 sm:p-1.5 rounded-md text-neutral-600 dark:text-neutral-400 hover:text-lime-500 transition-colors flex-shrink-0"
                                 title={t('Ganti Tema', 'Toggle Theme')}
                             >
-                                {isDarkMode ? <Sun size={17} /> : <Moon size={17} />}
+                                {isDarkMode ? <Sun size={16} /> : <Moon size={16} />}
                             </button>
 
                             <NotificationBellModal />
@@ -240,7 +240,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                             <button
                                 type="button"
                                 onClick={() => setShowMobileAccount((prev) => !prev)}
-                                className="lg:hidden inline-flex items-center gap-1 pl-1 pr-1.5 py-1 rounded-full bg-lime-500/15 border border-lime-500/35 text-lime-500 active:scale-95 transition-all"
+                                className="lg:hidden inline-flex items-center gap-1 pl-1 pr-1.5 py-0.5 sm:py-1 rounded-full bg-lime-500/15 border border-lime-500/35 text-lime-500 active:scale-95 transition-all flex-shrink-0"
                                 aria-label={t('Menu Akun', 'Account Menu')}
                             >
                                 <span className="w-6 h-6 rounded-full bg-lime-500/20 flex items-center justify-center overflow-hidden">
