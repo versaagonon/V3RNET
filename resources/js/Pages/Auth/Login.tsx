@@ -1,7 +1,7 @@
-import { useEffect, FormEventHandler } from 'react';
+import { useEffect, useState, FormEventHandler } from 'react';
 import GuestLayout from '@/Layouts/GuestLayout';
-import { Head, Link, useForm } from '@inertiajs/react';
-import { User, Lock, LogIn, AlertCircle, Loader2 } from 'lucide-react';
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { User, Lock, LogIn, AlertCircle, Loader2, ShieldAlert } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { useLang } from '@/lib/i18n';
@@ -12,6 +12,18 @@ function cn(...inputs: ClassValue[]) {
 
 export default function Login({ status, canResetPassword }: { status?: string; canResetPassword: boolean }) {
     const { t } = useLang();
+    const pageProps = usePage().props as unknown as {
+        banned_notice?: { reason?: string; banned_at?: string | null } | null;
+    };
+    const [bannedPopup, setBannedPopup] = useState<{ reason?: string; banned_at?: string | null } | null>(
+        pageProps.banned_notice || null
+    );
+
+    useEffect(() => {
+        if (pageProps.banned_notice) {
+            setBannedPopup(pageProps.banned_notice);
+        }
+    }, [pageProps.banned_notice]);
     const { data, setData, post, processing, errors, reset } = useForm({
         email: '',
         password: '',
@@ -163,6 +175,58 @@ export default function Login({ status, canResetPassword }: { status?: string; c
                     {t('HUBUNGI ADMIN @V3rGGG', 'CONTACT ADMIN @V3rGGG')}
                 </a>
             </div>
+
+            {bannedPopup && (
+                <div
+                    className="fixed inset-0 z-[999] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+                    onClick={() => setBannedPopup(null)}
+                >
+                    <div
+                        className="w-full max-w-md rounded-2xl bg-neutral-950 border border-red-500/50 p-6 shadow-2xl shadow-red-600/20 space-y-4 text-center"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="mx-auto w-14 h-14 rounded-2xl bg-red-500/15 border border-red-500/40 flex items-center justify-center text-red-500">
+                            <ShieldAlert size={28} />
+                        </div>
+                        <div className="space-y-1">
+                            <h2 className="text-lg font-black uppercase tracking-wider text-red-500">
+                                {t('AKUN ANDA DIBANNED', 'ACCOUNT BANNED')}
+                            </h2>
+                            <p className="text-xs text-neutral-400">
+                                {t(
+                                    'Akses akun Anda telah dinonaktifkan oleh Administrator.',
+                                    'Your account access has been suspended by an Administrator.'
+                                )}
+                            </p>
+                        </div>
+                        <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 text-left space-y-1">
+                            <div className="text-[10px] font-black uppercase tracking-widest text-red-400">
+                                {t('Alasan Banned:', 'Ban Reason:')}
+                            </div>
+                            <div className="text-xs font-bold text-white break-words">
+                                {bannedPopup.reason || t('Akun dibanned oleh Administrator.', 'Account banned by Administrator.')}
+                            </div>
+                        </div>
+                        <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                            <a
+                                href="https://t.me/V3rGGG"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex-1 py-2.5 px-4 rounded-xl bg-lime-500 hover:bg-lime-400 text-neutral-950 text-xs font-black uppercase tracking-wider transition-all"
+                            >
+                                {t('Hubungi Admin @V3rGGG', 'Contact Admin @V3rGGG')}
+                            </a>
+                            <button
+                                type="button"
+                                onClick={() => setBannedPopup(null)}
+                                className="py-2.5 px-4 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-black uppercase tracking-wider transition-all"
+                            >
+                                {t('Tutup', 'Close')}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </GuestLayout>
     );
 }

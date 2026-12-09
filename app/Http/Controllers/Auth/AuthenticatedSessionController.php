@@ -31,6 +31,21 @@ class AuthenticatedSessionController extends Controller
     {
         $request->authenticate();
 
+        $user = $request->user();
+        if ($user && $user->isBanned()) {
+            $reason = $user->ban_reason ?: 'Akun Anda telah dibanned oleh Administrator.';
+            $bannedAt = $user->banned_at?->toIso8601String();
+
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return redirect()->route('login')->with('banned_notice', [
+                'reason' => $reason,
+                'banned_at' => $bannedAt,
+            ]);
+        }
+
         $request->session()->regenerate();
         $request->session()->put('v3rnet_login_at', now()->timestamp);
 

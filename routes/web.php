@@ -28,6 +28,10 @@ Route::middleware(['auth', 'verified', 'check.expiry'])->group(function () {
     Route::get('/ranges', [ZenexController::class, 'ranges'])->name('ranges');
     Route::get('/extractor', [ExtractorController::class, 'index'])->name('extractor');
 
+    Route::get('/v3rnet/api/account-status', function () {
+        return response()->json(['ok' => true, 'banned' => false]);
+    })->middleware('throttle:120,1')->name('v3rnet.api.account-status');
+
     // Telegram Extractor APIs (User-scoped ephemeral session)
     Route::post('/v3rnet/api/extractor/send-code', [ExtractorController::class, 'sendCode'])
         ->middleware('throttle:15,1')

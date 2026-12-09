@@ -50,8 +50,15 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'expired_at' => 'datetime',
+            'banned_at' => 'datetime',
             'is_admin' => 'boolean',
+            'is_banned' => 'boolean',
         ];
+    }
+
+    public function isBanned(): bool
+    {
+        return (bool) $this->is_banned;
     }
 
     public function isExpired(): bool

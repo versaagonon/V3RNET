@@ -49,6 +49,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  phone_number: '',
  password: '',
  duration: '1month',
+ ban_reason: '',
  role: 'user',
  total_otps: '' as string | number,
  total_success: '' as string | number,
@@ -71,7 +72,8 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  email: user.email,
  phone_number: user.phone_number || '',
  password: '',
- duration: 'unchanged',
+ duration: user.is_banned ? 'banned' : 'unchanged',
+ ban_reason: user.ban_reason || '',
  role: user.role === 'vvip' ? 'vvip' : 'user',
  total_otps: Number(user.total_otps_count ?? 0),
  total_success: Number(user.total_success_count ?? 0),
@@ -246,7 +248,8 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  const failCount = Number(user.total_failed_count ?? 0);
  const otpCount = Number(user.total_otps_count ?? 0);
  const hitRate = reqCount > 0 ? Math.round((okCount / reqCount) * 100) : 0;
- const isExpired = Boolean(user.expired_at && new Date(user.expired_at).getTime() < Date.now());
+ const isBanned = Boolean(user.is_banned);
+ const isExpired = !isBanned && Boolean(user.expired_at && new Date(user.expired_at).getTime() < Date.now());
  const daysLeft = user.expired_at
  ? Math.ceil((new Date(user.expired_at).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
  : null;
@@ -330,12 +333,14 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  <div className="flex items-center gap-1.5">
  <span
  className={`px-1.5 py-0.5 rounded font-black uppercase ${
- isExpired
+ isBanned
+ ? 'bg-red-600 text-white border border-red-500'
+ : isExpired
  ? 'bg-red-500/15 text-red-500 border border-red-500/30'
  : 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30'
  }`}
  >
- {isExpired ? t('Kedaluwarsa', 'Expired') : t('Aktif', 'Active')}
+ {isBanned ? 'BANNED' : isExpired ? t('Kedaluwarsa', 'Expired') : t('Aktif', 'Active')}
  </span>
  <span className="font-mono text-neutral-400">{user.phone_number || 'NO NUMBER'}</span>
  </div>
@@ -399,7 +404,8 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  const failCount = Number(user.total_failed_count ?? 0);
  const otpCount = Number(user.total_otps_count ?? 0);
  const hitRate = reqCount > 0 ? Math.round((okCount / reqCount) * 100) : 0;
- const isExpired = Boolean(user.expired_at && new Date(user.expired_at).getTime() < Date.now());
+ const isBanned = Boolean(user.is_banned);
+ const isExpired = !isBanned && Boolean(user.expired_at && new Date(user.expired_at).getTime() < Date.now());
  const daysLeft = user.expired_at
  ? Math.ceil((new Date(user.expired_at).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
  : null;
@@ -468,13 +474,20 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  <div className="flex items-center gap-1.5 mt-1">
  <span
  className={`inline-flex items-center px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider ${
- isExpired
+ isBanned
+ ? 'bg-red-600 text-white border border-red-500'
+ : isExpired
  ? 'bg-red-500/15 text-red-500 border border-red-500/30'
  : 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30'
  }`}
  >
- {isExpired ? t('Kedaluwarsa', 'Expired') : t('Aktif', 'Active')}
+ {isBanned ? 'BANNED' : isExpired ? t('Kedaluwarsa', 'Expired') : t('Aktif', 'Active')}
  </span>
+ {isBanned && user.ban_reason && (
+ <span className="text-[9px] font-bold text-red-400 truncate max-w-[120px]" title={user.ban_reason}>
+ • {user.ban_reason}
+ </span>
+ )}
  {user.created_at && (
  <span className="text-[9px] font-mono text-neutral-400 truncate">
  {new Date(user.created_at).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: '2-digit' })}
@@ -734,6 +747,45 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  ))}
  
  {editingUser && (
+ <>
+ <div
+ onClick={() => setData('duration', 'banned')}
+ className={cn(
+ "col-span-full cursor-pointer p-3.5 rounded-md border transition-all duration-300 flex items-center justify-between gap-2",
+ data.duration === 'banned'
+ ? "bg-red-600 text-white border-red-500 shadow-lg shadow-red-600/25"
+ : "bg-red-500/10 border-red-500/30 text-red-400 hover:bg-red-500/15"
+ )}
+ >
+ <div>
+ <div className="text-xs font-black uppercase tracking-tighter">
+ {t('BANNED AKUN', 'BAN ACCOUNT')}
+ </div>
+ <div className="text-[8px] font-bold uppercase tracking-widest opacity-80">
+ {t('Blokir akses pengguna (database tetap tersimpan)', 'Block user access (database preserved)')}
+ </div>
+ </div>
+ <span className="px-2 py-0.5 rounded bg-black/20 text-[9px] font-black uppercase">
+ BANNED
+ </span>
+ </div>
+
+ {data.duration === 'banned' && (
+ <div className="col-span-full space-y-1.5 pt-1">
+ <label className="block text-[10px] font-black text-red-400 uppercase tracking-widest ml-1">
+ {t('Alasan Banned (ditampilkan ke pengguna)', 'Ban Reason (shown to user)')}
+ </label>
+ <input
+ type="text"
+ value={data.ban_reason}
+ onChange={(e) => setData('ban_reason', e.target.value)}
+ placeholder={t('Contoh: Melanggar aturan / Spam / Abuse sistem...', 'Example: Rule violation / Spam / System abuse...')}
+ className="w-full px-3.5 py-2.5 rounded-md bg-neutral-50 dark:bg-neutral-950 border border-red-500/40 text-xs font-bold text-neutral-900 dark:text-white focus:outline-none focus:border-red-500"
+ />
+ {errors.ban_reason && <p className="text-red-500 text-[10px] font-bold italic">{'>'} {errors.ban_reason}</p>}
+ </div>
+ )}
+
  <div
  onClick={() => setData('duration', 'unchanged')}
  className={cn(
@@ -745,6 +797,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  >
  {t('PERTAHANKAN MASA AKTIF SAAT INI', 'KEEP CURRENT EXPIRY')}
  </div>
+ </>
  )}
  </div>
  {errors.duration && <p className="text-red-500 text-[10px] font-bold italic">{'>'} {errors.duration}</p>}

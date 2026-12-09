@@ -15,6 +15,32 @@ class CheckAccountExpiry
      */
     public function handle(Request $request, Closure $next): Response
     {
+        if ($request->user() && $request->user()->isBanned()) {
+            $reason = $request->user()->ban_reason ?: 'Akun Anda telah dibanned oleh Administrator.';
+            $bannedAt = $request->user()->banned_at?->toIso8601String();
+
+            auth()->logout();
+            if ($request->hasSession()) {
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+            }
+
+            if ($request->expectsJson() || $request->is('v3rnet/api/*')) {
+                return response()->json([
+                    'ok' => false,
+                    'banned' => true,
+                    'ban_reason' => $reason,
+                    'banned_at' => $bannedAt,
+                    'message' => 'Akun Anda telah dibanned: ' . $reason,
+                ], 403);
+            }
+
+            return redirect()->route('login')->with('banned_notice', [
+                'reason' => $reason,
+                'banned_at' => $bannedAt,
+            ]);
+        }
+
         if ($request->user() && $request->hasSession()) {
             $loginAt = $request->session()->get('v3rnet_login_at');
             if ($loginAt === null) {

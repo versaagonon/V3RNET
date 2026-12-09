@@ -1,6 +1,7 @@
 import { useState, useEffect, PropsWithChildren, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, usePage } from '@inertiajs/react';
+import axios from 'axios';
 import {
     LayoutDashboard,
     Smartphone,
@@ -20,6 +21,7 @@ import {
     ChevronUp,
     Database,
     Megaphone,
+    ShieldAlert,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { clsx, type ClassValue } from 'clsx';
@@ -56,6 +58,68 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
     const [isDesktopPrefixOpen, setIsDesktopPrefixOpen] = useState<boolean>(() => isPrefixRouteActive);
     const [showCollapsedPrefixPopup, setShowCollapsedPrefixPopup] = useState(false);
     const [showMobilePrefixPopup, setShowMobilePrefixPopup] = useState(false);
+    const [bannedNotice, setBannedNotice] = useState<{ reason: string; banned_at?: string | null } | null>(
+        user?.is_banned
+            ? { reason: user?.ban_reason || 'Akun Anda telah dibanned oleh Administrator.', banned_at: null }
+            : null
+    );
+
+    useEffect(() => {
+        if (!user?.id) return;
+
+        let cancelled = false;
+        const triggerBanned = (reason?: string, bannedAt?: string | null) => {
+            if (cancelled) return;
+            setBannedNotice({
+                reason: reason || t('Akun Anda telah dibanned oleh Administrator.', 'Your account has been banned by an Administrator.'),
+                banned_at: bannedAt || null,
+            });
+        };
+
+        const checkAccountStatus = async () => {
+            try {
+                await axios.get(route('v3rnet.api.account-status'));
+            } catch (err: any) {
+                const data = err?.response?.data;
+                if (err?.response?.status === 403 && data?.banned) {
+                    triggerBanned(data.ban_reason, data.banned_at);
+                }
+            }
+        };
+
+        const interceptorId = axios.interceptors.response.use(
+            (res) => res,
+            (err) => {
+                const data = err?.response?.data;
+                if (err?.response?.status === 403 && data?.banned) {
+                    triggerBanned(data.ban_reason, data.banned_at);
+                }
+                return Promise.reject(err);
+            }
+        );
+
+        const interval = setInterval(() => {
+            if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+                checkAccountStatus();
+            }
+        }, 20000);
+
+        const onWake = () => {
+            if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+                checkAccountStatus();
+            }
+        };
+        document.addEventListener('visibilitychange', onWake);
+        window.addEventListener('focus', onWake);
+
+        return () => {
+            cancelled = true;
+            axios.interceptors.response.eject(interceptorId);
+            clearInterval(interval);
+            document.removeEventListener('visibilitychange', onWake);
+            window.removeEventListener('focus', onWake);
+        };
+    }, [user?.id]);
 
     useEffect(() => {
         setIsMounted(true);
@@ -876,6 +940,57 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                             </>
                         )}
                     </AnimatePresence>,
+                    document.body
+                )}
+
+            {typeof document !== 'undefined' &&
+                bannedNotice &&
+                createPortal(
+                    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/85 backdrop-blur-md p-4">
+                        <div className="w-full max-w-md rounded-2xl bg-neutral-950 border border-red-500/60 p-6 shadow-2xl shadow-red-600/30 space-y-4 text-center">
+                            <div className="mx-auto w-14 h-14 rounded-2xl bg-red-500/15 border border-red-500/40 flex items-center justify-center text-red-500">
+                                <ShieldAlert size={28} />
+                            </div>
+                            <div className="space-y-1">
+                                <h2 className="text-lg font-black uppercase tracking-wider text-red-500">
+                                    {t('AKUN ANDA DIBANNED', 'ACCOUNT BANNED')}
+                                </h2>
+                                <p className="text-xs text-neutral-400">
+                                    {t(
+                                        'Sesi Anda dihentikan karena akun telah dibanned oleh Administrator.',
+                                        'Your session has been terminated because your account was banned by an Administrator.'
+                                    )}
+                                </p>
+                            </div>
+                            <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 text-left space-y-1">
+                                <div className="text-[10px] font-black uppercase tracking-widest text-red-400">
+                                    {t('Alasan Banned:', 'Ban Reason:')}
+                                </div>
+                                <div className="text-xs font-bold text-white break-words">
+                                    {bannedNotice.reason}
+                                </div>
+                            </div>
+                            <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                                <a
+                                    href="https://t.me/V3rGGG"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="flex-1 py-2.5 px-4 rounded-xl bg-lime-500 hover:bg-lime-400 text-neutral-950 text-xs font-black uppercase tracking-wider transition-all"
+                                >
+                                    {t('Hubungi Admin @V3rGGG', 'Contact Admin @V3rGGG')}
+                                </a>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        window.location.href = route('login');
+                                    }}
+                                    className="flex-1 py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-black uppercase tracking-wider transition-all"
+                                >
+                                    {t('Ke Halaman Login', 'Go to Login')}
+                                </button>
+                            </div>
+                        </div>
+                    </div>,
                     document.body
                 )}
         </div>

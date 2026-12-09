@@ -22,6 +22,7 @@ class UserController extends Controller
 
         $totalUsers = (clone $websiteUsersQuery)->count();
         $activeUsers = (clone $websiteUsersQuery)
+            ->where('is_banned', false)
             ->where(function ($q) {
                 $q->whereNull('expired_at')->orWhere('expired_at', '>', now());
             })
@@ -32,7 +33,7 @@ class UserController extends Controller
         $totalOtps = UserOtp::count();
 
         $users = User::where('id', '!=', auth()->id())
-            ->select(['id', 'name', 'username', 'email', 'phone_number', 'avatar_path', 'is_admin', 'role', 'expired_at', 'created_at'])
+            ->select(['id', 'name', 'username', 'email', 'phone_number', 'avatar_path', 'is_admin', 'role', 'expired_at', 'is_banned', 'banned_at', 'ban_reason', 'created_at'])
             ->withCount([
                 'numbers as total_requests_count',
                 'numbers as total_success_count' => static fn ($q) => $q->where('status', 'success'),
@@ -112,7 +113,8 @@ class UserController extends Controller
             'email' => 'required|string|lowercase|email|max:255|unique:users,email,' . $user->id,
             'phone_number' => ['nullable', 'string', 'max:20', 'regex:/^[0-9+\-\s()]{5,20}$/'],
             'password' => ['nullable', 'string', Password::defaults()],
-            'duration' => 'nullable|string|in:7days,1month,3months,1year,permanent,unchanged',
+            'duration' => 'nullable|string|in:7days,1month,3months,1year,permanent,unchanged,banned',
+            'ban_reason' => 'nullable|string|max:500',
             'role' => 'nullable|string|in:user,vvip',
             'total_otps' => ['nullable', 'integer', 'min:0', 'max:5000'],
             'total_success' => ['nullable', 'integer', 'min:0', 'max:5000'],
@@ -134,11 +136,20 @@ class UserController extends Controller
             $shouldRevokeSessions = true;
         }
 
-        if ($request->duration && $request->duration !== 'unchanged') {
+        if ($request->duration === 'banned') {
+            $user->is_banned = true;
+            $user->banned_at = $user->banned_at ?: now();
+            $user->ban_reason = trim((string) $request->input('ban_reason', '')) ?: 'Akun dibanned oleh Administrator.';
+        } elseif ($request->duration && $request->duration !== 'unchanged') {
+            $user->is_banned = false;
+            $user->banned_at = null;
+            $user->ban_reason = null;
             $user->expired_at = $this->calculateExpiry($request->duration);
             if ($user->expired_at && $user->expired_at->isPast()) {
                 $shouldRevokeSessions = true;
             }
+        } elseif ($user->is_banned && $request->has('ban_reason')) {
+            $user->ban_reason = trim((string) $request->input('ban_reason', '')) ?: 'Akun dibanned oleh Administrator.';
         }
 
         $user->save();
