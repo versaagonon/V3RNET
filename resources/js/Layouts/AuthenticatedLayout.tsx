@@ -22,6 +22,7 @@ import {
     Database,
     Megaphone,
     ShieldAlert,
+    Wrench,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { clsx, type ClassValue } from 'clsx';
@@ -54,10 +55,13 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
     const isPrefixRouteActive = Boolean(
         route().current('ranges') || route().current('prefix-tracker') || isAnalyticsRouteActive
     );
+    const isToolsRouteActive = Boolean(route().current('extractor'));
 
-    const [isDesktopPrefixOpen, setIsDesktopPrefixOpen] = useState<boolean>(() => isPrefixRouteActive);
-    const [showCollapsedPrefixPopup, setShowCollapsedPrefixPopup] = useState(false);
-    const [showMobilePrefixPopup, setShowMobilePrefixPopup] = useState(false);
+    const [openDesktopGroup, setOpenDesktopGroup] = useState<'prefix-group' | 'tools-group' | null>(() =>
+        isToolsRouteActive ? 'tools-group' : isPrefixRouteActive ? 'prefix-group' : null
+    );
+    const [collapsedPopupGroup, setCollapsedPopupGroup] = useState<'prefix-group' | 'tools-group' | null>(null);
+    const [mobileBranchGroup, setMobileBranchGroup] = useState<'prefix-group' | 'tools-group' | null>(null);
     const [bannedNotice, setBannedNotice] = useState<{ reason: string; banned_at?: string | null } | null>(
         user?.is_banned
             ? { reason: user?.ban_reason || 'Akun Anda telah dibanned oleh Administrator.', banned_at: null }
@@ -131,18 +135,18 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
         const handleResize = () => {
             if (window.innerWidth < 1024) {
                 setIsSidebarOpen(false);
-                setShowCollapsedPrefixPopup(false);
+                setCollapsedPopupGroup(null);
             } else {
                 setIsSidebarOpen(true);
                 setShowMobileAccount(false);
-                setShowMobilePrefixPopup(false);
+                setMobileBranchGroup(null);
             }
         };
 
         const handleKeyDown = (e: KeyboardEvent) => {
             if (e.key === 'Escape') {
-                setShowMobilePrefixPopup(false);
-                setShowCollapsedPrefixPopup(false);
+                setMobileBranchGroup(null);
+                setCollapsedPopupGroup(null);
                 setShowMobileAccount(false);
             }
         };
@@ -157,10 +161,12 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
     }, []);
 
     useEffect(() => {
-        if (isPrefixRouteActive) {
-            setIsDesktopPrefixOpen(true);
+        if (isToolsRouteActive) {
+            setOpenDesktopGroup('tools-group');
+        } else if (isPrefixRouteActive) {
+            setOpenDesktopGroup('prefix-group');
         }
-    }, [isPrefixRouteActive]);
+    }, [isPrefixRouteActive, isToolsRouteActive]);
 
     const toggleTheme = () => {
         const newTheme = !isDarkMode;
@@ -209,19 +215,45 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
         });
     }
 
+    const toolsChildren: typeof prefixChildren = [
+        {
+            name: t('TG Extractor', 'TG Extractor'),
+            desc: t('Scrape Nomor & Username Telegram', 'Scrape Telegram Numbers & Usernames'),
+            icon: Database,
+            href: route('extractor'),
+            active: Boolean(route().current('extractor')),
+            badge: 'NEW',
+        },
+    ];
+
     const navItems: {
-        key?: string;
+        key?: 'prefix-group' | 'tools-group';
         name: string;
         shortName: string;
         icon: typeof Globe;
         href: string;
         active: boolean;
         badge: string;
+        isCenterOrb?: boolean;
         children?: typeof prefixChildren;
     }[] = [
         { name: t('Beranda', 'Dashboard'), shortName: t('Beranda', 'Home'), icon: LayoutDashboard, href: route('dashboard'), active: Boolean(route().current('dashboard')), badge: '' },
-        { name: t('Ambil Nomor', 'Get Number'), shortName: t('Nomor', 'Get #'), icon: Smartphone, href: route('get-number'), active: Boolean(route().current('get-number')), badge: '' },
         { name: t('Konsol Live', 'Console'), shortName: t('Konsol', 'Live'), icon: Terminal, href: route('console'), active: Boolean(route().current('console')), badge: 'LIVE' },
+        { name: t('Ambil Nomor', 'Get Number'), shortName: t('Nomor', 'Get #'), icon: Smartphone, href: route('get-number'), active: Boolean(route().current('get-number')), badge: '', isCenterOrb: true },
+        ...(isAdminUser
+            ? [
+                  {
+                      key: 'tools-group' as const,
+                      name: t('Tools', 'Tools'),
+                      shortName: t('Tools', 'Tools'),
+                      icon: Wrench,
+                      href: route('extractor'),
+                      active: isToolsRouteActive,
+                      badge: '',
+                      children: toolsChildren,
+                  },
+              ]
+            : []),
         {
             key: 'prefix-group',
             name: t('Prefix', 'Prefix'),
@@ -234,7 +266,6 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
         },
     ];
 
-    navItems.push({ name: t('Scraper TG', 'TG Extractor'), shortName: t('Scraper', 'Extract'), icon: Database, href: route('extractor'), active: Boolean(route().current('extractor')), badge: '' });
     navItems.push({ name: t('Profil', 'Profile'), shortName: t('Profil', 'Profile'), icon: UserCog, href: route('profile.edit'), active: Boolean(route().current('profile.*')), badge: '' });
 
     if (user?.is_admin) {
@@ -242,7 +273,10 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
         navItems.push({ name: t('Siaran Pesan', 'Broadcast'), shortName: t('Siaran', 'Broadcast'), icon: Megaphone, href: route('announcements.index'), active: Boolean(route().current('announcements.*')), badge: '' });
     }
 
-    const mobileDockItems = navItems.slice(0, 4);
+    // Mobile dock: 5 slots for Admin (with Tools), 4 slots for non-admin
+    const mobileDockItems = navItems.slice(0, isAdminUser ? 5 : 4);
+    const activeMobileBranch = mobileBranchGroup ? navItems.find((i) => i.key === mobileBranchGroup) : null;
+    const activeCollapsedBranch = collapsedPopupGroup ? navItems.find((i) => i.key === collapsedPopupGroup) : null;
 
     if (!isMounted) return null;
 
@@ -400,20 +434,22 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                             </div>
 
                             <div className="space-y-1">
-                                <Link
-                                    href={route('extractor')}
-                                    prefetch
-                                    onClick={() => setShowMobileAccount(false)}
-                                    className={cn(
-                                        'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
-                                        route().current('extractor')
-                                            ? 'bg-lime-500 text-neutral-950'
-                                            : 'text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
-                                    )}
-                                >
-                                    <Database size={15} />
-                                    {t('Scraper TG', 'TG Extractor')}
-                                </Link>
+                                {user?.is_admin && (
+                                    <Link
+                                        href={route('extractor')}
+                                        prefetch
+                                        onClick={() => setShowMobileAccount(false)}
+                                        className={cn(
+                                            'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
+                                            route().current('extractor')
+                                                ? 'bg-lime-500 text-neutral-950'
+                                                : 'text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                                        )}
+                                    >
+                                        <Database size={15} />
+                                        {t('TG Extractor', 'TG Extractor')}
+                                    </Link>
+                                )}
 
                                 <Link
                                     href={route('profile.edit')}
@@ -517,22 +553,49 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                     }}
                     className="pointer-events-auto w-full max-w-lg h-[76px] rounded-[34px] bg-white/80 dark:bg-neutral-900/80 border border-white/50 dark:border-neutral-700/70 shadow-2xl shadow-black/35 ring-1 ring-black/5 dark:ring-white/10"
                 >
-                    <div className="grid grid-cols-4 w-full h-full items-center px-2.5 gap-2">
+                    <div className={cn('grid w-full h-full items-center px-1.5 gap-1', mobileDockItems.length === 5 ? 'grid-cols-5' : 'grid-cols-4')}>
                         {mobileDockItems.map((item) => {
                             const Icon = item.icon;
+                            const isCenterOrb = Boolean(item.isCenterOrb);
+
+                            if (isCenterOrb) {
+                                return (
+                                    <div key={item.name} className="relative flex flex-col items-center justify-center">
+                                        <Link
+                                            href={item.href}
+                                            prefetch
+                                            onClick={() => setMobileBranchGroup(null)}
+                                            className={cn(
+                                                '-mt-6 flex flex-col items-center justify-center w-[62px] h-[62px] rounded-full transition-all duration-200 active:scale-95 ring-4 ring-white/95 dark:ring-neutral-950/95 shadow-xl',
+                                                item.active
+                                                    ? 'bg-gradient-to-br from-lime-400 via-lime-500 to-emerald-500 text-neutral-950 shadow-lime-500/45 font-black'
+                                                    : 'bg-gradient-to-br from-neutral-900 to-neutral-800 dark:from-neutral-800 dark:to-neutral-900 text-lime-400 border border-lime-500/40 shadow-black/40 hover:border-lime-400'
+                                            )}
+                                        >
+                                            <Icon className={cn('w-6 h-6', item.active && 'stroke-[2.5]')} />
+                                            <span className="text-[8px] font-black uppercase tracking-wider leading-none mt-0.5">
+                                                {item.shortName}
+                                            </span>
+                                        </Link>
+                                    </div>
+                                );
+                            }
+
                             if (item.children) {
-                                const isActiveOrOpen = item.active || showMobilePrefixPopup;
+                                const groupKey = item.key!;
+                                const isOpen = mobileBranchGroup === groupKey;
+                                const isActiveOrOpen = item.active || isOpen;
                                 return (
                                     <button
-                                        key={item.key || item.name}
+                                        key={groupKey}
                                         type="button"
                                         onClick={() => {
                                             setShowMobileAccount(false);
-                                            setShowMobilePrefixPopup((prev) => !prev);
+                                            setMobileBranchGroup((prev) => (prev === groupKey ? null : groupKey));
                                         }}
-                                        aria-expanded={showMobilePrefixPopup}
+                                        aria-expanded={isOpen}
                                         className={cn(
-                                            'relative flex flex-col items-center justify-center gap-1 h-[60px] rounded-[26px] transition-all duration-200 active:scale-95',
+                                            'relative flex flex-col items-center justify-center gap-1 h-[58px] rounded-[24px] transition-all duration-200 active:scale-95',
                                             isActiveOrOpen
                                                 ? 'bg-lime-500 text-neutral-950 shadow-lg shadow-lime-500/30 font-black'
                                                 : 'text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-white'
@@ -544,11 +607,11 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                                 size={10}
                                                 className={cn(
                                                     'absolute -top-1 -right-2.5 transition-transform duration-200',
-                                                    showMobilePrefixPopup && 'rotate-180'
+                                                    isOpen && 'rotate-180'
                                                 )}
                                             />
                                         </span>
-                                        <span className="text-[10px] font-black uppercase tracking-wider truncate max-w-[64px] leading-none">
+                                        <span className="text-[9.5px] font-black uppercase tracking-wider truncate max-w-[58px] leading-none">
                                             {item.shortName}
                                         </span>
                                     </button>
@@ -559,16 +622,16 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                     key={item.name}
                                     href={item.href}
                                     prefetch
-                                    onClick={() => setShowMobilePrefixPopup(false)}
+                                    onClick={() => setMobileBranchGroup(null)}
                                     className={cn(
-                                        'relative flex flex-col items-center justify-center gap-1 h-[60px] rounded-[26px] transition-all duration-200 active:scale-95',
+                                        'relative flex flex-col items-center justify-center gap-1 h-[58px] rounded-[24px] transition-all duration-200 active:scale-95',
                                         item.active
                                             ? 'bg-lime-500 text-neutral-950 shadow-lg shadow-lime-500/30 font-black'
                                             : 'text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-white'
                                     )}
                                 >
                                     <Icon className={cn('w-5 h-5', item.active && 'stroke-[2.4]')} />
-                                    <span className="text-[10px] font-black uppercase tracking-wider truncate max-w-[64px] leading-none">
+                                    <span className="text-[9.5px] font-black uppercase tracking-wider truncate max-w-[58px] leading-none">
                                         {item.shortName}
                                     </span>
                                 </Link>
@@ -613,19 +676,22 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                     <nav className="flex-1 space-y-1.5 overflow-y-auto pr-1">
                         {navItems.map((item) => {
                             if (item.children) {
-                                const highlightParent = item.active && !isDesktopPrefixOpen;
+                                const groupKey = item.key!;
+                                const isDesktopOpen = openDesktopGroup === groupKey;
+                                const isCollapsedOpen = collapsedPopupGroup === groupKey;
+                                const highlightParent = item.active && !isDesktopOpen;
                                 return (
-                                    <div key={item.key || item.name} className="space-y-1">
+                                    <div key={groupKey} className="space-y-1">
                                         <button
                                             type="button"
                                             onClick={() => {
                                                 if (isSidebarOpen) {
-                                                    setIsDesktopPrefixOpen((prev) => !prev);
+                                                    setOpenDesktopGroup((prev) => (prev === groupKey ? null : groupKey));
                                                 } else {
-                                                    setShowCollapsedPrefixPopup((prev) => !prev);
+                                                    setCollapsedPopupGroup((prev) => (prev === groupKey ? null : groupKey));
                                                 }
                                             }}
-                                            aria-expanded={isSidebarOpen ? isDesktopPrefixOpen : showCollapsedPrefixPopup}
+                                            aria-expanded={isSidebarOpen ? isDesktopOpen : isCollapsedOpen}
                                             className={cn(
                                                 'relative w-full flex items-center justify-between px-3.5 py-3.5 rounded-md transition-all duration-200 group',
                                                 highlightParent
@@ -655,14 +721,14 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                                     size={15}
                                                     className={cn(
                                                         'flex-shrink-0 transition-transform duration-200',
-                                                        isDesktopPrefixOpen && 'rotate-180'
+                                                        isDesktopOpen && 'rotate-180'
                                                     )}
                                                 />
                                             )}
                                         </button>
 
                                         <AnimatePresence initial={false}>
-                                            {isSidebarOpen && isDesktopPrefixOpen && (
+                                            {isSidebarOpen && isDesktopOpen && (
                                                 <motion.div
                                                     initial={{ opacity: 0, height: 0 }}
                                                     animate={{ opacity: 1, height: 'auto' }}
@@ -774,18 +840,18 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                 </div>
             </aside>
 
-            {/* Mobile Bottom Bar External Branch Popup ("Prefix" -> "List Prefix" / "Prefix Tracker") */}
+            {/* Mobile Bottom Bar External Branch Popup ("Tools" / "Prefix") */}
             {typeof document !== 'undefined' &&
                 createPortal(
                     <AnimatePresence>
-                        {showMobilePrefixPopup && (
+                        {activeMobileBranch?.children && (
                             <>
                                 <motion.div
                                     initial={{ opacity: 0 }}
                                     animate={{ opacity: 1 }}
                                     exit={{ opacity: 0 }}
                                     transition={{ duration: 0.14 }}
-                                    onClick={() => setShowMobilePrefixPopup(false)}
+                                    onClick={() => setMobileBranchGroup(null)}
                                     className="lg:hidden fixed inset-0 z-[940] bg-black/40 backdrop-blur-[2px]"
                                 />
                                 <div className="lg:hidden fixed bottom-[calc(var(--v3r-dock-bottom)+5.35rem)] left-3 right-3 z-[950] flex justify-center pointer-events-none">
@@ -802,11 +868,11 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                     >
                                         <div className="flex items-center justify-between px-2 pt-0.5 pb-1 border-b border-neutral-200/70 dark:border-neutral-800/80">
                                             <span className="text-[10px] font-black uppercase tracking-[0.22em] text-lime-500">
-                                                {t('MENU CABANG • PREFIX', 'PREFIX BRANCH MENU')}
+                                                {t(`MENU CABANG • ${activeMobileBranch.name.toUpperCase()}`, `${activeMobileBranch.name.toUpperCase()} BRANCH MENU`)}
                                             </span>
                                             <button
                                                 type="button"
-                                                onClick={() => setShowMobilePrefixPopup(false)}
+                                                onClick={() => setMobileBranchGroup(null)}
                                                 aria-label={t('Tutup', 'Close')}
                                                 className="p-1 rounded-full text-neutral-400 hover:text-neutral-900 dark:hover:text-white transition-colors"
                                             >
@@ -815,14 +881,14 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                         </div>
 
                                         <div className="space-y-1.5">
-                                            {prefixChildren.map((sub) => {
+                                            {activeMobileBranch.children.map((sub) => {
                                                 const SubIcon = sub.icon;
                                                 return (
                                                     <Link
                                                         key={sub.name}
                                                         href={sub.href}
                                                         prefetch
-                                                        onClick={() => setShowMobilePrefixPopup(false)}
+                                                        onClick={() => setMobileBranchGroup(null)}
                                                         className={cn(
                                                             'flex items-center justify-between gap-3 px-3.5 py-3 rounded-2xl transition-all active:scale-[0.98]',
                                                             sub.active
@@ -884,10 +950,10 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
             {typeof document !== 'undefined' &&
                 createPortal(
                     <AnimatePresence>
-                        {!isSidebarOpen && showCollapsedPrefixPopup && (
+                        {!isSidebarOpen && activeCollapsedBranch?.children && (
                             <>
                                 <div
-                                    onClick={() => setShowCollapsedPrefixPopup(false)}
+                                    onClick={() => setCollapsedPopupGroup(null)}
                                     className="hidden lg:block fixed inset-0 z-[1090]"
                                 />
                                 <motion.div
@@ -898,16 +964,16 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                     className="hidden lg:block fixed left-[5.5rem] top-56 z-[1100] w-60 rounded-2xl bg-white/92 dark:bg-neutral-900/92 backdrop-blur-xl border border-neutral-200 dark:border-neutral-800 shadow-2xl p-2.5 space-y-1.5"
                                 >
                                     <div className="px-2 py-1 border-b border-neutral-200/70 dark:border-neutral-800 text-[10px] font-black uppercase tracking-[0.2em] text-lime-500">
-                                        {t('Menu Cabang • Prefix', 'Prefix Branch')}
+                                        {t(`Menu Cabang • ${activeCollapsedBranch.name}`, `${activeCollapsedBranch.name} Branch`)}
                                     </div>
-                                    {prefixChildren.map((sub) => {
+                                    {activeCollapsedBranch.children.map((sub) => {
                                         const SubIcon = sub.icon;
                                         return (
                                             <Link
                                                 key={sub.name}
                                                 href={sub.href}
                                                 prefetch
-                                                onClick={() => setShowCollapsedPrefixPopup(false)}
+                                                onClick={() => setCollapsedPopupGroup(null)}
                                                 className={cn(
                                                     'flex items-center justify-between px-3 py-2.5 rounded-xl transition-all',
                                                     sub.active
