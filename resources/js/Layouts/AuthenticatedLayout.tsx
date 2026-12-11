@@ -240,20 +240,16 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
         { name: t('Beranda', 'Dashboard'), shortName: t('Beranda', 'Home'), icon: LayoutDashboard, href: route('dashboard'), active: Boolean(route().current('dashboard')), badge: '' },
         { name: t('Konsol Live', 'Console'), shortName: t('Konsol', 'Live'), icon: Terminal, href: route('console'), active: Boolean(route().current('console')), badge: 'LIVE' },
         { name: t('Ambil Nomor', 'Get Number'), shortName: t('Nomor', 'Get #'), icon: Smartphone, href: route('get-number'), active: Boolean(route().current('get-number')), badge: '', isCenterOrb: true },
-        ...(isAdminUser
-            ? [
-                  {
-                      key: 'tools-group' as const,
-                      name: t('Tools', 'Tools'),
-                      shortName: t('Tools', 'Tools'),
-                      icon: Wrench,
-                      href: route('extractor'),
-                      active: isToolsRouteActive,
-                      badge: '',
-                      children: toolsChildren,
-                  },
-              ]
-            : []),
+        {
+            key: 'tools-group' as const,
+            name: t('Tools', 'Tools'),
+            shortName: t('Tools', 'Tools'),
+            icon: Wrench,
+            href: route('extractor'),
+            active: isToolsRouteActive,
+            badge: '',
+            children: toolsChildren,
+        },
         {
             key: 'prefix-group',
             name: t('Prefix', 'Prefix'),
@@ -273,8 +269,8 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
         navItems.push({ name: t('Siaran Pesan', 'Broadcast'), shortName: t('Siaran', 'Broadcast'), icon: Megaphone, href: route('announcements.index'), active: Boolean(route().current('announcements.*')), badge: '' });
     }
 
-    // Mobile dock: 5 slots for Admin (with Tools), 4 slots for non-admin
-    const mobileDockItems = navItems.slice(0, isAdminUser ? 5 : 4);
+    // Mobile dock: 5 symmetrical slots for all roles (Dashboard, Console, Get Number orb, Tools, Prefix)
+    const mobileDockItems = navItems.slice(0, 5);
     const activeMobileBranch = mobileBranchGroup ? navItems.find((i) => i.key === mobileBranchGroup) : null;
     const activeCollapsedBranch = collapsedPopupGroup ? navItems.find((i) => i.key === collapsedPopupGroup) : null;
 
@@ -434,22 +430,20 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                             </div>
 
                             <div className="space-y-1">
-                                {user?.is_admin && (
-                                    <Link
-                                        href={route('extractor')}
-                                        prefetch
-                                        onClick={() => setShowMobileAccount(false)}
-                                        className={cn(
-                                            'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
-                                            route().current('extractor')
-                                                ? 'bg-lime-500 text-neutral-950'
-                                                : 'text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
-                                        )}
-                                    >
-                                        <Database size={15} />
-                                        {t('TG Extractor', 'TG Extractor')}
-                                    </Link>
-                                )}
+                                <Link
+                                    href={route('extractor')}
+                                    prefetch
+                                    onClick={() => setShowMobileAccount(false)}
+                                    className={cn(
+                                        'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
+                                        route().current('extractor')
+                                            ? 'bg-lime-500 text-neutral-950'
+                                            : 'text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                                    )}
+                                >
+                                    <Database size={15} />
+                                    {t('TG Extractor', 'TG Extractor')}
+                                </Link>
 
                                 <Link
                                     href={route('profile.edit')}

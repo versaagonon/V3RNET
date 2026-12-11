@@ -23,7 +23,17 @@ from telethon.errors import (
     PhoneNumberInvalidError,
     SessionPasswordNeededError,
 )
-from telethon.tl.types import Channel, Chat, User
+from telethon.tl.types import (
+    Channel,
+    Chat,
+    User,
+    UserStatusEmpty,
+    UserStatusLastMonth,
+    UserStatusLastWeek,
+    UserStatusOffline,
+    UserStatusOnline,
+    UserStatusRecently,
+)
 
 DEFAULT_API_ID = int(os.getenv("TELEGRAM_API_ID", os.getenv("API_ID", "39112645")))
 DEFAULT_API_HASH = os.getenv("TELEGRAM_API_HASH", os.getenv("API_HASH", "8a59e28e2343d35ee1495b3e2c214be9")).strip()
@@ -35,6 +45,30 @@ def write_json_atomic(path: Path, payload: dict) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)
+
+
+def format_last_seen(status: object) -> str:
+    if isinstance(status, UserStatusOnline):
+        return "Online"
+    if isinstance(status, UserStatusOffline):
+        was_online = getattr(status, "was_online", None)
+        if was_online is not None:
+            return was_online.strftime("%Y-%m-%d %H:%M:%S")
+        return "Offline"
+    if isinstance(status, UserStatusRecently):
+        return "Recently"
+    if isinstance(status, UserStatusLastWeek):
+        return "Within a week"
+    if isinstance(status, UserStatusLastMonth):
+        return "Within a month"
+    if isinstance(status, UserStatusEmpty) or status is None:
+        return "Long time ago"
+    return "Long time ago"
+
+
+def sanitize_cell(value: str | None) -> str:
+    cleaned = re.sub(r"[\r\n\t]+", " ", (value or "")).strip()
+    return cleaned or "-"
 
 
 def normalize_phone(raw: str) -> str:
@@ -233,12 +267,25 @@ async def cmd_scrape(session_dir: Path) -> None:
         row_no += 1
         is_prem = bool(getattr(entity, "premium", False))
         uname = getattr(entity, "username", None)
+        last_seen = format_last_seen(getattr(entity, "status", None))
+        if getattr(entity, "mutual_contact", False):
+            mutual_status = "MUTUAL"
+        elif getattr(entity, "contact", False):
+            mutual_status = "CONTACT"
+        else:
+            mutual_status = "NON-MUTUAL"
+        full_name = sanitize_cell(
+            " ".join(p for p in (getattr(entity, "first_name", ""), getattr(entity, "last_name", "")) if p)
+        )
         row = {
             "no": row_no,
             "phone": f"+{digits}",
             "digits": digits,
             "username": f"@{uname}" if uname else "-",
             "user_id": str(entity.id),
+            "last_seen": last_seen,
+            "mutual_status": mutual_status,
+            "name": full_name,
             "is_premium": is_prem,
         }
         if not should_stop(session_dir):

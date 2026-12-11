@@ -359,24 +359,31 @@ class ExtractorController extends Controller
         $phoneTag = preg_replace('/\D+/', '', (string) ($job['phone'] ?? '')) ?: 'session';
         $filename = 'v3rnet_scraper_' . $phoneTag . '_' . date('Ymd_His') . '.txt';
 
-        return response()->streamDownload(function () use ($rows, $job) {
-            echo "V3RNET TELEGRAM EXTRACTOR RESULT\n";
-            echo 'Account: ' . ($job['phone'] ?? '-') . "\n";
-            echo 'Exported: ' . now()->format('Y-m-d H:i:s') . "\n";
-            echo 'Total: ' . count($rows) . " numbers\n";
-            echo str_repeat('=', 60) . "\n\n";
+        return response()->streamDownload(function () use ($rows) {
+            echo "No\tUser ID\tPhone Number\tUsername\tLast Seen\tPremium\tMutual Status\tName\n";
+            $idx = 0;
+            foreach ($rows as $r) {
+                $idx++;
+                $uid = preg_replace('/\s+/', '', (string) ($r['user_id'] ?? '-'));
+                $phone = trim((string) ($r['phone'] ?? '-'));
+                $rawUname = trim((string) ($r['username'] ?? '-'));
+                $uname = $rawUname === '-' ? '-' : ltrim($rawUname, '@');
+                $lastSeen = preg_replace('/[\r\n\t]+/', ' ', trim((string) ($r['last_seen'] ?? 'Long time ago'))) ?: 'Long time ago';
+                $prem = !empty($r['is_premium']) ? 'YES' : 'NO';
+                $mutual = preg_replace('/[\r\n\t]+/', ' ', trim((string) ($r['mutual_status'] ?? 'NON-MUTUAL'))) ?: 'NON-MUTUAL';
+                $name = preg_replace('/[\r\n\t]+/', ' ', trim((string) ($r['name'] ?? '-'))) ?: '-';
 
-            $prem = array_values(array_filter($rows, static fn ($r) => !empty($r['is_premium'])));
-            $reg = array_values(array_filter($rows, static fn ($r) => empty($r['is_premium'])));
-
-            echo '[PREMIUM] (' . count($prem) . ")\n";
-            foreach ($prem as $r) {
-                echo sprintf("%s | %s | ID: %s | PREMIUM\n", $r['phone'], $r['username'], $r['user_id']);
-            }
-
-            echo "\n[BIASA] (" . count($reg) . ")\n";
-            foreach ($reg as $r) {
-                echo sprintf("%s | %s | ID: %s | BIASA\n", $r['phone'], $r['username'], $r['user_id']);
+                echo sprintf(
+                    "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+                    $idx,
+                    $uid,
+                    $phone,
+                    $uname,
+                    $lastSeen,
+                    $prem,
+                    $mutual,
+                    $name
+                );
             }
         }, $filename, [
             'Content-Type' => 'text/plain; charset=UTF-8',

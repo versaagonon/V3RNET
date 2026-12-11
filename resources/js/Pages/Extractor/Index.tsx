@@ -27,6 +27,9 @@ interface ScrapedRow {
     digits: string;
     username: string;
     user_id: string;
+    last_seen?: string;
+    mutual_status?: string;
+    name?: string;
     is_premium: boolean;
 }
 
@@ -574,6 +577,7 @@ export default function ExtractorIndex() {
                                         <th className="py-2.5 px-3 sm:px-4">{t('Nomor HP', 'Phone Number')}</th>
                                         <th className="py-2.5 px-3 sm:px-4">Username</th>
                                         <th className="py-2.5 px-3 sm:px-4">ID • Status</th>
+                                        <th className="py-2.5 px-3 sm:px-4">{t('Last Seen', 'Last Seen')}</th>
                                         <th className="py-2.5 px-3 sm:px-4 text-right">{t('Salin', 'Copy')}</th>
                                     </tr>
                                 </thead>
@@ -629,6 +633,26 @@ export default function ExtractorIndex() {
                                                         </span>
                                                     )}
                                                 </div>
+                                                {row.name && row.name !== '-' && (
+                                                    <div className="text-[10px] text-neutral-500 dark:text-neutral-400 truncate max-w-[180px] mt-0.5">
+                                                        {row.name}
+                                                    </div>
+                                                )}
+                                            </td>
+                                            <td className="py-2.5 px-3 sm:px-4 whitespace-nowrap">
+                                                <span
+                                                    className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-mono font-bold ${
+                                                        row.last_seen === 'Online'
+                                                            ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                                                            : row.last_seen === 'Long time ago'
+                                                            ? 'bg-red-500/15 text-red-400 border border-red-500/30'
+                                                            : row.last_seen === 'Recently'
+                                                            ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30'
+                                                            : 'bg-neutral-200/80 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300'
+                                                    }`}
+                                                >
+                                                    {row.last_seen || 'Long time ago'}
+                                                </span>
                                             </td>
                                             <td className="py-2.5 px-3 sm:px-4 text-right">
                                                 <button
