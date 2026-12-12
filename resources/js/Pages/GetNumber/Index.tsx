@@ -411,7 +411,12 @@ export default function GetNumberIndex() {
         if (otpInFlightRef.current) return;
         otpInFlightRef.current = true;
         setOtpPolling(true);
-        const dateParam = typeof targetDate === 'string' ? targetDate : selectedDateRef.current;
+        const dateParam =
+            typeof targetDate === 'string'
+                ? targetDate
+                : isTodayRef.current
+                    ? ''
+                    : selectedDateRef.current;
         try {
             const resp = await axios.get(route('v3rnet.api.otps'), {
                 params: {

@@ -414,9 +414,37 @@ class ZenexApiService
             ? ['ok' => true, 'status' => 200, 'message' => 'Loaded from MySQL history']
             : $this->syncUpstreamOtpsToOwners();
 
+        $cutoff = now()->subMinutes(20);
+
+        // Ensure any expired pending numbers from before midnight are marked failed cleanly
+        if ($isToday) {
+            UserNumber::where('user_id', $userId)
+                ->where('is_cleared', false)
+                ->where('status', 'pending')
+                ->where('requested_at', '<', $cutoff)
+                ->whereDoesntHave('otps', static fn ($oq) => $oq->where('is_cleared', false))
+                ->update([
+                    'status' => 'failed',
+                    'error_reason' => 'OTP Timeout (>20m)',
+                ]);
+        }
+
         $numbers = UserNumber::where('user_id', $userId)
             ->where('is_cleared', false)
-            ->whereBetween('requested_at', [$dayStartUtc, $dayEndUtc])
+            ->where(function ($q) use ($dayStartUtc, $dayEndUtc, $dayStartStr, $dayEndStr, $isToday, $cutoff) {
+                $q->whereBetween('requested_at', [$dayStartUtc, $dayEndUtc]);
+                if ($isToday) {
+                    // Keep active standby (pending < 20m) numbers from just before 00:00 visible until OTP arrives or timeout
+                    $q->orWhere(function ($q2) use ($dayStartUtc, $cutoff) {
+                        $q2->where('status', 'pending')
+                            ->where('requested_at', '<', $dayStartUtc)
+                            ->where('requested_at', '>=', $cutoff);
+                    })->orWhereHas('otps', static function ($oq) use ($dayStartStr, $dayEndStr) {
+                        $oq->where('is_cleared', false)
+                            ->whereBetween('otp_created_at', [$dayStartStr, $dayEndStr]);
+                    });
+                }
+            })
             ->with(['otps' => static function ($q) use ($userId) {
                 $q->where('user_id', $userId)
                     ->where('is_cleared', false)
@@ -429,7 +457,6 @@ class ZenexApiService
             ->get();
 
         // Timeout any pending request older than 20 minutes without an OTP
-        $cutoff = now()->subMinutes(20);
         foreach ($numbers as $numRow) {
             if ($numRow->status === 'pending' && $numRow->otps->isEmpty() && $numRow->requested_at && $numRow->requested_at->lt($cutoff)) {
                 $numRow->status = 'failed';
@@ -438,9 +465,9 @@ class ZenexApiService
             }
         }
 
-        // Archived previous days hide pending/failed entries for non-admin users (showing only successful OTP numbers)
+        // Archived previous days hide failed entries for non-admin users, but keep active standby pending & successful numbers
         $visibleNumbers = (!$isToday && !$isAdmin)
-            ? $numbers->filter(static fn (UserNumber $n) => $n->status === 'success' || $n->otps->isNotEmpty())->values()
+            ? $numbers->filter(static fn (UserNumber $n) => $n->status === 'success' || $n->status === 'pending' || $n->otps->isNotEmpty())->values()
             : $numbers;
 
         $queue = $visibleNumbers->map(function (UserNumber $n) {
