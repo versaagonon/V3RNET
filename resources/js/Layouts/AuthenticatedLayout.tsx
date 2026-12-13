@@ -23,6 +23,7 @@ import {
     Megaphone,
     ShieldAlert,
     Wrench,
+    Send,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { clsx, type ClassValue } from 'clsx';
@@ -42,6 +43,12 @@ function cn(...inputs: ClassValue[]) {
 export default function Authenticated({ children, header }: PropsWithChildren<{ header?: ReactNode }>) {
     const page = usePage();
     const user = (page.props as any)?.auth?.user as any;
+    const siteLinks = (page.props as any)?.site_links || {
+        community_url: 'https://t.me/+dKKBQ4CTVvRlNjA1',
+        admin_username: 'V3rGGG',
+        admin_handle: '@V3rGGG',
+        admin_url: 'https://t.me/V3rGGG',
+    };
     const currentPath = ((page.url || '') as string).split('?')[0];
     const { t } = useLang();
     const [isSidebarOpen, setIsSidebarOpen] = useState(true);
@@ -499,6 +506,36 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                 )}
                             </div>
 
+                            <div className="pt-1.5 border-t border-neutral-200 dark:border-neutral-800 space-y-1">
+                                <a
+                                    href={siteLinks.community_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={() => setShowMobileAccount(false)}
+                                    className="flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider text-sky-500 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/25 transition-colors"
+                                >
+                                    <span className="flex items-center gap-2.5 min-w-0">
+                                        <Send size={15} className="flex-shrink-0" />
+                                        <span className="truncate">{t('Community', 'Community')}</span>
+                                    </span>
+                                    <span className="text-[9px] font-mono opacity-80">TG</span>
+                                </a>
+
+                                <a
+                                    href={siteLinks.admin_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={() => setShowMobileAccount(false)}
+                                    className="flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider text-lime-500 bg-lime-500/10 hover:bg-lime-500/20 border border-lime-500/25 transition-colors"
+                                >
+                                    <span className="flex items-center gap-2.5 min-w-0">
+                                        <Send size={15} className="flex-shrink-0" />
+                                        <span className="truncate">{t('Support Admin', 'Support Admin')}</span>
+                                    </span>
+                                    <span className="text-[9px] font-mono opacity-85 truncate max-w-[85px]">{siteLinks.admin_handle}</span>
+                                </a>
+                            </div>
+
                             <div className="pt-1.5 border-t border-neutral-200 dark:border-neutral-800 space-y-1.5">
                                 <button
                                     type="button"
@@ -828,7 +865,44 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                         })}
                     </nav>
 
-                    <div className="pt-3 border-t border-neutral-200 dark:border-neutral-900 space-y-2 flex-shrink-0">
+                    <div className="pt-3 border-t border-neutral-200 dark:border-neutral-900 space-y-1.5 flex-shrink-0">
+                        <a
+                            href={siteLinks.community_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={t('Community Group (Telegram)', 'Community Group (Telegram)')}
+                            className="flex items-center gap-3.5 px-3.5 py-2.5 w-full rounded-md text-sky-500 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/25 transition-all"
+                        >
+                            <Send className="w-4 h-4 flex-shrink-0" />
+                            {isSidebarOpen && (
+                                <span className="font-black text-[11px] uppercase tracking-wider truncate">
+                                    {t('Community', 'Community')}
+                                </span>
+                            )}
+                        </a>
+
+                        <a
+                            href={siteLinks.admin_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={t(`Support Admin (${siteLinks.admin_handle})`, `Support Admin (${siteLinks.admin_handle})`)}
+                            className="flex items-center justify-between gap-2 px-3.5 py-2.5 w-full rounded-md text-lime-500 bg-lime-500/10 hover:bg-lime-500/20 border border-lime-500/25 transition-all"
+                        >
+                            <span className="flex items-center gap-3.5 min-w-0">
+                                <Send className="w-4 h-4 flex-shrink-0" />
+                                {isSidebarOpen && (
+                                    <span className="font-black text-[11px] uppercase tracking-wider truncate">
+                                        {t('Support Admin', 'Support Admin')}
+                                    </span>
+                                )}
+                            </span>
+                            {isSidebarOpen && (
+                                <span className="text-[9px] font-mono font-bold opacity-85 truncate max-w-[78px]">
+                                    {siteLinks.admin_handle}
+                                </span>
+                            )}
+                        </a>
+
                         <Link
                             href={route('logout')}
                             method="post"

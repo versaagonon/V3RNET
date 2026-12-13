@@ -1,7 +1,7 @@
 import { useEffect, useState, FormEventHandler } from 'react';
 import GuestLayout from '@/Layouts/GuestLayout';
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
-import { User, Lock, LogIn, AlertCircle, Loader2, ShieldAlert } from 'lucide-react';
+import { User, Lock, LogIn, AlertCircle, Loader2, ShieldAlert, Send } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { useLang } from '@/lib/i18n';
@@ -14,6 +14,18 @@ export default function Login({ status, canResetPassword }: { status?: string; c
     const { t } = useLang();
     const pageProps = usePage().props as unknown as {
         banned_notice?: { reason?: string; banned_at?: string | null } | null;
+        site_links?: {
+            community_url: string;
+            admin_username: string;
+            admin_handle: string;
+            admin_url: string;
+        };
+    };
+    const siteLinks = pageProps?.site_links || {
+        community_url: 'https://t.me/+dKKBQ4CTVvRlNjA1',
+        admin_username: 'V3rGGG',
+        admin_handle: '@V3rGGG',
+        admin_url: 'https://t.me/V3rGGG',
     };
     const [bannedPopup, setBannedPopup] = useState<{ reason?: string; banned_at?: string | null } | null>(
         pageProps.banned_notice || null
@@ -164,16 +176,30 @@ export default function Login({ status, canResetPassword }: { status?: string; c
                 </button>
             </form>
 
-            <div className="text-[10px] text-center font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-widest mt-6">
-                {t('Lupa atau belum punya akun?', 'Forgot or need an account?')} <br />
-                <a
-                    href="https://t.me/V3rGGG"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-block mt-1 text-lime-600 dark:text-lime-500 hover:text-lime-400 transition-colors font-black"
-                >
-                    {t('HUBUNGI ADMIN @V3rGGG', 'CONTACT ADMIN @V3rGGG')}
-                </a>
+            <div className="mt-6 space-y-2.5">
+                <p className="text-[10px] text-center font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-widest">
+                    {t('Lupa atau belum punya akun?', 'Forgot or need an account?')}
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <a
+                        href={siteLinks.community_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-400 text-[10px] font-black uppercase tracking-wider transition-all"
+                    >
+                        <Send size={13} />
+                        {t('Groupchat Community', 'Community Group')}
+                    </a>
+                    <a
+                        href={siteLinks.admin_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-md bg-lime-500/15 hover:bg-lime-500/25 border border-lime-500/35 text-lime-500 text-[10px] font-black uppercase tracking-wider transition-all"
+                    >
+                        <Send size={13} />
+                        {t(`Admin ${siteLinks.admin_handle}`, `Admin ${siteLinks.admin_handle}`)}
+                    </a>
+                </div>
             </div>
 
             {bannedPopup && (
@@ -209,12 +235,12 @@ export default function Login({ status, canResetPassword }: { status?: string; c
                         </div>
                         <div className="flex flex-col sm:flex-row gap-2 pt-1">
                             <a
-                                href="https://t.me/V3rGGG"
+                                href={siteLinks.admin_url}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="flex-1 py-2.5 px-4 rounded-xl bg-lime-500 hover:bg-lime-400 text-neutral-950 text-xs font-black uppercase tracking-wider transition-all"
                             >
-                                {t('Hubungi Admin @V3rGGG', 'Contact Admin @V3rGGG')}
+                                {t(`Hubungi Admin ${siteLinks.admin_handle}`, `Contact Admin ${siteLinks.admin_handle}`)}
                             </a>
                             <button
                                 type="button"

@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Http\Controllers\BroadcastMessageController;
+use App\Support\SiteSettings;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -54,6 +55,7 @@ class HandleInertiaRequests extends Middleware
             'banned_notice' => fn () => $request->session()->get('banned_notice'),
             'notifications' => fn () => BroadcastMessageController::buildPayloadForUser($user),
             'detected_lang' => fn () => self::detectPreferredLang($request),
+            'site_links' => fn () => SiteSettings::all(),
         ];
     }
 

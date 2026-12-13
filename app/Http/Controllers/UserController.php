@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use App\Models\UserNumber;
 use App\Models\UserOtp;
+use App\Support\SiteSettings;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -315,6 +316,21 @@ class UserController extends Controller
                 UserOtp::whereIn('id', $chunk)->delete();
             }
         }
+    }
+
+    public function updateSiteLinks(Request $request)
+    {
+        $validated = $request->validate([
+            'community_url' => 'required|string|max:255',
+            'admin_username' => 'required|string|max:255',
+        ]);
+
+        SiteSettings::save(
+            $validated['community_url'],
+            $validated['admin_username']
+        );
+
+        return back();
     }
 
     private function normalizeUsername(mixed $raw): ?string

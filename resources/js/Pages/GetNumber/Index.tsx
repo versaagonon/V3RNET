@@ -90,7 +90,9 @@ interface UnifiedNumberRow {
     is_local_queue: boolean;
 }
 
-const MAX_BULK_ITEMS = 5;
+const MAX_BULK_ITEMS_USER = 5;
+const MAX_BULK_ITEMS_ADMIN = 10;
+const BULK_DELAY_MS = 2000;
 
 const LEGACY_STORAGE_KEYS = [
     'v3rnet_number_queue_v1',
@@ -206,12 +208,12 @@ export default function GetNumberIndex() {
     const pageProps = usePage().props as any;
     const { prefillRange, initialOtps } = pageProps;
     const isAdmin = Boolean(pageProps?.auth?.user?.is_admin);
+    const maxBulkItems = isAdmin ? MAX_BULK_ITEMS_ADMIN : MAX_BULK_ITEMS_USER;
     const { t } = useLang();
 
     const [inputMode, setInputMode] = useState<'single' | 'bulk'>('single');
     const [rangeInput, setRangeInput] = useState<string>(prefillRange || '');
     const [bulkInput, setBulkInput] = useState<string>('');
-    const [bulkDelayMs, setBulkDelayMs] = useState<number>(2000);
     const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
     const [provisioning, setProvisioning] = useState<boolean>(false);
     const [provError, setProvError] = useState<string>('');
@@ -640,16 +642,16 @@ export default function GetNumberIndex() {
             setProvError(t('Masukkan minimal 1 prefix/nomor pada mode Bulk.', 'Enter at least 1 prefix/number in Bulk mode.'));
             return;
         }
-        if (targets.length > MAX_BULK_ITEMS) {
+        if (targets.length > maxBulkItems) {
             const limitMsg = t(
-                `Maksimal ${MAX_BULK_ITEMS} nomor/prefix dalam sekali Bulk (terdeteksi ${targets.length}).`,
-                `Maximum ${MAX_BULK_ITEMS} numbers/prefixes per Bulk (detected ${targets.length}).`
+                `Maksimal ${maxBulkItems} nomor/prefix dalam sekali Bulk (terdeteksi ${targets.length}).`,
+                `Maximum ${maxBulkItems} numbers/prefixes per Bulk (detected ${targets.length}).`
             );
             setProvError(limitMsg);
             pushToast({
                 type: 'error',
                 title: t('Batas Bulk', 'Bulk Limit Exceeded'),
-                subtitle: `${targets.length} / ${MAX_BULK_ITEMS}`,
+                subtitle: `${targets.length} / ${maxBulkItems}`,
                 detail: limitMsg,
                 durationMs: 4500,
             });
@@ -664,8 +666,8 @@ export default function GetNumberIndex() {
                 const ok = await provisionSingleRange(targets[i]);
                 if (ok) okCount++;
                 setBulkProgress({ done: i + 1, total: targets.length });
-                if (i < targets.length - 1 && bulkDelayMs > 0) {
-                    await new Promise((r) => setTimeout(r, bulkDelayMs));
+                if (i < targets.length - 1) {
+                    await new Promise((r) => setTimeout(r, BULK_DELAY_MS));
                 }
             }
             if (okCount === 0) {
@@ -845,7 +847,7 @@ export default function GetNumberIndex() {
     ];
 
     const bulkTargets = useMemo(() => parseBulkRanges(bulkInput), [bulkInput]);
-    const isBulkOverLimit = bulkTargets.length > MAX_BULK_ITEMS;
+    const isBulkOverLimit = bulkTargets.length > maxBulkItems;
 
     return (
         <>
@@ -924,7 +926,10 @@ export default function GetNumberIndex() {
                             <div>
                                 <div className="flex items-center justify-between mb-2">
                                     <label className="block text-[10px] font-black uppercase tracking-widest text-neutral-500">
-                                        {t('Daftar Prefix / Nomor (Maks 5 • 1 per baris atau pisah koma)', 'Prefix / Number List (Max 5 • 1 per line or comma)')}
+                                        {t(
+                                            `Daftar Prefix / Nomor (Maks ${maxBulkItems} • 1 per baris atau pisah koma)`,
+                                            `Prefix / Number List (Max ${maxBulkItems} • 1 per line or comma)`
+                                        )}
                                     </label>
                                     <span
                                         className={`text-[10px] font-black px-2 py-0.5 rounded ${isBulkOverLimit
@@ -932,7 +937,7 @@ export default function GetNumberIndex() {
                                                 : 'bg-lime-500/15 text-lime-500'
                                             }`}
                                     >
-                                        {bulkTargets.length} / {MAX_BULK_ITEMS} {t('item', 'items')}
+                                        {bulkTargets.length} / {maxBulkItems} {t('item', 'items')}
                                     </span>
                                 </div>
                                 <textarea
@@ -946,26 +951,6 @@ export default function GetNumberIndex() {
                                     className="w-full px-4 py-3 rounded-md bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 font-mono text-xs font-bold focus:ring-2 focus:ring-lime-500 outline-none resize-y"
                                     required
                                 />
-                                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px]">
-                                    <span className="font-black uppercase tracking-wider text-neutral-500">
-                                        {t('Jeda anti-limit per nomor:', 'Anti-limit delay per item:')}
-                                    </span>
-                                    <div className="inline-flex items-center gap-1">
-                                        {[200, 500, 1000, 2000].map((ms) => (
-                                            <button
-                                                key={ms}
-                                                type="button"
-                                                onClick={() => setBulkDelayMs(ms)}
-                                                className={`px-2 py-1 rounded font-black border transition-colors ${bulkDelayMs === ms
-                                                        ? 'bg-lime-500 text-neutral-950 border-lime-500'
-                                                        : 'bg-neutral-100 dark:bg-neutral-950 border-neutral-200 dark:border-neutral-800 text-neutral-400 hover:text-neutral-200'
-                                                    }`}
-                                            >
-                                                {ms >= 1000 ? `${ms / 1000}s` : `${ms}ms`}
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
                             </div>
                         )}
 

@@ -1,5 +1,5 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, useForm, router } from '@inertiajs/react';
+import { Head, useForm, usePage, router } from '@inertiajs/react';
 import { useState, ReactNode } from 'react';
 import {
  Users,
@@ -42,8 +42,52 @@ interface UserStats {
 
 export default function Index({ users, stats }: { users: any[]; stats?: UserStats }) {
  const { t } = useLang();
+ const pageProps = usePage().props as any;
+ const siteLinks = pageProps?.site_links || {
+  community_url: 'https://t.me/+dKKBQ4CTVvRlNjA1',
+  admin_username: 'V3rGGG',
+  admin_handle: '@V3rGGG',
+  admin_url: 'https://t.me/V3rGGG',
+ };
  const [showModal, setShowModal] = useState(false);
  const [editingUser, setEditingUser] = useState<any>(null);
+ const [savingLinks, setSavingLinks] = useState(false);
+ const [communityUrlInput, setCommunityUrlInput] = useState<string>(siteLinks.community_url || 'https://t.me/+dKKBQ4CTVvRlNjA1');
+ const [adminUsernameInput, setAdminUsernameInput] = useState<string>(siteLinks.admin_handle || '@V3rGGG');
+
+ const saveSiteLinks = (e: React.FormEvent) => {
+  e.preventDefault();
+  if (savingLinks) return;
+  setSavingLinks(true);
+  router.patch(
+   route('site-links.update'),
+   {
+    community_url: communityUrlInput,
+    admin_username: adminUsernameInput,
+   },
+   {
+    preserveScroll: true,
+    onSuccess: () => {
+     Swal.fire({
+      title: t('LINK TERSIMPAN', 'LINKS UPDATED'),
+      text: t('Link Groupchat Community & Support Admin berhasil diperbarui.', 'Community Groupchat & Admin Support links updated.'),
+      icon: 'success',
+      background: '#0a0a0a',
+      color: '#54cb00',
+      confirmButtonText: 'OK',
+      buttonsStyling: false,
+      customClass: {
+       popup: 'rounded-md border-2 border-[#54cb00ff] shadow-[0_0_40px_rgba(84,203,0,0.3)] backdrop-blur-xl',
+       title: 'font-black tracking-tighter uppercase italic',
+       confirmButton: 'px-8 py-3 bg-[#54cb00] text-white rounded-md font-black text-[10px] tracking-[0.2em] uppercase hover:bg-[#45a600] transition-all m-3',
+       htmlContainer: 'text-[10px] font-bold uppercase tracking-widest text-neutral-400',
+      },
+     });
+    },
+    onFinish: () => setSavingLinks(false),
+   }
+  );
+ };
 
  const { data, setData, post, patch, processing, errors, reset, clearErrors } = useForm({
  name: '',
@@ -255,6 +299,45 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  </div>
  </div>
  )}
+
+ <div className="mb-6 sm:mb-8 p-4 sm:p-5 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
+  <form onSubmit={saveSiteLinks} className="flex flex-col lg:flex-row lg:items-end gap-3.5">
+   <div className="flex-1 min-w-0">
+    <label className="block text-[10px] font-black uppercase tracking-widest text-neutral-500 mb-1.5">
+     {t('Link Groupchat Community (Telegram)', 'Community Groupchat URL (Telegram)')}
+    </label>
+    <input
+     type="text"
+     value={communityUrlInput}
+     onChange={(e) => setCommunityUrlInput(e.target.value)}
+     placeholder="https://t.me/+dKKBQ4CTVvRlNjA1"
+     className="w-full px-3.5 py-2.5 rounded-md bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-xs font-mono font-bold text-neutral-900 dark:text-white focus:ring-2 focus:ring-lime-500 outline-none"
+     required
+    />
+   </div>
+   <div className="flex-1 min-w-0">
+    <label className="block text-[10px] font-black uppercase tracking-widest text-neutral-500 mb-1.5">
+     {t('Username / Link Support Admin (Telegram)', 'Support Admin Username / URL (Telegram)')}
+    </label>
+    <input
+     type="text"
+     value={adminUsernameInput}
+     onChange={(e) => setAdminUsernameInput(e.target.value)}
+     placeholder="@V3rGGG"
+     className="w-full px-3.5 py-2.5 rounded-md bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-xs font-mono font-bold text-neutral-900 dark:text-white focus:ring-2 focus:ring-lime-500 outline-none"
+     required
+    />
+   </div>
+   <button
+    type="submit"
+    disabled={savingLinks}
+    className="px-5 py-2.5 bg-lime-500 hover:bg-lime-400 text-neutral-950 rounded-md font-black text-[10px] tracking-[0.18em] uppercase transition-all flex items-center justify-center gap-2 disabled:opacity-60 flex-shrink-0"
+   >
+    {savingLinks ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
+    {t('Simpan Link Telegram', 'Save Telegram Links')}
+   </button>
+  </form>
+ </div>
 
  <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-8">
  <div className="flex items-center gap-4">

@@ -114,6 +114,7 @@ Route::middleware(['auth', 'verified', 'check.expiry'])->group(function () {
             ->name('v3rnet.api.prefix-analytics');
 
         Route::resource('users', UserController::class);
+        Route::patch('/site-links', [UserController::class, 'updateSiteLinks'])->name('site-links.update');
         Route::get('/announcements', [BroadcastMessageController::class, 'index'])->name('announcements.index');
         Route::post('/announcements', [BroadcastMessageController::class, 'store'])
             ->middleware('throttle:20,1')
