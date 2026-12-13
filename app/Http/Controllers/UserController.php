@@ -32,6 +32,17 @@ class UserController extends Controller
         $totalSuccess = UserNumber::where('status', 'success')->count();
         $totalOtps = UserOtp::count();
 
+        $todayStartUtc = now('Asia/Jakarta')->startOfDay()->utc();
+        $todayStartStr = $todayStartUtc->format('Y-m-d H:i:s');
+        $todayRequests = UserNumber::where('requested_at', '>=', $todayStartUtc)->count();
+        $todaySuccess = UserNumber::where('status', 'success')
+            ->where('requested_at', '>=', $todayStartUtc)
+            ->count();
+        $todayOtps = UserOtp::where(function ($q) use ($todayStartUtc, $todayStartStr) {
+            $q->where('otp_created_at', '>=', $todayStartStr)
+                ->orWhere('created_at', '>=', $todayStartUtc);
+        })->count();
+
         $users = User::where('id', '!=', auth()->id())
             ->select(['id', 'name', 'username', 'email', 'phone_number', 'avatar_path', 'is_admin', 'role', 'expired_at', 'is_banned', 'banned_at', 'ban_reason', 'created_at'])
             ->withCount([
@@ -53,6 +64,9 @@ class UserController extends Controller
                 'total_requests' => $totalRequests,
                 'total_success' => $totalSuccess,
                 'total_otps' => $totalOtps,
+                'today_requests' => $todayRequests,
+                'today_success' => $todaySuccess,
+                'today_otps' => $todayOtps,
             ],
         ]);
     }

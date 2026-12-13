@@ -97,6 +97,8 @@ export default function ExtractorIndex() {
     const [currentPage, setCurrentPage] = useState<number>(1);
     const [finishModalOpen, setFinishModalOpen] = useState<boolean>(false);
     const [finishing, setFinishing] = useState<boolean>(false);
+    const [downloading, setDownloading] = useState<boolean>(false);
+    const [downloadBytes, setDownloadBytes] = useState<number>(0);
     const lastRowNoRef = useRef<number>(
         pageProps.initialJob?.rows?.length
             ? pageProps.initialJob.rows[pageProps.initialJob.rows.length - 1].no
@@ -227,8 +229,68 @@ export default function ExtractorIndex() {
         }
     };
 
-    const handleDownload = () => {
-        window.location.href = route('v3rnet.api.extractor.download');
+    const formatDownloadSize = (bytes: number): string => {
+        if (bytes < 1024) return `${bytes} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    };
+
+    const handleDownload = async () => {
+        if (downloading || rows.length === 0) return;
+        setDownloading(true);
+        setDownloadBytes(0);
+        setErrorMsg('');
+        try {
+            const resp = await fetch(route('v3rnet.api.extractor.download'), {
+                credentials: 'same-origin',
+            });
+            if (!resp.ok) {
+                throw new Error(t('Gagal mengunduh file.', 'Failed to download file.'));
+            }
+            const disp = resp.headers.get('content-disposition') || '';
+            const match = disp.match(/filename="?([^";]+)"?/i);
+            const filename = match?.[1] || `v3rnet_scraper_${Date.now()}.txt`;
+
+            const chunks: BlobPart[] = [];
+            let received = 0;
+            if (resp.body) {
+                const reader = resp.body.getReader();
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    if (value) {
+                        chunks.push(value);
+                        received += value.byteLength;
+                        setDownloadBytes(received);
+                    }
+                }
+            } else {
+                const blobFallback = await resp.blob();
+                chunks.push(blobFallback);
+                received = blobFallback.size;
+                setDownloadBytes(received);
+            }
+
+            const blob = new Blob(chunks, { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 2500);
+            setStatusNotice(
+                t(
+                    `File ${filename} (${formatDownloadSize(received)}) berhasil diunduh.`,
+                    `File ${filename} (${formatDownloadSize(received)}) downloaded.`
+                )
+            );
+        } catch (err: any) {
+            setErrorMsg(err?.message || t('Gagal mengunduh file.', 'Failed to download file.'));
+        } finally {
+            setDownloading(false);
+        }
     };
 
     const handleFinishSession = async () => {
@@ -482,11 +544,17 @@ export default function ExtractorIndex() {
                             <button
                                 type="button"
                                 onClick={handleDownload}
-                                disabled={rows.length === 0}
+                                disabled={rows.length === 0 || downloading}
                                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-neutral-900 dark:text-white text-xs font-black uppercase tracking-wider transition-all disabled:opacity-50"
                             >
-                                <Download size={14} className="text-lime-500" />
-                                {t('Download TXT', 'Download TXT')} ({rows.length})
+                                {downloading ? (
+                                    <Loader2 size={14} className="text-lime-500 animate-spin" />
+                                ) : (
+                                    <Download size={14} className="text-lime-500" />
+                                )}
+                                {downloading
+                                    ? `${t('Mengunduh...', 'Downloading...')} ${downloadBytes > 0 ? `(${formatDownloadSize(downloadBytes)})` : ''}`
+                                    : `${t('Download TXT', 'Download TXT')} (${rows.length})`}
                             </button>
 
                             <button

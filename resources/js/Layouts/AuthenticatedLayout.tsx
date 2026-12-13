@@ -432,7 +432,8 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                             <div className="space-y-1">
                                 <Link
                                     href={route('extractor')}
-                                    prefetch
+                                    prefetch={['mount', 'hover']}
+                                    cacheFor="30s"
                                     onClick={() => setShowMobileAccount(false)}
                                     className={cn(
                                         'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
@@ -447,7 +448,8 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
 
                                 <Link
                                     href={route('profile.edit')}
-                                    prefetch
+                                    prefetch={['mount', 'hover']}
+                                    cacheFor="30s"
                                     onClick={() => setShowMobileAccount(false)}
                                     className={cn(
                                         'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
@@ -464,7 +466,8 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                     <>
                                         <Link
                                             href={route('users.index')}
-                                            prefetch
+                                            prefetch={['mount', 'hover']}
+                                    cacheFor="30s"
                                             onClick={() => setShowMobileAccount(false)}
                                             className={cn(
                                                 'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
@@ -479,7 +482,8 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
 
                                         <Link
                                             href={route('announcements.index')}
-                                            prefetch
+                                            prefetch={['mount', 'hover']}
+                                    cacheFor="30s"
                                             onClick={() => setShowMobileAccount(false)}
                                             className={cn(
                                                 'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
@@ -557,7 +561,8 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                     <div key={item.name} className="relative flex flex-col items-center justify-center">
                                         <Link
                                             href={item.href}
-                                            prefetch
+                                            prefetch={['mount', 'hover']}
+                                    cacheFor="30s"
                                             onClick={() => setMobileBranchGroup(null)}
                                             className={cn(
                                                 '-mt-6 flex flex-col items-center justify-center w-[62px] h-[62px] rounded-full transition-all duration-200 active:scale-95 ring-4 ring-white/95 dark:ring-neutral-950/95 shadow-xl',
@@ -615,7 +620,8 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                 <Link
                                     key={item.name}
                                     href={item.href}
-                                    prefetch
+                                    prefetch={['mount', 'hover']}
+                                    cacheFor="30s"
                                     onClick={() => setMobileBranchGroup(null)}
                                     className={cn(
                                         'relative flex flex-col items-center justify-center gap-1 h-[58px] rounded-[24px] transition-all duration-200 active:scale-95',
@@ -736,7 +742,8 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                                             <Link
                                                                 key={sub.name}
                                                                 href={sub.href}
-                                                                prefetch
+                                                                prefetch={['mount', 'hover']}
+                                    cacheFor="30s"
                                                                 className={cn(
                                                                     'flex items-center justify-between px-3 py-2.5 rounded-md transition-all duration-200',
                                                                     sub.active
@@ -776,7 +783,8 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                 <Link
                                     key={item.name}
                                     href={item.href}
-                                    prefetch
+                                    prefetch={['mount', 'hover']}
+                                    cacheFor="30s"
                                     className={cn(
                                         'relative flex items-center justify-between px-3.5 py-3.5 rounded-md transition-all duration-200 group',
                                         item.active
@@ -881,7 +889,8 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                                     <Link
                                                         key={sub.name}
                                                         href={sub.href}
-                                                        prefetch
+                                                        prefetch={['mount', 'hover']}
+                                    cacheFor="30s"
                                                         onClick={() => setMobileBranchGroup(null)}
                                                         className={cn(
                                                             'flex items-center justify-between gap-3 px-3.5 py-3 rounded-2xl transition-all active:scale-[0.98]',
@@ -966,7 +975,8 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                             <Link
                                                 key={sub.name}
                                                 href={sub.href}
-                                                prefetch
+                                                prefetch={['mount', 'hover']}
+                                    cacheFor="30s"
                                                 onClick={() => setCollapsedPopupGroup(null)}
                                                 className={cn(
                                                     'flex items-center justify-between px-3 py-2.5 rounded-xl transition-all',

@@ -355,14 +355,31 @@ class ExtractorController extends Controller
             return response()->json(['ok' => false, 'message' => 'Data tidak ditemukan.'], 404);
         }
 
-        $rows = $this->readResults($sessionDir, 0);
+        $resultsPath = $sessionDir . DIRECTORY_SEPARATOR . 'results.jsonl';
+        if (!File::exists($resultsPath)) {
+            return response()->json(['ok' => false, 'message' => 'Belum ada data hasil scrape.'], 404);
+        }
+
         $phoneTag = preg_replace('/\D+/', '', (string) ($job['phone'] ?? '')) ?: 'session';
         $filename = 'v3rnet_scraper_' . $phoneTag . '_' . date('Ymd_His') . '.txt';
 
-        return response()->streamDownload(function () use ($rows) {
+        return response()->streamDownload(function () use ($resultsPath) {
             echo "No\tUser ID\tPhone Number\tUsername\tLast Seen\tPremium\tMutual Status\tName\n";
+            $fh = @fopen($resultsPath, 'r');
+            if (!$fh) {
+                return;
+            }
             $idx = 0;
-            foreach ($rows as $r) {
+            $buf = '';
+            while (($line = fgets($fh)) !== false) {
+                $trimmed = trim($line);
+                if ($trimmed === '') {
+                    continue;
+                }
+                $r = json_decode($trimmed, true);
+                if (!is_array($r)) {
+                    continue;
+                }
                 $idx++;
                 $uid = preg_replace('/\s+/', '', (string) ($r['user_id'] ?? '-'));
                 $phone = trim((string) ($r['phone'] ?? '-'));
@@ -373,7 +390,7 @@ class ExtractorController extends Controller
                 $mutual = preg_replace('/[\r\n\t]+/', ' ', trim((string) ($r['mutual_status'] ?? 'NON-MUTUAL'))) ?: 'NON-MUTUAL';
                 $name = preg_replace('/[\r\n\t]+/', ' ', trim((string) ($r['name'] ?? '-'))) ?: '-';
 
-                echo sprintf(
+                $buf .= sprintf(
                     "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
                     $idx,
                     $uid,
@@ -384,9 +401,28 @@ class ExtractorController extends Controller
                     $mutual,
                     $name
                 );
+
+                if (($idx % 250) === 0) {
+                    echo $buf;
+                    $buf = '';
+                    if (function_exists('ob_flush')) {
+                        @ob_flush();
+                    }
+                    flush();
+                }
             }
+            if ($buf !== '') {
+                echo $buf;
+            }
+            fclose($fh);
+            if (function_exists('ob_flush')) {
+                @ob_flush();
+            }
+            flush();
         }, $filename, [
             'Content-Type' => 'text/plain; charset=UTF-8',
+            'X-Accel-Buffering' => 'no',
+            'Cache-Control' => 'no-store, no-cache',
         ]);
     }
 

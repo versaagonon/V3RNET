@@ -35,6 +35,9 @@ interface UserStats {
  total_requests: number;
  total_success: number;
  total_otps: number;
+ today_requests?: number;
+ today_success?: number;
+ today_otps?: number;
 }
 
 export default function Index({ users, stats }: { users: any[]; stats?: UserStats }) {
@@ -165,8 +168,8 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
    </div>
 
  {stats && (
- <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 sm:gap-5 mb-6 sm:mb-8">
- <div className="p-4 sm:p-6 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-lime-500/40 transition-all min-w-0">
+ <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 sm:gap-4 mb-6 sm:mb-8">
+ <div className="p-4 sm:p-5 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-lime-500/40 transition-all min-w-0">
  <div className="flex items-center justify-between mb-3">
  <div className="w-10 h-10 rounded-md bg-lime-500/10 border border-lime-500/20 flex items-center justify-center text-lime-500">
  <Users size={20} />
@@ -183,7 +186,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  </p>
  </div>
 
- <div className="p-4 sm:p-6 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-cyan-500/40 transition-all min-w-0">
+ <div className="p-4 sm:p-5 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-cyan-500/40 transition-all min-w-0">
  <div className="flex items-center justify-between mb-3">
  <div className="w-10 h-10 rounded-md bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
  <Zap size={20} />
@@ -200,7 +203,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  </p>
  </div>
 
- <div className="p-4 sm:p-6 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-emerald-500/40 transition-all min-w-0">
+ <div className="p-4 sm:p-5 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-emerald-500/40 transition-all min-w-0">
  <div className="flex items-center justify-between mb-3">
  <div className="w-10 h-10 rounded-md bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
  <CheckCircle2 size={20} />
@@ -214,6 +217,40 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  </p>
  <p className="text-3xl font-black italic tracking-tighter text-emerald-400">
  {stats.total_success.toLocaleString()}
+ </p>
+ </div>
+
+ <div className="p-4 sm:p-5 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-amber-500/40 transition-all min-w-0">
+ <div className="flex items-center justify-between mb-3">
+ <div className="w-10 h-10 rounded-md bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+ <Clock size={20} />
+ </div>
+ <span className="px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-400 text-[10px] font-black uppercase tracking-wider">
+ {t('Hari Ini (WIB)', 'Today (WIB)')}
+ </span>
+ </div>
+ <p className="text-[10px] font-black uppercase tracking-widest text-neutral-500 mb-1">
+ {t('Total Request Hari Ini', 'Today Requests')}
+ </p>
+ <p className="text-3xl font-black italic tracking-tighter text-amber-400">
+ {(stats.today_requests ?? 0).toLocaleString()}
+ </p>
+ </div>
+
+ <div className="p-4 sm:p-5 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-lime-500/40 transition-all min-w-0">
+ <div className="flex items-center justify-between mb-3">
+ <div className="w-10 h-10 rounded-md bg-lime-500/10 border border-lime-500/20 flex items-center justify-center text-lime-500">
+ <CheckCircle2 size={20} />
+ </div>
+ <span className="px-2.5 py-1 rounded-full bg-lime-500/10 text-lime-500 text-[10px] font-black uppercase tracking-wider">
+ {(stats.today_requests ?? 0) > 0 ? Math.round(((stats.today_success ?? 0) / (stats.today_requests ?? 1)) * 100) : 0}% • {stats.today_otps ?? 0} OTP
+ </span>
+ </div>
+ <p className="text-[10px] font-black uppercase tracking-widest text-neutral-500 mb-1">
+ {t('OTP Success Hari Ini', 'Today OTP Success')}
+ </p>
+ <p className="text-3xl font-black italic tracking-tighter text-lime-500">
+ {(stats.today_success ?? 0).toLocaleString()}
  </p>
  </div>
  </div>

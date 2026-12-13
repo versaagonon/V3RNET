@@ -53,37 +53,47 @@ class HandleInertiaRequests extends Middleware
             ],
             'banned_notice' => fn () => $request->session()->get('banned_notice'),
             'notifications' => fn () => BroadcastMessageController::buildPayloadForUser($user),
-            'detected_lang' => self::detectPreferredLang($request),
+            'detected_lang' => fn () => self::detectPreferredLang($request),
         ];
     }
 
     public static function detectPreferredLang(Request $request): string
     {
+        if ($request->hasSession()) {
+            $sessLang = $request->session()->get('v3rnet_detected_lang');
+            if (is_string($sessLang) && in_array($sessLang, ['id', 'en', 'zh'], true)) {
+                return $sessLang;
+            }
+        }
+
+        $resolved = 'id';
         $country = self::resolveCountryCode($request);
         if ($country !== null) {
             if (in_array($country, ['CN', 'HK', 'TW', 'MO'], true)) {
-                return 'zh';
+                $resolved = 'zh';
+            } elseif ($country === 'ID') {
+                $resolved = 'id';
+            } else {
+                $resolved = 'en';
             }
-            if ($country === 'ID') {
-                return 'id';
-            }
-            return 'en';
-        }
-
-        $accept = strtolower((string) $request->header('Accept-Language', ''));
-        if ($accept !== '') {
-            if (preg_match('/\bzh(?:-[a-z]+)?\b/', $accept)) {
-                return 'zh';
-            }
-            if (preg_match('/\bid(?:-[a-z]+)?\b/', $accept)) {
-                return 'id';
-            }
-            if (preg_match('/\ben(?:-[a-z]+)?\b/', $accept)) {
-                return 'en';
+        } else {
+            $accept = strtolower((string) $request->header('Accept-Language', ''));
+            if ($accept !== '') {
+                if (preg_match('/\bzh(?:-[a-z]+)?\b/', $accept)) {
+                    $resolved = 'zh';
+                } elseif (preg_match('/\bid(?:-[a-z]+)?\b/', $accept)) {
+                    $resolved = 'id';
+                } elseif (preg_match('/\ben(?:-[a-z]+)?\b/', $accept)) {
+                    $resolved = 'en';
+                }
             }
         }
 
-        return 'id';
+        if ($request->hasSession()) {
+            $request->session()->put('v3rnet_detected_lang', $resolved);
+        }
+
+        return $resolved;
     }
 
     private static function resolveCountryCode(Request $request): ?string
@@ -107,7 +117,7 @@ class HandleInertiaRequests extends Middleware
         }
 
         try {
-            $resp = Http::connectTimeout(1)->timeout(1.5)->get("https://ipwho.is/{$ip}", [
+            $resp = Http::connectTimeout(1)->timeout(1.2)->get("https://ipwho.is/{$ip}", [
                 'fields' => 'success,country_code',
             ]);
             if ($resp->successful()) {
@@ -121,7 +131,7 @@ class HandleInertiaRequests extends Middleware
             // Never delay page load if Geo-IP endpoint is unreachable
         }
 
-        Cache::put($cacheKey, '', now()->addMinutes(10));
+        Cache::put($cacheKey, '', now()->addMinutes(30));
         return null;
     }
 }
