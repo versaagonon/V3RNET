@@ -1,6 +1,6 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, useForm, usePage, router } from '@inertiajs/react';
-import { useState, ReactNode } from 'react';
+import { useState, useMemo, ReactNode } from 'react';
 import {
  Users,
  Plus,
@@ -18,6 +18,9 @@ import {
  CheckCircle2,
  AtSign,
  Crown,
+ Search,
+ Copy,
+ Check,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { clsx, type ClassValue } from 'clsx';
@@ -51,6 +54,38 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  };
  const [showModal, setShowModal] = useState(false);
  const [editingUser, setEditingUser] = useState<any>(null);
+ const [userSearch, setUserSearch] = useState('');
+ const [createdCreds, setCreatedCreds] = useState<{
+  name: string;
+  username: string;
+  email: string;
+  password: string;
+  role: string;
+  duration: string;
+ } | null>(null);
+ const [copiedCreds, setCopiedCreds] = useState(false);
+
+ const filteredUsers = useMemo(() => {
+  const q = userSearch.trim().toLowerCase();
+  if (!q) return users;
+  const qNoAt = q.replace(/^@/, '');
+  return users.filter((u) => {
+   const name = String(u.name || '').toLowerCase();
+   const uname = String(u.username || '').toLowerCase();
+   const email = String(u.email || '').toLowerCase();
+   const phone = String(u.phone_number || '').toLowerCase();
+   const role = u.is_admin ? 'admin' : u.role === 'vvip' ? 'vvip' : 'user';
+   const banTag = u.is_banned ? 'banned' : '';
+   return (
+    name.includes(q) ||
+    uname.includes(qNoAt) ||
+    email.includes(q) ||
+    phone.includes(q) ||
+    role.includes(q) ||
+    banTag.includes(q)
+   );
+  });
+ }, [users, userSearch]);
  const [savingLinks, setSavingLinks] = useState(false);
  const [communityUrlInput, setCommunityUrlInput] = useState<string>(siteLinks.community_url || 'https://t.me/+dKKBQ4CTVvRlNjA1');
  const [adminUsernameInput, setAdminUsernameInput] = useState<string>(siteLinks.admin_handle || '@V3rGGG');
@@ -155,26 +190,22 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  }
  });
  } else {
- post(route('users.store'), {
- onSuccess: () => {
- setShowModal(false);
- Swal.fire({
- title: t('AKSES DIBERIKAN', 'ACCESS GRANTED'),
- text: t('Pengguna baru berhasil ditambahkan ke sistem.', 'New user initialized in the system.'),
- icon: 'success',
- background: '#0a0a0a',
- color: '#54cb00',
- confirmButtonText: t('KONFIRMASI', 'CONFIRM ACCESS'),
- buttonsStyling: false,
- customClass: {
- popup: 'rounded-md border-2 border-[#54cb00ff] shadow-[0_0_60px_rgba(84,203,0,0.4)] backdrop-blur-xl',
- title: 'font-black tracking-tighter uppercase italic text-2xl',
- confirmButton: 'px-12 py-5 bg-[#54cb00] text-white rounded-md font-black text-[10px] tracking-[0.3em] uppercase hover:bg-[#45a600] hover:scale-105 active:scale-95 transition-all m-6 shadow-xl shadow-[0_0_30px_rgba(84,203,0,0.4)]',
- htmlContainer: 'text-[10px] font-bold uppercase tracking-[0.2em] text-neutral-400'
- }
- });
- }
- });
+  const snapshot = {
+   name: data.name,
+   username: data.username,
+   email: data.email,
+   password: data.password,
+   role: data.role,
+   duration: data.duration,
+  };
+  post(route('users.store'), {
+   onSuccess: () => {
+    setShowModal(false);
+    setCopiedCreds(false);
+    setCreatedCreds(snapshot);
+    reset();
+   },
+  });
  }
  };
 
@@ -359,10 +390,36 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  </button>
  </div>
 
+ <div className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+  <div className="relative flex-1 max-w-md">
+   <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+   <input
+    type="text"
+    value={userSearch}
+    onChange={(e) => setUserSearch(e.target.value)}
+    placeholder={t('Cari nama, @username, email, nomor, role...', 'Search name, @username, email, phone, role...')}
+    className="w-full pl-9 pr-9 py-2.5 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-xs font-bold text-neutral-900 dark:text-white focus:ring-2 focus:ring-lime-500 outline-none"
+   />
+   {userSearch && (
+    <button
+     type="button"
+     onClick={() => setUserSearch('')}
+     className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-200"
+     aria-label={t('Bersihkan pencarian', 'Clear search')}
+    >
+     <X size={14} />
+    </button>
+   )}
+  </div>
+  <div className="text-[10px] font-black uppercase tracking-widest text-neutral-500">
+   {t(`Menampilkan ${filteredUsers.length} dari ${users.length} akun`, `Showing ${filteredUsers.length} of ${users.length} accounts`)}
+  </div>
+ </div>
+
  <div className="bg-white dark:bg-neutral-900 rounded-md border border-neutral-200 dark:border-neutral-800 shadow-sm overflow-hidden w-full max-w-full min-w-0">
  {/* Mobile & Tablet/Small-Laptop Card Grid (Zero Horizontal Clipping) */}
  <div className="xl:hidden grid grid-cols-1 md:grid-cols-2 gap-3 p-3">
- {users.map((user) => {
+ {filteredUsers.map((user) => {
  const reqCount = Number(user.total_requests_count ?? 0);
  const okCount = Number(user.total_success_count ?? 0);
  const failCount = Number(user.total_failed_count ?? 0);
@@ -518,7 +575,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  </tr>
  </thead>
  <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
- {users.map((user) => {
+ {filteredUsers.map((user) => {
  const reqCount = Number(user.total_requests_count ?? 0);
  const okCount = Number(user.total_success_count ?? 0);
  const failCount = Number(user.total_failed_count ?? 0);
@@ -1046,6 +1103,91 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  </div>
  )}
    </AnimatePresence>
+
+   {createdCreds && (() => {
+    const durationLabelMap: Record<string, string> = {
+     '7days': t('7 Hari', '7 Days'),
+     '1month': t('1 Bulan', '1 Month'),
+     '3months': t('3 Bulan', '3 Months'),
+     '1year': t('1 Tahun', '1 Year'),
+     permanent: t('Permanen', 'Permanent'),
+    };
+    const durLabel = durationLabelMap[createdCreds.duration] || createdCreds.duration;
+    const roleLabel = createdCreds.role === 'vvip' ? 'VVIP' : 'USER';
+    const loginUrl = typeof window !== 'undefined' ? `${window.location.origin}/login` : 'https://v3rs.asia/login';
+    const copyText = [
+     `Nama       : ${createdCreds.name}`,
+     `Username   : ${createdCreds.username ? `@${createdCreds.username}` : '-'}`,
+     `Email      : ${createdCreds.email}`,
+     `Password   : ${createdCreds.password}`,
+     `Role       : ${roleLabel}`,
+     `Masa Aktif : ${durLabel}`,
+     `Login      : ${loginUrl}`,
+    ].join('\n');
+
+    const handleCopyCreds = () => {
+     navigator.clipboard?.writeText(copyText);
+     setCopiedCreds(true);
+     setTimeout(() => setCopiedCreds(false), 2000);
+    };
+
+    return (
+     <div
+      className="fixed inset-0 z-[1010] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+      onClick={() => setCreatedCreds(null)}
+     >
+      <div
+       onClick={(e) => e.stopPropagation()}
+       className="w-full max-w-md rounded-xl bg-white dark:bg-neutral-900 border-2 border-lime-500/70 shadow-2xl shadow-lime-500/20 p-6 space-y-4"
+      >
+       <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+         <div className="w-9 h-9 rounded-lg bg-lime-500/15 border border-lime-500/40 flex items-center justify-center text-lime-500">
+          <CheckCircle2 size={18} />
+         </div>
+         <div>
+          <h3 className="text-sm font-black uppercase tracking-wider text-neutral-900 dark:text-white">
+           {t('AKSES AKUN DIBUAT', 'ACCOUNT CREATED')}
+          </h3>
+          <p className="text-[10px] font-bold uppercase tracking-widest text-lime-500">
+           {t('Siap disalin & dikirim ke pengguna', 'Ready to copy & send to user')}
+          </p>
+         </div>
+        </div>
+        <button
+         type="button"
+         onClick={() => setCreatedCreds(null)}
+         className="p-1.5 rounded-md text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors"
+        >
+         <X size={16} />
+        </button>
+       </div>
+
+       <pre className="p-4 rounded-lg bg-neutral-100 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-xs font-mono font-bold text-neutral-900 dark:text-lime-300 whitespace-pre-wrap break-all select-all leading-relaxed">
+{copyText}
+       </pre>
+
+       <div className="flex items-center gap-2.5 pt-1">
+        <button
+         type="button"
+         onClick={handleCopyCreds}
+         className="flex-1 py-3 px-4 rounded-lg bg-lime-500 hover:bg-lime-400 text-neutral-950 text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-lg shadow-lime-500/20"
+        >
+         {copiedCreds ? <Check size={15} /> : <Copy size={15} />}
+         {copiedCreds ? t('Tersalin!', 'Copied!') : t('Salin Teks', 'Copy Text')}
+        </button>
+        <button
+         type="button"
+         onClick={() => setCreatedCreds(null)}
+         className="py-3 px-4 rounded-lg bg-neutral-200 dark:bg-neutral-800 hover:bg-neutral-300 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 text-xs font-black uppercase tracking-wider transition-all"
+        >
+         {t('Tutup', 'Close')}
+        </button>
+       </div>
+      </div>
+     </div>
+    );
+   })()}
   </>
  );
 }
