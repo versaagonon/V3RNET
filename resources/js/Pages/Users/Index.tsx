@@ -714,6 +714,16 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  </div>
 
  <form onSubmit={submit} className="space-y-5 sm:space-y-6">
+ {Object.keys(errors).length > 0 && (
+  <div className="p-3.5 rounded-md bg-red-500/10 border border-red-500/40 text-red-400 text-xs font-bold space-y-1">
+   <div className="text-[10px] font-black uppercase tracking-widest text-red-500">
+    {t('Gagal Menyimpan — Periksa Input:', 'Validation Error — Check Fields:')}
+   </div>
+   {Object.values(errors).map((errMsg, i) => (
+    <div key={i}>▸ {String(errMsg)}</div>
+   ))}
+  </div>
+ )}
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
  <div className="space-y-2">
  <label className="flex items-center gap-2 text-[10px] font-black text-neutral-500 uppercase tracking-widest ml-1">
@@ -726,6 +736,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  onChange={e => setData('name', e.target.value)}
  required
  />
+ {errors.name && <p className="text-red-500 text-[10px] font-bold italic">{'>'} {errors.name}</p>}
  </div>
  <div className="space-y-2">
  <label className="flex items-center gap-2 text-[10px] font-black text-neutral-500 uppercase tracking-widest ml-1">
@@ -738,6 +749,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  value={data.phone_number}
  onChange={e => setData('phone_number', e.target.value)}
  />
+ {errors.phone_number && <p className="text-red-500 text-[10px] font-bold italic">{'>'} {errors.phone_number}</p>}
  </div>
  </div>
 
@@ -773,7 +785,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
 
  <div className="space-y-2">
  <label className="flex items-center gap-2 text-[10px] font-black text-neutral-500 uppercase tracking-widest ml-1">
- <Lock size={12} className="text-lime-600" /> {t('Kata Sandi', 'Password')} {editingUser && t('(Kosongkan jika tetap)', '(Leave blank to keep current)')}
+ <Lock size={12} className="text-lime-600" /> {t('Kata Sandi', 'Password')} {editingUser ? t('(Kosongkan jika tetap)', '(Leave blank to keep current)') : t('(Minimal 8 karakter)', '(Min 8 characters)')}
  </label>
  <input
  type="password"
@@ -782,6 +794,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  onChange={e => setData('password', e.target.value)}
  required={!editingUser}
  />
+ {errors.password && <p className="text-red-500 text-[10px] font-bold italic">{'>'} {errors.password}</p>}
  </div>
 
  <div className="space-y-2.5">
