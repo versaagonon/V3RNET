@@ -191,7 +191,7 @@ interface TrackerSnapshot {
  captured_numbers: CapturedNumberRow[];
 }
 
-type SortOption = 'last_active' | 'hits' | 'first_seen' | 'prefix';
+type SortOption = 'last_active' | 'hits' | 'first_seen' | 'prefix' | 'country';
 type StatusFilter = 'ALL' | 'ACTIVE' | 'NEW_5M';
 type PrefixMode = 'ALL' | 'REPEAT';
 
@@ -472,6 +472,11 @@ export default function PrefixTrackerIndex() {
    if (sortBy === 'prefix') {
     return a.prefix_range.localeCompare(b.prefix_range);
    }
+   if (sortBy === 'country') {
+    const cmp = a.country.localeCompare(b.country);
+    if (cmp !== 0) return cmp;
+    return b.last_detected_at.localeCompare(a.last_detected_at);
+   }
    // Default: last_active (most recent activity first)
    if (b.last_detected_at !== a.last_detected_at) {
     return b.last_detected_at.localeCompare(a.last_detected_at);
@@ -479,6 +484,34 @@ export default function PrefixTrackerIndex() {
    return b.total_hits - a.total_hits;
   });
  }, [snapshot.entries, prefixMode, repeatInfoById, selectedService, selectedCountry, statusFilter, search, sortBy]);
+
+ const availableCountries = useMemo(() => {
+  const svcUpper = selectedService.trim().toUpperCase();
+  const counts = new Map<string, number>();
+  for (const e of snapshot.entries) {
+   if (prefixMode === 'REPEAT' && !repeatInfoById.get(e.id)?.isRepeat) continue;
+   if (svcUpper !== 'ALL' && e.service !== svcUpper) continue;
+   if (statusFilter === 'ACTIVE' && !e.is_currently_active) continue;
+   if (statusFilter === 'NEW_5M' && !e.is_new) continue;
+   const c = (e.country || 'Unknown').trim();
+   counts.set(c, (counts.get(c) ?? 0) + 1);
+  }
+  return Array.from(counts.entries())
+   .map(([country, count]) => ({ country, count }))
+   .sort((a, b) => a.country.localeCompare(b.country));
+ }, [snapshot.entries, prefixMode, repeatInfoById, selectedService, statusFilter]);
+
+ const uniqueCopyPrefixes = useMemo(() => {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const e of filteredEntries) {
+   const val = (e.copy_prefix || '').trim();
+   if (!val || seen.has(val)) continue;
+   seen.add(val);
+   out.push(val);
+  }
+  return out;
+ }, [filteredEntries]);
 
  const topHitrateCountries = useMemo(() => {
   const platformUpper = hitratePlatform.trim().toUpperCase();
@@ -948,6 +981,20 @@ export default function PrefixTrackerIndex() {
       </div>
 
       <StyledSelect
+       value={selectedCountry}
+       onChange={(val) => setSelectedCountry(val)}
+       align="right"
+       className="w-full md:w-auto"
+       options={[
+        { value: 'ALL', label: t(`Negara: Semua (${availableCountries.length})`, `Country: All (${availableCountries.length})`) },
+        ...availableCountries.map((c) => ({
+         value: c.country,
+         label: `${c.country} (${c.count})`,
+        })),
+       ]}
+      />
+
+      <StyledSelect
        value={sortBy}
        onChange={(val) => setSortBy(val as SortOption)}
        align="right"
@@ -957,6 +1004,7 @@ export default function PrefixTrackerIndex() {
         { value: 'hits', label: t('Urut: Total Hit Terbanyak', 'Sort: Most Total Hits') },
         { value: 'first_seen', label: t('Urut: Baru Kedetect (Mulai WIB)', 'Sort: Newest First Seen') },
         { value: 'prefix', label: t('Urut: Prefix (A-Z)', 'Sort: Prefix (A-Z)') },
+        { value: 'country', label: t('Urut: Negara (A-Z)', 'Sort: Country (A-Z)') },
        ]}
       />
      </div>
@@ -1027,6 +1075,56 @@ export default function PrefixTrackerIndex() {
         </button>
        );
       })}
+     </div>
+
+     {/* Quick Copy Box for Filtered Prefixes */}
+     <div className="rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/80 dark:bg-neutral-950/70 p-3 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+       <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+        <span className="text-neutral-700 dark:text-neutral-200">
+         {t('Daftar Prefix Tersedia', 'Available Prefixes')}
+        </span>
+        <span className="px-2 py-0.5 rounded bg-lime-500/20 text-lime-700 dark:text-lime-400 font-mono text-[11px] font-black">
+         {selectedService}
+        </span>
+        {selectedCountry !== 'ALL' && (
+         <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-600 dark:text-sky-400 text-[11px] font-bold">
+          {selectedCountry}
+         </span>
+        )}
+        <span className="text-[11px] font-mono text-neutral-500 dark:text-neutral-400">
+         ({uniqueCopyPrefixes.length} {t('prefix', 'prefixes')})
+        </span>
+       </div>
+
+       <button
+        type="button"
+        disabled={uniqueCopyPrefixes.length === 0}
+        onClick={() => handleCopy(uniqueCopyPrefixes.join('\n'), 'copy-all-prefixes')}
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider transition-all bg-lime-500 text-neutral-950 hover:bg-lime-400 disabled:opacity-40 disabled:cursor-not-allowed"
+       >
+        {copiedKey === 'copy-all-prefixes' ? (
+         <>
+          <Check size={13} />
+          {t('Tersalin!', 'Copied!')}
+         </>
+        ) : (
+         <>
+          <Copy size={13} />
+          {t('Salin Semua Prefix', 'Copy All Prefixes')}
+         </>
+        )}
+       </button>
+      </div>
+
+      <textarea
+       readOnly
+       rows={uniqueCopyPrefixes.length > 0 ? Math.min(4, Math.max(2, Math.ceil(uniqueCopyPrefixes.length / 4))) : 2}
+       value={uniqueCopyPrefixes.join('\n')}
+       onClick={(e) => e.currentTarget.select()}
+       placeholder={t('Belum ada prefix untuk filter platform/negara ini...', 'No prefixes for this platform/country filter...')}
+       className="w-full px-3 py-2 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 font-mono text-xs text-neutral-800 dark:text-neutral-200 outline-none focus:ring-2 focus:ring-lime-500 resize-y"
+      />
      </div>
 
      {platformModalOpen && (
