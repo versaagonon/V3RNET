@@ -1100,7 +1100,7 @@ export default function PrefixTrackerIndex() {
        <button
         type="button"
         disabled={uniqueCopyPrefixes.length === 0}
-        onClick={() => handleCopy(uniqueCopyPrefixes.join('\n'), 'copy-all-prefixes')}
+        onClick={() => handleCopy(uniqueCopyPrefixes.join(','), 'copy-all-prefixes')}
         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider transition-all bg-lime-500 text-neutral-950 hover:bg-lime-400 disabled:opacity-40 disabled:cursor-not-allowed"
        >
         {copiedKey === 'copy-all-prefixes' ? (
@@ -1119,8 +1119,8 @@ export default function PrefixTrackerIndex() {
 
       <textarea
        readOnly
-       rows={uniqueCopyPrefixes.length > 0 ? Math.min(4, Math.max(2, Math.ceil(uniqueCopyPrefixes.length / 4))) : 2}
-       value={uniqueCopyPrefixes.join('\n')}
+       rows={2}
+       value={uniqueCopyPrefixes.join(',')}
        onClick={(e) => e.currentTarget.select()}
        placeholder={t('Belum ada prefix untuk filter platform/negara ini...', 'No prefixes for this platform/country filter...')}
        className="w-full px-3 py-2 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 font-mono text-xs text-neutral-800 dark:text-neutral-200 outline-none focus:ring-2 focus:ring-lime-500 resize-y"
