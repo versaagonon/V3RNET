@@ -104,6 +104,14 @@ export default function ExtractorIndex() {
             ? pageProps.initialJob.rows[pageProps.initialJob.rows.length - 1].no
             : 0
     );
+    const seenRowKeysRef = useRef<Set<string>>(
+        new Set(
+            (pageProps.initialJob?.rows || []).map(
+                (r: ScrapedRow) => `${r.user_id || ''}|${r.digits || r.phone || ''}`
+            )
+        )
+    );
+    const fetchInFlightRef = useRef<boolean>(false);
 
     const PAGE_SIZE = 100;
 
@@ -115,12 +123,15 @@ export default function ExtractorIndex() {
         }, 1600);
     };
 
-    // Real-time incremental polling while scraping is active
+    // Real-time incremental polling while scraping is active (overlap-safe & strictly deduplicated)
     useEffect(() => {
         if (step !== 'scraping') return;
+        if (scrape.status === 'done' || scrape.status === 'error') return;
 
         let active = true;
         const fetchStatus = async () => {
+            if (fetchInFlightRef.current) return;
+            fetchInFlightRef.current = true;
             try {
                 const resp = await axios.get(route('v3rnet.api.extractor.status'), {
                     params: { after: lastRowNoRef.current },
@@ -131,23 +142,34 @@ export default function ExtractorIndex() {
                     setScrape(job.scrape);
                     const incoming = Array.isArray(job.rows) ? job.rows : [];
                     if (incoming.length > 0) {
-                        lastRowNoRef.current = incoming[incoming.length - 1].no;
-                        setRows((prev) => [...prev, ...incoming]);
+                        const freshUnique: ScrapedRow[] = [];
+                        for (const item of incoming) {
+                            const key = `${item.user_id || ''}|${item.digits || item.phone || ''}`;
+                            if (seenRowKeysRef.current.has(key)) continue;
+                            seenRowKeysRef.current.add(key);
+                            freshUnique.push(item);
+                        }
+                        const maxNo = incoming[incoming.length - 1]?.no ?? lastRowNoRef.current;
+                        if (maxNo > lastRowNoRef.current) {
+                            lastRowNoRef.current = maxNo;
+                        }
+                        if (freshUnique.length > 0) {
+                            setRows((prev) => [...prev, ...freshUnique]);
+                        }
                     }
                     if (job.account) setAccount(job.account);
                 }
             } catch {
                 // Keep polling silently on transient network hiccups
+            } finally {
+                fetchInFlightRef.current = false;
             }
         };
 
         fetchStatus();
         const timer = setInterval(() => {
-            if (scrape.status === 'done' || scrape.status === 'error') {
-                return;
-            }
             fetchStatus();
-        }, 1500);
+        }, 1800);
 
         return () => {
             active = false;
@@ -206,6 +228,8 @@ export default function ExtractorIndex() {
             if (resp.data?.ok) {
                 setStep('scraping');
                 lastRowNoRef.current = 0;
+                seenRowKeysRef.current.clear();
+                fetchInFlightRef.current = false;
                 setRows([]);
                 setAccount(resp.data.account || null);
                 setStatusNotice(resp.data.message || t('Berhasil login! Memulai proses scrape...', 'Authorized! Scraping started...'));
@@ -304,6 +328,8 @@ export default function ExtractorIndex() {
             setPassword2FA('');
             setAccount(null);
             lastRowNoRef.current = 0;
+            seenRowKeysRef.current.clear();
+            fetchInFlightRef.current = false;
             setRows([]);
             setCurrentPage(1);
             setScrape({

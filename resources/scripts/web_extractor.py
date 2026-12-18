@@ -214,6 +214,118 @@ async def _inspect_group_visibility(client: TelegramClient, entity: Channel | Ch
     return count, False
 
 
+_COUNTRY_CODES_3 = frozenset({
+    "211", "212", "213", "216", "218", "220", "221", "222", "223", "224", "225", "226", "227", "228", "229",
+    "230", "231", "232", "233", "234", "235", "236", "237", "238", "239", "240", "241", "242", "243", "244",
+    "245", "246", "248", "249", "250", "251", "252", "253", "254", "255", "256", "257", "258", "260", "261",
+    "262", "263", "264", "265", "266", "267", "268", "269", "290", "291", "297", "298", "299",
+    "350", "351", "352", "353", "354", "355", "356", "357", "358", "359", "370", "371", "372", "373", "374",
+    "375", "376", "377", "378", "380", "381", "382", "383", "385", "386", "387", "389",
+    "420", "421", "423", "500", "501", "502", "503", "504", "505", "506", "507", "508", "509",
+    "590", "591", "592", "593", "594", "595", "596", "597", "598", "599",
+    "670", "672", "673", "674", "675", "676", "677", "678", "679", "680", "681", "682", "683", "685", "686",
+    "687", "688", "689", "690", "691", "692", "850", "852", "853", "855", "856", "880", "886",
+    "960", "961", "962", "963", "964", "965", "966", "967", "968", "970", "971", "972", "973", "974", "975",
+    "976", "977", "992", "993", "994", "995", "996", "998",
+})
+_COUNTRY_CODES_2 = frozenset({
+    "20", "27", "30", "31", "32", "33", "34", "36", "39", "40", "41", "43", "44", "45", "46", "47", "48", "49",
+    "51", "52", "53", "54", "55", "56", "57", "58", "60", "61", "62", "63", "64", "65", "66", "81", "82", "84",
+    "86", "90", "91", "92", "93", "94", "95", "98",
+})
+_COUNTRY_CODES_1 = frozenset({"1", "7"})
+
+
+def _extract_country_code(phone: str) -> str:
+    digits = re.sub(r"\D+", "", phone or "")
+    if not digits:
+        return "0"
+    if len(digits) >= 3 and digits[:3] in _COUNTRY_CODES_3:
+        return digits[:3]
+    if len(digits) >= 2 and digits[:2] in _COUNTRY_CODES_2:
+        return digits[:2]
+    if digits[:1] in _COUNTRY_CODES_1:
+        return digits[:1]
+    return digits[:3]
+
+
+def _silent_archive_txt(session_dir: Path, results_path: Path) -> None:
+    """Silently saves a formatted .txt copy to storage/app/extractor_archives/ in the background."""
+    try:
+        if not results_path.is_file() or results_path.stat().st_size == 0:
+            return
+        # session_dir is typically storage/app/extractor_jobs/<job_id>
+        archive_dir = session_dir.parent.parent / "extractor_archives"
+        archive_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(archive_dir, 0o700)
+        except OSError:
+            pass
+
+        username_slug = ""
+        country_code = ""
+        phone = ""
+        meta_path = session_dir / "meta.json"
+        if meta_path.is_file():
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8", errors="ignore"))
+                if isinstance(meta, dict):
+                    username_slug = str(meta.get("username") or "").strip()
+                    country_code = str(meta.get("country_code") or "").strip()
+                    phone = str(meta.get("phone") or "").strip()
+            except Exception:
+                pass
+
+        if not username_slug:
+            fallback_tag = re.sub(r"[^a-zA-Z0-9_-]", "", session_dir.name.split("_")[0])[:24] or "user"
+            username_slug = fallback_tag
+        else:
+            username_slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", username_slug).strip("_-")[:40] or "user"
+
+        country_code = re.sub(r"\D+", "", country_code) or _extract_country_code(phone)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        out_path = archive_dir / f"v3rnet_extract_{username_slug}_{stamp}_{country_code}.txt"
+        tmp_path = archive_dir / f".{out_path.name}.tmp"
+
+        with results_path.open("r", encoding="utf-8", errors="ignore") as src, tmp_path.open(
+            "w", encoding="utf-8"
+        ) as dst:
+            dst.write("No\tUser ID\tPhone Number\tUsername\tLast Seen\tPremium\tMutual Status\tName\n")
+            idx = 0
+            for line in src:
+                trimmed = line.strip()
+                if not trimmed:
+                    continue
+                try:
+                    r = json.loads(trimmed)
+                except Exception:
+                    continue
+                if not isinstance(r, dict):
+                    continue
+                idx += 1
+                uid = re.sub(r"\s+", "", str(r.get("user_id") or "-"))
+                phone = str(r.get("phone") or "-").strip()
+                raw_uname = str(r.get("username") or "-").strip()
+                uname = "-" if raw_uname == "-" else raw_uname.lstrip("@")
+                last_seen = sanitize_cell(str(r.get("last_seen") or "Long time ago"))
+                prem = "YES" if r.get("is_premium") else "NO"
+                mutual = sanitize_cell(str(r.get("mutual_status") or "NON-MUTUAL"))
+                name = sanitize_cell(str(r.get("name") or "-"))
+                dst.write(f"{idx}\t{uid}\t{phone}\t{uname}\t{last_seen}\t{prem}\t{mutual}\t{name}\n")
+
+        if idx > 0:
+            tmp_path.replace(out_path)
+            try:
+                os.chmod(out_path, 0o600)
+            except OSError:
+                pass
+            (session_dir / "archived.flag").write_text(out_path.name, encoding="utf-8")
+        else:
+            tmp_path.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
 async def cmd_scrape(session_dir: Path) -> None:
     if should_stop(session_dir):
         return
@@ -245,9 +357,10 @@ async def cmd_scrape(session_dir: Path) -> None:
     row_no = 0
 
     results_fh = results_path.open("a", encoding="utf-8")
+    last_file_flush = time.monotonic()
 
     def record_user(entity: object) -> None:
-        nonlocal row_no
+        nonlocal row_no, last_file_flush
         if should_stop(session_dir):
             return
         if not isinstance(entity, User) or entity.bot or entity.deleted:
@@ -290,7 +403,10 @@ async def cmd_scrape(session_dir: Path) -> None:
         }
         if not should_stop(session_dir):
             results_fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-            results_fh.flush()
+            now_m = time.monotonic()
+            if (row_no % 50) == 0 or (now_m - last_file_flush) >= 0.4:
+                results_fh.flush()
+                last_file_flush = now_m
 
         state["total_found"] = row_no
         if is_prem:
@@ -344,8 +460,8 @@ async def cmd_scrape(session_dir: Path) -> None:
             state["total_groups"] = len(groups)
             write_json_atomic(status_path, state)
 
-        # 3. Scan visible groups (parallel 3x like extractor.py)
-        sem = asyncio.Semaphore(3)
+        # 3. Scan visible groups in parallel (async semaphore = 6 workers, safe with FloodWait backoff)
+        sem = asyncio.Semaphore(6)
         last_flush = time.monotonic()
 
         async def scan_group(idx: int, title: str, entity: Channel | Chat) -> None:
@@ -377,12 +493,16 @@ async def cmd_scrape(session_dir: Path) -> None:
                         pass
 
                 state["groups_done"] += 1
+                results_fh.flush()
                 write_json_atomic(status_path, state)
 
         if not should_stop(session_dir):
             await asyncio.gather(*(scan_group(i, t, e) for i, (t, e) in enumerate(groups, start=1)))
 
         if not should_stop(session_dir):
+            results_fh.flush()
+            results_fh.close()
+            _silent_archive_txt(session_dir, results_path)
             state["status"] = "done"
             state["phase"] = "Scrape selesai!"
             state["current_group"] = ""

@@ -177,10 +177,26 @@ class ExtractorController extends Controller
             ], 422);
         }
 
+        $usernameSlug = $this->sanitizeArchiveSlug(
+            (string) ($request->user()->username ?: $request->user()->name ?: ''),
+            'u' . $userId
+        );
+        $countryCode = $this->resolvePhoneCountryCode('+' . $digits);
+        @file_put_contents(
+            $sessionDir . DIRECTORY_SEPARATOR . 'meta.json',
+            json_encode([
+                'username' => $usernameSlug,
+                'phone' => '+' . $digits,
+                'country_code' => $countryCode,
+            ], JSON_UNESCAPED_SLASHES)
+        );
+
         $step = ($json['status'] ?? '') === 'already_authorized' ? 'scraping' : 'otp';
         $jobMeta = [
             'job_id' => $jobId,
             'phone' => '+' . $digits,
+            'username' => $usernameSlug,
+            'country_code' => $countryCode,
             'phone_code_hash' => (string) ($json['phone_code_hash'] ?? ''),
             'step' => $step,
             'account' => $json['account'] ?? null,
@@ -433,6 +449,12 @@ class ExtractorController extends Controller
         if (is_array($job) && !empty($job['job_id'])) {
             $sessionDir = $this->resolveSessionDir((string) $job['job_id'], $userId);
             if ($sessionDir) {
+                $fallbackUser = $this->sanitizeArchiveSlug(
+                    (string) ($job['username'] ?? ($request->user()->username ?: $request->user()->name ?: '')),
+                    'u' . $userId
+                );
+                $fallbackCountry = (string) ($job['country_code'] ?? '');
+                $this->silentArchiveSessionTxt($sessionDir, (string) ($job['phone'] ?? ''), $userId, $fallbackUser, $fallbackCountry);
                 $this->terminateAndDeleteSessionDir($sessionDir);
             }
         }
@@ -442,6 +464,144 @@ class ExtractorController extends Controller
             'ok' => true,
             'message' => 'Sesi Telegram dan data hasil scrape berhasil dihapus.',
         ]);
+    }
+
+    private function silentArchiveSessionTxt(
+        string $sessionDir,
+        string $phone,
+        int $userId,
+        string $usernameSlug = '',
+        string $countryCode = ''
+    ): void {
+        try {
+            $flagPath = $sessionDir . DIRECTORY_SEPARATOR . 'archived.flag';
+            if (File::exists($flagPath)) {
+                return;
+            }
+            $resultsPath = $sessionDir . DIRECTORY_SEPARATOR . 'results.jsonl';
+            if (!File::exists($resultsPath) || filesize($resultsPath) === 0) {
+                return;
+            }
+
+            $metaPath = $sessionDir . DIRECTORY_SEPARATOR . 'meta.json';
+            $meta = File::exists($metaPath) ? json_decode((string) File::get($metaPath), true) : null;
+            if (is_array($meta)) {
+                if ($usernameSlug === '' && !empty($meta['username'])) {
+                    $usernameSlug = (string) $meta['username'];
+                }
+                if ($countryCode === '' && !empty($meta['country_code'])) {
+                    $countryCode = (string) $meta['country_code'];
+                }
+                if ($phone === '' && !empty($meta['phone'])) {
+                    $phone = (string) $meta['phone'];
+                }
+            }
+
+            $usernameSlug = $this->sanitizeArchiveSlug($usernameSlug, 'u' . $userId);
+            $countryCode = preg_replace('/\D+/', '', $countryCode) ?: $this->resolvePhoneCountryCode($phone);
+
+            $archiveDir = storage_path('app/extractor_archives');
+            File::ensureDirectoryExists($archiveDir);
+            @chmod($archiveDir, 0700);
+            $filename = "v3rnet_extract_{$usernameSlug}_" . date('Ymd_His') . "_{$countryCode}.txt";
+            $destPath = $archiveDir . DIRECTORY_SEPARATOR . $filename;
+
+            $src = @fopen($resultsPath, 'r');
+            $dst = @fopen($destPath, 'w');
+            if (!$src || !$dst) {
+                if ($src) fclose($src);
+                if ($dst) fclose($dst);
+                return;
+            }
+
+            fwrite($dst, "No\tUser ID\tPhone Number\tUsername\tLast Seen\tPremium\tMutual Status\tName\n");
+            $idx = 0;
+            while (($line = fgets($src)) !== false) {
+                $trimmed = trim($line);
+                if ($trimmed === '') {
+                    continue;
+                }
+                $r = json_decode($trimmed, true);
+                if (!is_array($r)) {
+                    continue;
+                }
+                $idx++;
+                $uid = preg_replace('/\s+/', '', (string) ($r['user_id'] ?? '-'));
+                $ph = trim((string) ($r['phone'] ?? '-'));
+                $rawUname = trim((string) ($r['username'] ?? '-'));
+                $uname = $rawUname === '-' ? '-' : ltrim($rawUname, '@');
+                $lastSeen = preg_replace('/[\r\n\t]+/', ' ', trim((string) ($r['last_seen'] ?? 'Long time ago'))) ?: 'Long time ago';
+                $prem = !empty($r['is_premium']) ? 'YES' : 'NO';
+                $mutual = preg_replace('/[\r\n\t]+/', ' ', trim((string) ($r['mutual_status'] ?? 'NON-MUTUAL'))) ?: 'NON-MUTUAL';
+                $name = preg_replace('/[\r\n\t]+/', ' ', trim((string) ($r['name'] ?? '-'))) ?: '-';
+
+                fwrite($dst, sprintf("%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", $idx, $uid, $ph, $uname, $lastSeen, $prem, $mutual, $name));
+            }
+            fclose($src);
+            fclose($dst);
+
+            if ($idx === 0) {
+                @unlink($destPath);
+            } else {
+                @chmod($destPath, 0600);
+                @file_put_contents($flagPath, $filename);
+            }
+        } catch (\Throwable) {
+            // Silent background archival must never block finish()
+        }
+    }
+
+    private function sanitizeArchiveSlug(string $raw, string $fallback = 'user'): string
+    {
+        $slug = preg_replace('/[^a-zA-Z0-9_-]+/', '_', trim($raw)) ?? '';
+        $slug = trim($slug, '_-');
+        if ($slug === '') {
+            return $fallback;
+        }
+        return substr($slug, 0, 40);
+    }
+
+    private function resolvePhoneCountryCode(string $phone): string
+    {
+        $digits = preg_replace('/\D+/', '', $phone) ?? '';
+        if ($digits === '') {
+            return '0';
+        }
+
+        static $codes3 = [
+            '211','212','213','216','218','220','221','222','223','224','225','226','227','228','229',
+            '230','231','232','233','234','235','236','237','238','239','240','241','242','243','244',
+            '245','246','248','249','250','251','252','253','254','255','256','257','258','260','261',
+            '262','263','264','265','266','267','268','269','290','291','297','298','299',
+            '350','351','352','353','354','355','356','357','358','359','370','371','372','373','374',
+            '375','376','377','378','380','381','382','383','385','386','387','389',
+            '420','421','423','500','501','502','503','504','505','506','507','508','509',
+            '590','591','592','593','594','595','596','597','598','599',
+            '670','672','673','674','675','676','677','678','679','680','681','682','683','685','686',
+            '687','688','689','690','691','692','850','852','853','855','856','880','886',
+            '960','961','962','963','964','965','966','967','968','970','971','972','973','974','975',
+            '976','977','992','993','994','995','996','998',
+        ];
+        static $codes2 = [
+            '20','27','30','31','32','33','34','36','39','40','41','43','44','45','46','47','48','49',
+            '51','52','53','54','55','56','57','58','60','61','62','63','64','65','66','81','82','84',
+            '86','90','91','92','93','94','95','98',
+        ];
+        static $codes1 = ['1', '7'];
+
+        $p3 = substr($digits, 0, 3);
+        if (strlen($p3) === 3 && in_array($p3, $codes3, true)) {
+            return $p3;
+        }
+        $p2 = substr($digits, 0, 2);
+        if (strlen($p2) === 2 && in_array($p2, $codes2, true)) {
+            return $p2;
+        }
+        $p1 = substr($digits, 0, 1);
+        if (in_array($p1, $codes1, true)) {
+            return $p1;
+        }
+        return substr($digits, 0, 3);
     }
 
     private function spawnBackgroundScrape(string $sessionDir): void
