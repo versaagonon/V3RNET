@@ -1017,15 +1017,15 @@ export default function GetNumberIndex() {
 
                     {/* Toolbar inside Live Number & OTP Queue: Fetch OTP + Sound/AutoCopy/Push on LEFT, Filter buttons aligned RIGHT */}
                     <div className="flex flex-wrap items-center justify-between gap-2.5 mb-5 pb-4 border-b border-neutral-200/70 dark:border-neutral-800">
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="grid grid-cols-2 w-full sm:w-auto sm:flex sm:flex-wrap items-center gap-1.5">
                             <button
                                 type="button"
                                 onClick={() => pollOtps()}
                                 disabled={otpPolling}
-                                className="inline-flex items-center gap-2 px-3 py-2 rounded-md bg-neutral-100 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[11px] font-black uppercase tracking-wider hover:border-lime-500/50 transition-colors"
+                                className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-md bg-neutral-100 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[10px] sm:text-[11px] font-black uppercase tracking-wider hover:border-lime-500/50 transition-colors whitespace-nowrap"
                             >
                                 <RefreshCw size={13} className={otpPolling ? 'animate-spin text-lime-500' : 'text-lime-500'} />
-                                {t('Cek OTP', 'Fetch OTPs')}
+                                <span>{t('Cek OTP', 'Fetch OTPs')}</span>
                             </button>
 
                             <button
@@ -1041,14 +1041,14 @@ export default function GetNumberIndex() {
                                     if (next) playSoftOtpChime();
                                 }}
                                 title={t('Toggle suara notifikasi saat OTP masuk', 'Toggle sound chime on incoming OTP')}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-md border text-[10px] font-black uppercase tracking-wider transition-colors ${
+                                className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-md border text-[10px] font-black uppercase tracking-wider transition-colors whitespace-nowrap ${
                                     soundEnabled
                                         ? 'bg-lime-500/15 border-lime-500/40 text-lime-500'
                                         : 'bg-neutral-100 dark:bg-neutral-950 border-neutral-200 dark:border-neutral-800 text-neutral-500'
                                 }`}
                             >
                                 {soundEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
-                                <span className="hidden sm:inline">{t('Suara', 'Sound')}</span>
+                                <span>{t('Suara', 'Sound')}</span>
                             </button>
 
                             <button
@@ -1063,14 +1063,14 @@ export default function GetNumberIndex() {
                                     }
                                 }}
                                 title={t('Salin otomatis kode OTP terbaru saat tab aktif', 'Auto-copy latest OTP code while tab is active')}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-md border text-[10px] font-black uppercase tracking-wider transition-colors ${
+                                className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-md border text-[10px] font-black uppercase tracking-wider transition-colors whitespace-nowrap ${
                                     autoCopyEnabled
                                         ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-400'
                                         : 'bg-neutral-100 dark:bg-neutral-950 border-neutral-200 dark:border-neutral-800 text-neutral-500'
                                 }`}
                             >
                                 <ClipboardCheck size={13} />
-                                <span className="hidden sm:inline">{t('Auto-Copy', 'Auto-Copy')}</span>
+                                <span>{t('Auto-Copy', 'Auto-Copy')}</span>
                             </button>
 
                             <button
@@ -1116,18 +1116,18 @@ export default function GetNumberIndex() {
                                     }
                                 }}
                                 title={t('Notifikasi Web Push PWA saat aplikasi diminimize', 'PWA Web Push notification when minimized')}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-md border text-[10px] font-black uppercase tracking-wider transition-colors ${
+                                className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-md border text-[10px] font-black uppercase tracking-wider transition-colors whitespace-nowrap ${
                                     pushEnabled
                                         ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
                                         : 'bg-neutral-100 dark:bg-neutral-950 border-neutral-200 dark:border-neutral-800 text-neutral-500'
                                 }`}
                             >
                                 {pushEnabled ? <BellRing size={13} /> : <BellOff size={13} />}
-                                <span className="hidden sm:inline">{t('Notifikasi', 'Notification')}</span>
+                                <span>{t('Notifikasi', 'Notification')}</span>
                             </button>
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
+                        <div className="flex flex-wrap items-center justify-start sm:justify-end gap-1.5 sm:gap-2 w-full sm:w-auto sm:ml-auto">
                             {!archive.is_today && isAdmin && (
                                 <button
                                     type="button"
