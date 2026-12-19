@@ -24,6 +24,7 @@ import {
     ShieldAlert,
     Wrench,
     Send,
+    FolderOpen,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { clsx, type ClassValue } from 'clsx';
@@ -232,6 +233,17 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
             badge: 'NEW',
         },
     ];
+
+    if (isAdminUser) {
+        toolsChildren.push({
+            name: t('Arsip Extractor', 'Extractor Archives'),
+            desc: t('Folder & Tabel Hasil Scrape (Admin)', 'Scrape Archive Folder & Table (Admin)'),
+            icon: FolderOpen,
+            href: route('extractor.archives'),
+            active: Boolean(route().current('extractor.archives')),
+            badge: 'ADMIN',
+        });
+    }
 
     const navItems: {
         key?: 'prefix-group' | 'tools-group';

@@ -113,6 +113,17 @@ Route::middleware(['auth', 'verified', 'check.expiry'])->group(function () {
             ->middleware('throttle:90,1')
             ->name('v3rnet.api.prefix-analytics');
 
+        Route::get('/extractor-archives', [ExtractorController::class, 'archivesIndex'])->name('extractor.archives');
+        Route::get('/v3rnet/api/extractor-archives/view', [ExtractorController::class, 'archiveView'])
+            ->middleware('throttle:60,1')
+            ->name('v3rnet.api.extractor-archives.view');
+        Route::get('/v3rnet/api/extractor-archives/download', [ExtractorController::class, 'archiveDownload'])
+            ->middleware('throttle:30,1')
+            ->name('v3rnet.api.extractor-archives.download');
+        Route::delete('/v3rnet/api/extractor-archives', [ExtractorController::class, 'archiveDelete'])
+            ->middleware('throttle:30,1')
+            ->name('v3rnet.api.extractor-archives.delete');
+
         Route::resource('users', UserController::class);
         Route::patch('/site-links', [UserController::class, 'updateSiteLinks'])->name('site-links.update');
         Route::get('/announcements', [BroadcastMessageController::class, 'index'])->name('announcements.index');

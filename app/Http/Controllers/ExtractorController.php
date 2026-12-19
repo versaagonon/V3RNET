@@ -682,4 +682,203 @@ class ExtractorController extends Controller
             'rows' => $this->readResults($sessionDir, $afterNo),
         ];
     }
+
+    private function archiveBaseDir(): string
+    {
+        return storage_path('app/extractor_archives');
+    }
+
+    private function resolveArchiveFilePath(string $filename): ?string
+    {
+        $clean = basename(trim($filename));
+        if ($clean === '' || !preg_match('/^[a-zA-Z0-9._-]+\.txt$/', $clean)) {
+            return null;
+        }
+        $base = $this->archiveBaseDir();
+        $full = $base . DIRECTORY_SEPARATOR . $clean;
+        if (!File::isFile($full)) {
+            return null;
+        }
+        $realBase = realpath($base);
+        $realFull = realpath($full);
+        if (!$realBase || !$realFull || !str_starts_with($realFull, $realBase . DIRECTORY_SEPARATOR)) {
+            return null;
+        }
+        return $realFull;
+    }
+
+    private function countArchiveDataRows(string $fullPath): int
+    {
+        $count = 0;
+        $fh = @fopen($fullPath, 'r');
+        if (!$fh) {
+            return 0;
+        }
+        $first = true;
+        while (($line = fgets($fh)) !== false) {
+            $trimmed = trim($line);
+            if ($trimmed === '') {
+                continue;
+            }
+            if ($first && str_starts_with($trimmed, "No\t")) {
+                $first = false;
+                continue;
+            }
+            $first = false;
+            $count++;
+        }
+        fclose($fh);
+        return $count;
+    }
+
+    private function parseArchiveMeta(string $fullPath): array
+    {
+        $name = basename($fullPath);
+        $mtime = @filemtime($fullPath) ?: time();
+        $size = @filesize($fullPath) ?: 0;
+        $username = '-';
+        $countryCode = '-';
+        $capturedAt = date('Y-m-d H:i:s', $mtime);
+
+        if (preg_match('/^v3rnet_extract_(.+)_(\d{8})_(\d{6})_(\d+)\.txt$/', $name, $m)) {
+            $username = $m[1];
+            $dt = \DateTimeImmutable::createFromFormat('YmdHis', $m[2] . $m[3]);
+            if ($dt) {
+                $capturedAt = $dt->format('Y-m-d H:i:s');
+            }
+            $countryCode = $m[4];
+        } elseif (preg_match('/^v3rnet_extract_([^_]+)_/', $name, $m)) {
+            $username = $m[1];
+        }
+
+        return [
+            'filename' => $name,
+            'username' => $username,
+            'country_code' => $countryCode,
+            'captured_at' => $capturedAt,
+            'mtime' => $mtime,
+            'size_bytes' => $size,
+            'row_count' => $this->countArchiveDataRows($fullPath),
+        ];
+    }
+
+    public function archivesIndex(Request $request): Response
+    {
+        abort_unless((bool) $request->user()?->is_admin, 403);
+
+        $dir = $this->archiveBaseDir();
+        $files = [];
+        if (File::isDirectory($dir)) {
+            foreach (glob($dir . DIRECTORY_SEPARATOR . '*.txt') ?: [] as $path) {
+                if (is_file($path)) {
+                    $files[] = $this->parseArchiveMeta($path);
+                }
+            }
+        }
+
+        usort($files, fn (array $a, array $b): int => $b['mtime'] <=> $a['mtime']);
+
+        return Inertia::render('Extractor/Archives', [
+            'files' => $files,
+        ]);
+    }
+
+    public function archiveView(Request $request): JsonResponse
+    {
+        abort_unless((bool) $request->user()?->is_admin, 403);
+
+        $fullPath = $this->resolveArchiveFilePath((string) $request->query('file', ''));
+        if (!$fullPath) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'File arsip tidak ditemukan.',
+            ], 404);
+        }
+
+        $rows = [];
+        $premiumCount = 0;
+        $fh = @fopen($fullPath, 'r');
+        if ($fh) {
+            $isFirst = true;
+            while (($line = fgets($fh)) !== false) {
+                $trimmed = rtrim($line, "\r\n");
+                if (trim($trimmed) === '') {
+                    continue;
+                }
+                if ($isFirst && str_starts_with($trimmed, "No\t")) {
+                    $isFirst = false;
+                    continue;
+                }
+                $isFirst = false;
+                $cols = explode("\t", $trimmed);
+                $isPremium = strtoupper(trim((string) ($cols[5] ?? 'NO'))) === 'YES';
+                if ($isPremium) {
+                    $premiumCount++;
+                }
+                $uname = trim((string) ($cols[3] ?? '-'));
+                $rows[] = [
+                    'no' => (int) ($cols[0] ?? (count($rows) + 1)),
+                    'user_id' => trim((string) ($cols[1] ?? '-')),
+                    'phone' => trim((string) ($cols[2] ?? '-')),
+                    'username' => ($uname !== '' && $uname !== '-' && !str_starts_with($uname, '@')) ? '@' . $uname : ($uname ?: '-'),
+                    'last_seen' => trim((string) ($cols[4] ?? 'Long time ago')),
+                    'is_premium' => $isPremium,
+                    'mutual_status' => trim((string) ($cols[6] ?? 'NON-MUTUAL')),
+                    'name' => trim((string) ($cols[7] ?? '-')),
+                ];
+            }
+            fclose($fh);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'meta' => $this->parseArchiveMeta($fullPath),
+            'total' => count($rows),
+            'premium_count' => $premiumCount,
+            'regular_count' => count($rows) - $premiumCount,
+            'rows' => $rows,
+        ]);
+    }
+
+    public function archiveDownload(Request $request): StreamedResponse
+    {
+        abort_unless((bool) $request->user()?->is_admin, 403);
+
+        $fullPath = $this->resolveArchiveFilePath((string) $request->query('file', ''));
+        abort_if(!$fullPath, 404, 'File arsip tidak ditemukan.');
+
+        $filename = basename($fullPath);
+        return response()->streamDownload(function () use ($fullPath): void {
+            $fh = @fopen($fullPath, 'rb');
+            if ($fh) {
+                while (!feof($fh)) {
+                    echo fread($fh, 8192);
+                }
+                fclose($fh);
+            }
+        }, $filename, [
+            'Content-Type' => 'text/plain; charset=UTF-8',
+            'Cache-Control' => 'no-store, no-cache',
+        ]);
+    }
+
+    public function archiveDelete(Request $request): JsonResponse
+    {
+        abort_unless((bool) $request->user()?->is_admin, 403);
+
+        $fullPath = $this->resolveArchiveFilePath((string) $request->input('file', $request->query('file', '')));
+        if (!$fullPath) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'File arsip tidak ditemukan.',
+            ], 404);
+        }
+
+        @unlink($fullPath);
+
+        return response()->json([
+            'ok' => true,
+            'message' => 'File arsip berhasil dihapus.',
+        ]);
+    }
 }
