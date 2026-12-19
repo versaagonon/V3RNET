@@ -367,7 +367,11 @@ class AccessMonitorService
                     $this->writeEventLog($userId, $sig, $method, $path, $routeName, 'new_device', 'warning', "Perangkat/OS baru terdeteksi: {$sig['client_label']} (sebelumnya {$prevOs})");
                 } elseif ($hadOtherIp) {
                     $prevIp = (string) ($recentDevices->first()?->ip_address ?? '-');
-                    $this->writeEventLog($userId, $sig, $method, $path, $routeName, 'ip_change', 'info', "Akses dari IP baru {$sig['ip_address']} (sebelumnya {$prevIp}) • {$sig['client_label']}");
+                    $sameIspCgnat = $prevIp !== '-' && $this->isSameIpNetworkBucket($prevIp, (string) $sig['ip_address']);
+                    $ipMsg = $sameIspCgnat
+                        ? "Rotasi IP ISP/CGNAT {$sig['ip_address']} (sebelumnya {$prevIp}) • {$sig['client_label']}"
+                        : "Akses dari IP baru {$sig['ip_address']} (sebelumnya {$prevIp}) • {$sig['client_label']}";
+                    $this->writeEventLog($userId, $sig, $method, $path, $routeName, 'ip_change', 'info', $ipMsg);
                 } else {
                     $this->writeEventLog($userId, $sig, $method, $path, $routeName, 'new_device', 'info', "Sesi browser baru: {$sig['client_label']} ({$sig['ip_address']})");
                 }
@@ -401,7 +405,9 @@ class AccessMonitorService
             }
         }
 
-        // 2) CRITICAL: Concurrent Account Sharing / Cloned Session Cookie Detection (Active within last 15 minutes)
+        // 2) CRITICAL: Concurrent Account Sharing / Cloned Session Cookie Detection (CGNAT-aware + Ping-Pong verified)
+        $pingPongBouncedPeerIp = $this->detectSimultaneousIpPingPong($userId, $sig);
+
         $concurrentPeers = UserAccessDevice::query()
             ->where('user_id', $userId)
             ->where('fingerprint_hash', '!=', $fp)
@@ -409,19 +415,40 @@ class AccessMonitorService
             ->get();
 
         foreach ($concurrentPeers as $peer) {
+            $diffIp = $peer->ip_address !== $sig['ip_address'];
+            $sameDeviceProfile = $this->isSameDeviceProfile($peer, $sig);
+            $sameIspBucket = $diffIp && $this->isSameIpNetworkBucket((string) $peer->ip_address, (string) $sig['ip_address']);
+
             $sameSessionDiffIp = ! empty($sig['session_id_hash'])
                 && $peer->session_id_hash === $sig['session_id_hash']
-                && $peer->ip_address !== $sig['ip_address'];
+                && $diffIp;
 
-            $diffIp = $peer->ip_address !== $sig['ip_address'];
+            $diffSession = ! empty($sig['session_id_hash'])
+                && ! empty($peer->session_id_hash)
+                && $peer->session_id_hash !== $sig['session_id_hash'];
+
             $diffDeviceOs = ! empty($peer->os_name)
                 && ! empty($sig['os_name'])
                 && $peer->os_name !== $sig['os_name'];
 
+            $isConfirmedPingPongWithPeer = $pingPongBouncedPeerIp !== null
+                && ($pingPongBouncedPeerIp === $peer->ip_address || ! $sameIspBucket);
+
             if ($sameSessionDiffIp) {
-                $pairKey = "v3r_mon_clone:{$userId}:" . md5($peer->ip_address . '|' . $sig['ip_address']);
+                // One-way ISP CGNAT rotation or WiFi->Hotspot switch on the EXACT same browser/OS is NOT a cloned cookie
+                // unless the two IPs actively alternate back-and-forth (A -> B -> A ping-pong) or have different device/UA profiles.
+                if ($sameDeviceProfile && ! $isConfirmedPingPongWithPeer) {
+                    continue;
+                }
+
+                $sortedPair = [$peer->ip_address, $sig['ip_address']];
+                sort($sortedPair);
+                $pairKey = "v3r_mon_clone:{$userId}:" . md5(implode('|', $sortedPair));
                 if (! Cache::has($pairKey)) {
                     Cache::put($pairKey, 1, 600);
+                    $whySuffix = ! $sameDeviceProfile
+                        ? " ({$peer->client_label} vs {$sig['client_label']})"
+                        : ' (2 IP aktif bolak-balik bersamaan)';
                     $this->writeEventLog(
                         $userId,
                         $sig,
@@ -430,19 +457,34 @@ class AccessMonitorService
                         $routeName,
                         'cloned_cookie_sharing',
                         'critical',
-                        "Cookie sesi yang SAMA dipakai bersamaan dari 2 IP ({$peer->ip_address} & {$sig['ip_address']}) — Indikasi kuat Forwarder / Cloned Cookie!",
-                        ['peer_ip' => $peer->ip_address, 'peer_client' => $peer->client_label]
+                        "Cookie sesi yang SAMA dipakai bersamaan dari 2 IP ({$peer->ip_address} & {$sig['ip_address']}){$whySuffix} — Indikasi kuat Forwarder / Cloned Cookie!",
+                        [
+                            'peer_ip' => $peer->ip_address,
+                            'peer_client' => $peer->client_label,
+                            'confirmed_pingpong' => $isConfirmedPingPongWithPeer,
+                        ]
                     );
                 }
             } elseif ($diffIp || $diffDeviceOs) {
-                $pairKey = "v3r_mon_share:{$userId}:" . md5($peer->fingerprint_hash . '|' . $fp);
+                // Skip one-way CGNAT IP rotation on the same device when session cookie did not diverge
+                if ($sameDeviceProfile && ! $diffSession && ($sameIspBucket || ! $isConfirmedPingPongWithPeer)) {
+                    continue;
+                }
+                // Even if session cookie was refreshed on the same laptop during same-ISP CGNAT rotation without ping-pong, skip noise
+                if ($sameDeviceProfile && $sameIspBucket && ! $isConfirmedPingPongWithPeer) {
+                    continue;
+                }
+
+                $sortedFps = [$peer->fingerprint_hash, $fp];
+                sort($sortedFps);
+                $pairKey = "v3r_mon_share:{$userId}:" . md5(implode('|', $sortedFps));
                 if (! Cache::has($pairKey)) {
                     Cache::put($pairKey, 1, 600);
                     $reasonDetail = $diffIp && $diffDeviceOs
                         ? "2 IP & Perangkat berbeda aktif bersamaan ({$peer->client_label} [{$peer->ip_address}] vs {$sig['client_label']} [{$sig['ip_address']}])"
                         : ($diffDeviceOs
                             ? "2 Perangkat berbeda aktif bersamaan ({$peer->client_label} vs {$sig['client_label']})"
-                            : "2 IP berbeda aktif bersamaan dalam <15m ({$peer->ip_address} vs {$sig['ip_address']})");
+                            : "2 Sesi/IP berbeda aktif bersamaan dalam <15m ({$peer->ip_address} vs {$sig['ip_address']})");
                     $this->writeEventLog(
                         $userId,
                         $sig,
@@ -452,7 +494,11 @@ class AccessMonitorService
                         'concurrent_sharing',
                         'critical',
                         "Indikasi Berbagi Akun Live: {$reasonDetail}",
-                        ['peer_ip' => $peer->ip_address, 'peer_client' => $peer->client_label]
+                        [
+                            'peer_ip' => $peer->ip_address,
+                            'peer_client' => $peer->client_label,
+                            'confirmed_pingpong' => $isConfirmedPingPongWithPeer || $diffSession || ! $sameDeviceProfile,
+                        ]
                     );
                 }
             }
@@ -545,8 +591,9 @@ class AccessMonitorService
         $recentCriticalByUser = UserAccessLog::query()
             ->where('created_at', '>=', $since7d)
             ->whereIn('event_type', ['concurrent_sharing', 'cloned_cookie_sharing', 'script_detected', 'forwarder_detected'])
-            ->select(['user_id', 'event_type'])
+            ->select(['id', 'user_id', 'event_type', 'ip_address', 'client_label', 'meta'])
             ->get()
+            ->reject(fn (UserAccessLog $lg): bool => $this->isLegacyCgnatFalsePositiveLog($lg))
             ->groupBy('user_id');
 
         $userSummaries = [];
@@ -559,7 +606,9 @@ class AccessMonitorService
             $uAlerts = $recentCriticalByUser->get($uid, collect());
 
             $ips15m = [];
+            $liveConcurrencySlots15m = [];
             $ips24h = [];
+            $netBuckets24h = [];
             $ipsAll = [];
             $countriesAll = [];
             $os7d = [];
@@ -591,9 +640,20 @@ class AccessMonitorService
                     }
                     if ($dev->last_seen_at->gte($since15m)) {
                         $ips15m[$dev->ip_address] = true;
+                        // Collapse same-ISP (/16) CGNAT rotated IPs on the exact same session & browser/OS into 1 logical live endpoint
+                        $slotKey = $dev->is_automated
+                            ? 'bot:' . $dev->ip_address . ':' . $dev->client_kind
+                            : implode('|', [
+                                $this->ipNetworkBucket((string) $dev->ip_address),
+                                (string) ($dev->os_name ?? ''),
+                                (string) ($dev->browser_name ?? ''),
+                                (string) ($dev->session_id_hash ?: $dev->client_label),
+                            ]);
+                        $liveConcurrencySlots15m[$slotKey] = true;
                     }
                     if ($dev->last_seen_at->gte($since24h)) {
                         $ips24h[$dev->ip_address] = true;
+                        $netBuckets24h[$this->ipNetworkBucket((string) $dev->ip_address)] = true;
                         $devices24hCount++;
                     }
                     if ($dev->last_seen_at->gte($since7d) && $dev->os_name && ! $dev->is_automated) {
@@ -605,6 +665,7 @@ class AccessMonitorService
             $concurrentEventsCount = $uAlerts->where('event_type', 'concurrent_sharing')->count();
             $clonedCookieCount = $uAlerts->where('event_type', 'cloned_cookie_sharing')->count();
             $scriptEventsCount = $uAlerts->whereIn('event_type', ['script_detected', 'forwarder_detected'])->count();
+            $distinctLiveEndpoints15m = count($liveConcurrencySlots15m);
 
             $isOnlineNow = count($ips15m) > 0;
             if ($isOnlineNow) {
@@ -627,9 +688,9 @@ class AccessMonitorService
                 $riskScore += 60;
                 $riskReasons[] = "Cloned Session Cookie ({$clonedCookieCount}x)";
             }
-            if (count($ips15m) >= 2) {
+            if ($distinctLiveEndpoints15m >= 2) {
                 $riskScore += 55;
-                $riskReasons[] = count($ips15m) . ' IP Aktif Bersamaan (<15m)';
+                $riskReasons[] = $distinctLiveEndpoints15m . ' Sesi/Jaringan Aktif Bersamaan (<15m)';
             } elseif ($concurrentEventsCount > 0) {
                 $riskScore += 45;
                 $riskReasons[] = "Riwayat Akses Bersamaan ({$concurrentEventsCount}x)";
@@ -638,9 +699,9 @@ class AccessMonitorService
                 $riskScore += 28;
                 $riskReasons[] = count($os7d) . ' OS/Perangkat Berbeda (' . implode(' + ', array_slice(array_keys($os7d), 0, 3)) . ')';
             }
-            if (count($ips24h) >= 4) {
+            if (count($netBuckets24h) >= 3) {
                 $riskScore += 22;
-                $riskReasons[] = count($ips24h) . ' IP Berbeda dalam 24 Jam';
+                $riskReasons[] = count($netBuckets24h) . ' Jaringan/ISP Berbeda dalam 24 Jam';
             }
             if (count($countriesAll) >= 2) {
                 $riskScore += 20;
@@ -653,13 +714,13 @@ class AccessMonitorService
 
             $riskScore = min(100, $riskScore);
             $riskLevel = 'normal';
-            if ($automatedHits > 0 || $scriptEventsCount > 0 || $clonedCookieCount > 0 || count($ips15m) >= 2 || $concurrentEventsCount > 0) {
+            if ($automatedHits > 0 || $scriptEventsCount > 0 || $clonedCookieCount > 0 || $distinctLiveEndpoints15m >= 2 || $concurrentEventsCount > 0) {
                 $riskLevel = 'critical';
-            } elseif ($riskScore >= 25 || count($os7d) >= 2 || $devices24hCount >= 3) {
+            } elseif ($riskScore >= 25 || count($os7d) >= 2 || count($netBuckets24h) >= 3) {
                 $riskLevel = 'warning';
             }
 
-            if ($clonedCookieCount > 0 || count($ips15m) >= 2 || $concurrentEventsCount > 0 || count($os7d) >= 2) {
+            if ($clonedCookieCount > 0 || $distinctLiveEndpoints15m >= 2 || $concurrentEventsCount > 0 || count($os7d) >= 2) {
                 $sharingSuspects++;
             }
             if ($automatedHits > 0 || $scriptEventsCount > 0) {
@@ -747,9 +808,12 @@ class AccessMonitorService
             $logsQuery->where('severity', 'critical');
         }
 
-        $rawLogs = $logsQuery->limit(180)->get();
+        $rawLogs = $logsQuery->limit(200)->get();
         $formattedLogs = [];
         foreach ($rawLogs as $lg) {
+            if ($this->isLegacyCgnatFalsePositiveLog($lg)) {
+                continue;
+            }
             $u = $allUsers->get($lg->user_id);
             $formattedLogs[] = [
                 'id' => (int) $lg->id,
@@ -774,11 +838,17 @@ class AccessMonitorService
                 'meta' => $lg->meta ?? [],
                 'time_local' => $lg->created_at ? $lg->created_at->copy()->setTimezone($tzName)->format('Y-m-d H:i:s') : '-',
             ];
+            if (count($formattedLogs) >= 180) {
+                break;
+            }
         }
 
         $critical24h = UserAccessLog::query()
             ->where('created_at', '>=', $since24h)
             ->where('severity', 'critical')
+            ->select(['id', 'event_type', 'ip_address', 'client_label', 'meta'])
+            ->get()
+            ->reject(fn (UserAccessLog $lg): bool => $this->isLegacyCgnatFalsePositiveLog($lg))
             ->count();
 
         $monitoredCount = count(array_filter($userSummaries, static fn (array $u): bool => $u['unique_devices_total'] > 0));
@@ -844,8 +914,10 @@ class AccessMonitorService
         $logs = UserAccessLog::query()
             ->where('user_id', $targetUser->id)
             ->orderByDesc('id')
-            ->limit(200)
+            ->limit(220)
             ->get()
+            ->reject(fn (UserAccessLog $lg): bool => $this->isLegacyCgnatFalsePositiveLog($lg))
+            ->take(200)
             ->map(static function (UserAccessLog $lg) use ($targetUser, $tzName): array {
                 return [
                     'id' => (int) $lg->id,
@@ -977,5 +1049,147 @@ class AccessMonitorService
             return 'Safari';
         }
         return 'Web Browser';
+    }
+
+    /**
+     * Groups IPs by ISP carrier block (/16 for IPv4, /48 for IPv6) to recognize mobile/ISP CGNAT IP rotation
+     * (e.g. XL/Smartfren 140.213.15.221 -> 140.213.0.96, Telkomsel 114.122.x.x, Indosat 114.4.x.x).
+     */
+    private function ipNetworkBucket(string $ip): string
+    {
+        $ip = trim($ip);
+        if ($ip === '') {
+            return 'unknown';
+        }
+        if (str_contains($ip, '.')) {
+            $parts = explode('.', $ip);
+            if (count($parts) === 4) {
+                return 'v4:' . $parts[0] . '.' . $parts[1];
+            }
+        }
+        if (str_contains($ip, ':')) {
+            $bin = @inet_pton($ip);
+            if ($bin !== false && strlen($bin) === 16) {
+                return 'v6:' . bin2hex(substr($bin, 0, 6));
+            }
+            $parts = explode(':', $ip);
+            return 'v6:' . implode(':', array_slice($parts, 0, 3));
+        }
+        return 'raw:' . $ip;
+    }
+
+    private function isSameIpNetworkBucket(string $ipA, string $ipB): bool
+    {
+        if ($ipA === '' || $ipB === '') {
+            return false;
+        }
+        return $this->ipNetworkBucket($ipA) === $this->ipNetworkBucket($ipB);
+    }
+
+    private function isSameDeviceProfile(UserAccessDevice $peer, array $sig): bool
+    {
+        if ($peer->is_automated || ! empty($sig['is_automated'])) {
+            return false;
+        }
+        if ($peer->client_kind !== ($sig['client_kind'] ?? '') || $peer->device_type !== ($sig['device_type'] ?? '')) {
+            return false;
+        }
+        if (($peer->os_name ?? '') !== ($sig['os_name'] ?? '') || ($peer->browser_name ?? '') !== ($sig['browser_name'] ?? '')) {
+            return false;
+        }
+        if (($peer->device_model ?? '') !== ($sig['device_model'] ?? '')) {
+            return false;
+        }
+        $peerUaCore = substr(strtolower((string) $peer->user_agent), 0, 180);
+        $curUaCore = substr(strtolower((string) ($sig['user_agent'] ?? '')), 0, 180);
+        return $peerUaCore === $curUaCore;
+    }
+
+    /**
+     * Distinguishes sequential one-way IP handover (CGNAT rotation A -> B -> C)
+     * from true simultaneous 2-machine usage (back-and-forth ping-pong A -> B -> A within 180s).
+     * Returns the peer IP that bounced back-and-forth if simultaneous overlap is confirmed, or null otherwise.
+     */
+    private function detectSimultaneousIpPingPong(int $userId, array $sig): ?string
+    {
+        $curIp = (string) ($sig['ip_address'] ?? '');
+        if ($curIp === '') {
+            return null;
+        }
+
+        $trackToken = ! empty($sig['session_id_hash'])
+            ? 'sid:' . $sig['session_id_hash']
+            : 'ua:' . substr(md5(($sig['os_name'] ?? '') . '|' . ($sig['browser_name'] ?? '') . '|' . substr((string) ($sig['user_agent'] ?? ''), 0, 160)), 0, 16);
+
+        $cacheKey = "v3r_mon_pingpong:{$userId}:{$trackToken}";
+        $nowTs = time();
+        $state = Cache::get($cacheKey);
+
+        if (! is_array($state) || empty($state['last_ip'])) {
+            Cache::put($cacheKey, [
+                'last_ip' => $curIp,
+                'history' => [$curIp => $nowTs],
+                'bounces' => 0,
+                'last_peer_ip' => null,
+            ], 240);
+            return null;
+        }
+
+        $lastIp = (string) $state['last_ip'];
+        $history = is_array($state['history'] ?? null) ? $state['history'] : [];
+        // Prune IPs older than 180s
+        foreach ($history as $hIp => $ts) {
+            if (($nowTs - (int) $ts) > 180) {
+                unset($history[$hIp]);
+            }
+        }
+
+        $bounces = (int) ($state['bounces'] ?? 0);
+        $bouncedPeer = null;
+
+        if ($curIp !== $lastIp) {
+            // Did we ALREADY see $curIp recently (<180s) BEFORE switching to $lastIp?
+            // That means sequence was: $curIp -> $lastIp -> $curIp (A -> B -> A ping-pong!)
+            if (isset($history[$curIp])) {
+                $bounces++;
+                $sameIsp = $this->isSameIpNetworkBucket($curIp, $lastIp);
+                // Different ISP ping-pong confirms on 1st bounce (A->B->A); same-ISP CGNAT dual-socket requires >= 2 bounces (A->B->A->B)
+                $threshold = $sameIsp ? 2 : 1;
+                if ($bounces >= $threshold) {
+                    $bouncedPeer = $lastIp;
+                }
+            }
+            $state['last_peer_ip'] = $lastIp;
+            $state['last_ip'] = $curIp;
+        }
+
+        $history[$curIp] = $nowTs;
+        $state['history'] = $history;
+        $state['bounces'] = $bounces;
+        Cache::put($cacheKey, $state, 240);
+
+        return $bouncedPeer;
+    }
+
+    /**
+     * Suppresses historical pre-fix false-positive cloned_cookie_sharing / concurrent_sharing records
+     * that were caused by 1-way same-ISP (/16) CGNAT IP rotation on an identical browser/OS.
+     */
+    private function isLegacyCgnatFalsePositiveLog(UserAccessLog $lg): bool
+    {
+        if (! in_array($lg->event_type, ['cloned_cookie_sharing', 'concurrent_sharing'], true)) {
+            return false;
+        }
+        $meta = is_array($lg->meta) ? $lg->meta : [];
+        if (! empty($meta['confirmed_pingpong'])) {
+            return false;
+        }
+        $peerIp = trim((string) ($meta['peer_ip'] ?? ''));
+        $peerClient = trim((string) ($meta['peer_client'] ?? ''));
+        if ($peerIp === '' || $peerClient === '') {
+            return false;
+        }
+        return $peerClient === trim((string) $lg->client_label)
+            && $this->isSameIpNetworkBucket($peerIp, (string) $lg->ip_address);
     }
 }
