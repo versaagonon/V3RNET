@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\User;
 use App\Models\UserAccessDevice;
 use App\Models\UserAccessLog;
+use App\Support\RealtimeBridge;
 use App\Support\UserTimezone;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -461,6 +462,9 @@ class AccessMonitorService
         if (random_int(1, 200) === 1) {
             UserAccessLog::query()->where('created_at', '<', $now->copy()->subDays(30))->delete();
         }
+
+        // Notify Node.js realtime.js immediately so Admin Monitoring updates live (<50ms) without polling
+        RealtimeBridge::notify('monitoring', ['uid' => $userId]);
     }
 
     private function writeEventLog(

@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useRef, useState, ReactNode } from 'react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import ServiceLogo from '@/Components/ServiceLogo';
 import CountryFlag from '@/Components/CountryFlag';
 import { useLang } from '@/lib/i18n';
+import { useRealtimeStream } from '@/lib/useRealtimeStream';
 import {
     DEFAULT_USER_TIMEZONE,
     TIMEZONE_OPTIONS,
     TimezoneMeta,
+    getStoredClientTimezone,
+    onClientTimezoneChange,
     resolveTimezoneMeta,
+    setStoredClientTimezone,
 } from '@/lib/timezone';
 import {
     Activity,
@@ -303,8 +307,10 @@ export default function PrefixTimePatternAnalytics() {
 
     const initialNormalized = useMemo(() => normalizePayload(pageProps.initialAnalytics), [pageProps.initialAnalytics]);
     const [data, setData] = useState<TimePatternPayload>(initialNormalized);
-    const [activeTz, setActiveTz] = useState<string>(
-        initialNormalized.tz_meta?.tz || pageProps.auth?.user?.timezone || DEFAULT_USER_TIMEZONE
+    const [activeTz, setActiveTz] = useState<string>(() =>
+        getStoredClientTimezone(
+            pageProps.auth?.user?.timezone || initialNormalized.tz_meta?.tz || DEFAULT_USER_TIMEZONE
+        )
     );
     const tzMeta = useMemo(() => resolveTimezoneMeta(activeTz, data.tz_meta), [activeTz, data.tz_meta]);
     const tzAbbr = tzMeta.abbr;
@@ -368,14 +374,44 @@ export default function PrefixTimePatternAnalytics() {
         }
     };
 
+    const realtime = useRealtimeStream<TimePatternPayload>({
+        channel: 'prefix_analytics',
+        params: {
+            days: windowDays,
+            service: selectedService,
+            tz: activeTz,
+        },
+        onMessage: (snap) => {
+            if (snap && Array.isArray(snap.patterns)) {
+                setData(normalizePayload(snap));
+            }
+        },
+    });
+
+    // Immediately re-fetch if initial prefetched payload timezone differs from user's chosen timezone
     useEffect(() => {
+        if (initialNormalized.tz_meta?.tz && initialNormalized.tz_meta.tz !== paramsRef.current.tz) {
+            fetchAnalytics(paramsRef.current.days, paramsRef.current.service, true, paramsRef.current.tz);
+        }
+        return onClientTimezoneChange((nextTz) => {
+            if (nextTz && nextTz !== paramsRef.current.tz) {
+                setActiveTz(nextTz);
+                paramsRef.current.tz = nextTz;
+                fetchAnalytics(paramsRef.current.days, paramsRef.current.service, true, nextTz);
+            }
+        });
+    }, []);
+
+    // Zero HTTP polling when realtime.js SSE stream is live; fallback polling ONLY if stream is offline
+    useEffect(() => {
+        if (realtime.status !== 'fallback') return;
         const timer = setInterval(() => {
             if (document.visibilityState === 'visible') {
                 fetchAnalytics();
             }
         }, 5000);
         return () => clearInterval(timer);
-    }, []);
+    }, [realtime.status]);
 
     const handleWindowChange = (days: number) => {
         setWindowDays(days);
@@ -543,6 +579,10 @@ export default function PrefixTimePatternAnalytics() {
                                 const nextTz = e.target.value;
                                 setActiveTz(nextTz);
                                 paramsRef.current.tz = nextTz;
+                                setStoredClientTimezone(nextTz);
+                                try {
+                                    (router as unknown as { flushAll?: () => void }).flushAll?.();
+                                } catch {}
                                 fetchAnalytics(windowDays, selectedService, true, nextTz);
                                 axios.patch(route('profile.timezone.update'), { timezone: nextTz }).catch(() => {});
                             }}

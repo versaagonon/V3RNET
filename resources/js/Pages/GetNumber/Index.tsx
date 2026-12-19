@@ -3,6 +3,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import { useLang } from '@/lib/i18n';
+import { useRealtimeStream } from '@/lib/useRealtimeStream';
 import FloatingToastStack, { FloatingToastItem } from '@/Components/FloatingToast';
 import {
     AlertCircle,
@@ -409,30 +410,15 @@ export default function GetNumberIndex() {
 
     const otpInFlightRef = useRef<boolean>(false);
 
-    const pollOtps = async (targetDate?: string) => {
-        if (otpInFlightRef.current) return;
-        otpInFlightRef.current = true;
-        setOtpPolling(true);
-        const dateParam =
-            typeof targetDate === 'string'
-                ? targetDate
-                : isTodayRef.current
-                    ? ''
-                    : selectedDateRef.current;
-        try {
-            const resp = await axios.get(route('v3rnet.api.otps'), {
-                params: {
-                    ...(dateParam ? { date: dateParam } : {}),
-                    tz: userTz,
-                },
-                timeout: 6000,
-            });
-            if (Array.isArray(resp.data?.queue)) {
-                setQueue(resp.data.queue);
+    const applyIncomingOtpsPayload = useCallback(
+        (payload: any) => {
+            if (!payload || typeof payload !== 'object') return;
+            if (Array.isArray(payload.queue)) {
+                setQueue(payload.queue);
             }
-            if (Array.isArray(resp.data?.otps)) {
-                const incomingOtps = mergeOtpLists(resp.data.otps as OtpItem[], []);
-                const isViewingToday = resp.data?.archive ? Boolean(resp.data.archive.is_today) : isTodayRef.current;
+            if (Array.isArray(payload.otps)) {
+                const incomingOtps = mergeOtpLists(payload.otps as OtpItem[], []);
+                const isViewingToday = payload.archive ? Boolean(payload.archive.is_today) : isTodayRef.current;
 
                 if (!hasSeededKnownOtpsRef.current) {
                     incomingOtps.forEach((o) => knownOtpKeysRef.current.add(otpRecordKey(o)));
@@ -472,13 +458,36 @@ export default function GetNumberIndex() {
                 }
 
                 setOtps(incomingOtps);
-                setOtpFetchedAt(resp.data.fetched_at || '');
+                setOtpFetchedAt(payload.fetched_at || '');
             }
-            if (resp.data?.archive) {
-                setArchive(resp.data.archive);
-                selectedDateRef.current = resp.data.archive.selected_date || '';
-                isTodayRef.current = Boolean(resp.data.archive.is_today);
+            if (payload.archive) {
+                setArchive(payload.archive);
+                selectedDateRef.current = payload.archive.selected_date || '';
+                isTodayRef.current = Boolean(payload.archive.is_today);
             }
+        },
+        [playSoftOtpChime, t]
+    );
+
+    const pollOtps = async (targetDate?: string) => {
+        if (otpInFlightRef.current) return;
+        otpInFlightRef.current = true;
+        setOtpPolling(true);
+        const dateParam =
+            typeof targetDate === 'string'
+                ? targetDate
+                : isTodayRef.current
+                    ? ''
+                    : selectedDateRef.current;
+        try {
+            const resp = await axios.get(route('v3rnet.api.otps'), {
+                params: {
+                    ...(dateParam ? { date: dateParam } : {}),
+                    tz: userTz,
+                },
+                timeout: 6000,
+            });
+            applyIncomingOtpsPayload(resp.data);
         } catch {
             // Silent retry next cycle
         } finally {
@@ -487,6 +496,25 @@ export default function GetNumberIndex() {
             setOtpCooldown(4);
         }
     };
+
+    const realtime = useRealtimeStream({
+        channel: 'otps',
+        enabled: archive.is_today,
+        params: {
+            date: archive.is_today ? '' : archive.selected_date,
+            tz: userTz,
+        },
+        onMessage: (snap) => {
+            applyIncomingOtpsPayload(snap);
+        },
+        extraEvents: {
+            otps_tick: (tick) => {
+                if (tick?.fetched_at) {
+                    setOtpFetchedAt(String(tick.fetched_at));
+                }
+            },
+        },
+    });
 
     const switchArchiveDate = (nextDate: string | null) => {
         if (!nextDate) return;
@@ -505,7 +533,18 @@ export default function GetNumberIndex() {
         return () => clearInterval(tick);
     }, []);
 
+    // Seed known OTP keys from initial server props; poll ONLY if realtime.js stream falls back
     useEffect(() => {
+        if (!hasSeededKnownOtpsRef.current && Array.isArray(initialOtps?.otps)) {
+            (initialOtps.otps as OtpItem[]).forEach((o) => knownOtpKeysRef.current.add(otpRecordKey(o)));
+            hasSeededKnownOtpsRef.current = true;
+        }
+    }, []);
+
+    useEffect(() => {
+        if (realtime.status !== 'fallback') {
+            return;
+        }
         pollOtps();
         const tmr = setInterval(() => {
             const isHidden = typeof document !== 'undefined' && document.visibilityState !== 'visible';
@@ -524,7 +563,7 @@ export default function GetNumberIndex() {
             });
         }, 1000);
         return () => clearInterval(tmr);
-    }, []);
+    }, [realtime.status]);
 
     const parseBulkRanges = (raw: string): string[] => {
         const seen = new Set<string>();
@@ -993,12 +1032,24 @@ export default function GetNumberIndex() {
                                 <h3 className="text-base font-black uppercase tracking-tight">
                                     {t('Antrean Nomor & Kotak OTP', 'Live Number & OTP Queue')}
                                 </h3>
-                                <p className="text-[11px] text-neutral-500 font-semibold">
-                                    {archive.is_today
-                                        ? otpFetchedAt
-                                            ? `${t('Pembaruan otomatis', 'Auto update')} (${otpCooldown}s) • ${otpFetchedAt}`
-                                            : t('Pembaruan otomatis aktif', 'Auto update active')
-                                        : `${t('Mode Arsip', 'Archive View')} • ${archive.display_label}`}
+                                <p className="text-[11px] text-neutral-500 font-semibold flex items-center gap-1.5">
+                                    {archive.is_today ? (
+                                        realtime.isLive ? (
+                                            <>
+                                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                                                <span className="text-emerald-500 dark:text-emerald-400 font-bold">
+                                                    {t('Realtime Node', 'Realtime Node')}
+                                                </span>
+                                                {otpFetchedAt ? <span>• {otpFetchedAt}</span> : null}
+                                            </>
+                                        ) : otpFetchedAt ? (
+                                            `${t('Pembaruan otomatis', 'Auto update')} (${otpCooldown}s) • ${otpFetchedAt}`
+                                        ) : (
+                                            t('Pembaruan otomatis aktif', 'Auto update active')
+                                        )
+                                    ) : (
+                                        `${t('Mode Arsip', 'Archive View')} • ${archive.display_label}`
+                                    )}
                                 </p>
                             </div>
                         </div>

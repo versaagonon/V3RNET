@@ -490,6 +490,57 @@ export const ZH_DICTIONARY: Record<string, string> = {
     'OTP Auto-Copied': '已自动复制验证码',
     'Not Supported': '不支持',
     'Permission Blocked': '权限被拒绝',
+    'Notification': '通知推送',
+    'Notifikasi': '通知推送',
+    'Operational Timezone (Custom Country Clock)': '自定义运营时区（国家/地区时间）',
+    'Choose your local country clock (WIB, China, Iran, America, etc.). Prefix Tracker and OTP Time Pattern Probability will automatically adjust to this timezone.': '选择您所在国家/地区的本地时间（中国北京时间、印尼 WIB、伊朗、美国等）。前缀追踪器与来码时段概率页面将自动同步切换为该时区。',
+    'Switch Operational Timezone': '切换运营时区',
+    'Available Prefixes': '当前可用前缀列表',
+    'Copy All Prefixes': '复制全部前缀',
+    'Copied!': '已复制！',
+    'No prefixes for this platform/country filter...': '当前平台或国家筛选暂无前缀...',
+    'Sort: Country (A-Z)': '排序：国家 (A-Z)',
+    'Realtime Node': '实时推送 (Node)',
+    'Realtime Live': '实时直连',
+    'Access Monitor': '访问安全监控',
+    'Monitor': '监控',
+    'Extractor Archives': '提取归档库',
+    'Scrape Archive Folder & Table (Admin)': '提取结果文件夹与数据表（管理员）',
+    'Account Access & Security Monitor': '账户访问与安全监控',
+    'ANTI-SHARING & BOT / FORWARDER RADAR': '防共享与脚本/转发器检测雷达',
+    'Automatically detects shared accounts (concurrent IPs / multi-device), cloned session cookies, Python scripts, Node.js, cURL, and HTTP forwarders.': '自动识别共享账号（多IP同时在线/多设备切换）、克隆会话Cookie、Python脚本、Node.js、cURL及HTTP转发器。',
+    'Online (<15m)': '当前在线 (<15分钟)',
+    'Tap to filter online users': '点击筛选在线用户',
+    'Sharing Suspects': '疑似共享账号',
+    'Concurrent IP / Multi-Device': '同时多IP / 多设备登录',
+    'Python / Node / Fwd': 'Python / Node / 转发器',
+    'Script / cookie forwarder': '自动化脚本 / Cookie转发',
+    'Critical Alerts (24h)': '严重警报 (24小时)',
+    'Inspect critical forensic logs': '查看严重安全日志',
+    'Per User Radar': '按用户监控',
+    'Live Access Logs': '实时访问日志',
+    'All Accounts': '全部账号',
+    'Critical / Bot / Live Share': '高危 / 脚本 / 实时共享',
+    'Multi-Device / Sharing': '多设备 / 疑似共享',
+    'Python / Node / Forwarder': 'Python / Node / 转发器',
+    'Online Now': '当前在线',
+    'Banned': '已封禁',
+    'No user accounts match this filter.': '没有符合当前筛选条件的用户账号。',
+    'Last Seen:': '最近活跃：',
+    'NORMAL': '正常',
+    'Inspect': '查看详情',
+    'Unban': '解封',
+    'Live IPs (<15m)': '实时IP (<15分钟)',
+    'Unique IPs (24h / All)': '独立IP (24小时 / 总计)',
+    'Devices & OS': '设备与系统',
+    'Bot Hits / Total': '脚本请求 / 总请求',
+    'All Access Logs': '全部访问日志',
+    'Critical Findings Only': '仅看高危记录',
+    'Python / Node.js / Forwarder': 'Python / Node.js / 转发器',
+    'Account Share / Device & IP': '账号共享 / 设备与IP变更',
+    'No forensic events recorded in this category yet.': '当前分类暂无安全日志记录。',
+    'Hide Headers': '收起请求头',
+    'Raw UA & Headers': '原始 UA 与请求头',
 };
 
 export function translateToZh(enText: string, idText?: string): string {
@@ -509,7 +560,14 @@ export function translateToZh(enText: string, idText?: string): string {
     if ((m = enText.match(/^Window ~(\d+)m \(Wave\)$/))) return `持续 ~${m[1]}分钟（波段活跃）`;
     if ((m = enText.match(/^Window ~(\d+)m \(Sustained\)$/))) return `持续 ~${m[1]}分钟（持续稳定）`;
     if ((m = enText.match(/^Hour (\d{2}:00) • Reset$/))) return `时段 ${m[1]} • 重置`;
-    if ((m = enText.match(/^Probability Ranking for (\d{2}:00) WIB$/))) return `${m[1]} WIB 时段来码概率排行`;
+    if ((m = enText.match(/^Probability Ranking for (\d{2}:00) ([A-Za-z0-9+-]+)$/))) return `${m[1]} (${m[2]}) 时段来码概率排行`;
+    if ((m = enText.match(/^24-Hour Activity Heatmap \((.+)\)$/))) return `24小时活跃热力图 (${m[1]})`;
+    if ((m = enText.match(/^Current Hour \((.+)\)$/))) return `当前时段 (${m[1]})`;
+    if ((m = enText.match(/^First -> Last \((.+)\)$/))) return `首末命中 (${m[1]})`;
+    if ((m = enText.match(/^Country: All \((\d+)\)$/))) return `国家：全部 (${m[1]})`;
+    if ((m = enText.match(/^This page tracks active hours \((.+)\) and OTP appearance probability for each prefix/))) {
+        return `此页面按所选时区（${m[1]}）追踪各号段的活跃时段与来码概率，帮助您快速判断当前高热、短时爆发或刚消退的号段。`;
+    }
     if ((m = enText.match(/^Load More \((\d+)\/(\d+)\)$/))) return `加载更多 (${m[1]}/${m[2]})`;
     if ((m = enText.match(/^(\d+)h ago$/))) return `${m[1]}小时前`;
     if ((m = enText.match(/^(\d+)d ago$/))) return `${m[1]}天前`;

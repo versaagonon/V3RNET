@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\PrefixTrackerService;
+use App\Support\RealtimeBridge;
 use App\Support\UserTimezone;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -46,6 +47,7 @@ class PrefixTrackerController extends Controller
         $date = $this->sanitizeDate($request->input('date') ?? $request->query('date'));
         $displayTz = UserTimezone::resolveFromRequest($request);
         $syncResult = $this->tracker->syncIfDue(0, true, 'manual-sync');
+        RealtimeBridge::notify('prefix_tracker');
 
         return response()->json([
             'ok' => true,

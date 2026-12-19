@@ -5,6 +5,7 @@ import axios from 'axios';
 import ServiceLogo from '@/Components/ServiceLogo';
 import CountryFlag from '@/Components/CountryFlag';
 import { useLang } from '@/lib/i18n';
+import { useRealtimeStream } from '@/lib/useRealtimeStream';
 import {
  Activity,
  ArrowUpRight,
@@ -124,15 +125,26 @@ export default function ConsoleIndex() {
  }
  };
 
+ const realtime = useRealtimeStream<ConsolePayload>({
+  channel: 'console',
+  onMessage: (snap) => {
+   if (snap?.top_apps) {
+    setData(snap);
+   }
+  },
+ });
+
+ // Zero HTTP polling when realtime.js SSE stream is live; fallback polling ONLY if stream is offline
  useEffect(() => {
- fetchLiveConsole(false);
- const tick = setInterval(() => {
- if (typeof document === 'undefined' || document.visibilityState === 'visible') {
- fetchLiveConsole(false);
- }
- }, 8000);
- return () => clearInterval(tick);
- }, []);
+  if (realtime.status !== 'fallback') return;
+  fetchLiveConsole(false);
+  const tick = setInterval(() => {
+   if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+    fetchLiveConsole(false);
+   }
+  }, 8000);
+  return () => clearInterval(tick);
+ }, [realtime.status]);
 
  const handleCopy = (val: string, key: string) => {
  navigator.clipboard?.writeText(val);
@@ -185,7 +197,7 @@ export default function ConsoleIndex() {
     <div className="flex items-center">
      <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-xs font-black uppercase tracking-wider text-emerald-400">
       <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-      {t('Langsung', 'Live')}
+      {realtime.isLive ? t('Realtime Node', 'Realtime Node') : t('Langsung', 'Live')}
      </span>
     </div>
    </div>

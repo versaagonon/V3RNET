@@ -3,16 +3,19 @@ import InputLabel from '@/Components/InputLabel';
 import PrimaryButton from '@/Components/PrimaryButton';
 import TextInput from '@/Components/TextInput';
 import { Transition } from '@headlessui/react';
-import { Link, useForm, usePage } from '@inertiajs/react';
+import { Link, router, useForm, usePage } from '@inertiajs/react';
+import axios from 'axios';
 import { FormEventHandler, useEffect, useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import {
     DEFAULT_USER_TIMEZONE,
     TIMEZONE_OPTIONS,
     formatLiveClockInTz,
+    getStoredClientTimezone,
     resolveTimezoneMeta,
+    setStoredClientTimezone,
 } from '@/lib/timezone';
-import { Globe } from 'lucide-react';
+import { Check, Globe } from 'lucide-react';
 
 export default function UpdateProfileInformation({
     mustVerifyEmail,
@@ -26,17 +29,35 @@ export default function UpdateProfileInformation({
     const user = usePage().props.auth.user;
     const { t } = useLang();
 
+    const initialTz = getStoredClientTimezone(user.timezone || DEFAULT_USER_TIMEZONE);
+
     const { data, setData, patch, errors, processing, recentlySuccessful } =
         useForm({
             name: user.name,
             username: user.username || '',
             email: user.email,
-            timezone: user.timezone || DEFAULT_USER_TIMEZONE,
+            timezone: initialTz,
         });
 
+    const [tzAutoSaved, setTzAutoSaved] = useState<boolean>(false);
     const [clockPreview, setClockPreview] = useState<string>(() =>
-        formatLiveClockInTz(user.timezone || DEFAULT_USER_TIMEZONE, true)
+        formatLiveClockInTz(initialTz, true)
     );
+
+    const applyTimezoneInstant = (nextTz: string) => {
+        setData('timezone', nextTz);
+        setStoredClientTimezone(nextTz);
+        try {
+            (router as unknown as { flushAll?: () => void }).flushAll?.();
+        } catch {}
+        axios
+            .patch(route('profile.timezone.update'), { timezone: nextTz })
+            .then(() => {
+                setTzAutoSaved(true);
+                window.setTimeout(() => setTzAutoSaved(false), 2200);
+            })
+            .catch(() => {});
+    };
 
     useEffect(() => {
         setClockPreview(formatLiveClockInTz(data.timezone, true));
@@ -48,19 +69,22 @@ export default function UpdateProfileInformation({
 
     const activeTzMeta = resolveTimezoneMeta(data.timezone);
     const quickTimezones = [
-        { tz: 'Asia/Jakarta', label: '🇮🇩 WIB' },
-        { tz: 'Asia/Shanghai', label: '🇨🇳 China' },
-        { tz: 'Asia/Tehran', label: '🇮🇷 Iran' },
-        { tz: 'America/New_York', label: '🇺🇸 America (NY)' },
-        { tz: 'America/Los_Angeles', label: '🇺🇸 America (LA)' },
-        { tz: 'Asia/Riyadh', label: '🇸🇦 Saudi' },
-        { tz: 'Europe/Moscow', label: '🇷🇺 Moscow' },
-        { tz: 'UTC', label: '🌐 UTC' },
+        { tz: 'Asia/Jakarta', id: 'WIB (UTC+7)', en: 'WIB (UTC+7)', zh: '印尼西部 WIB' },
+        { tz: 'Asia/Shanghai', id: 'China (UTC+8)', en: 'China (UTC+8)', zh: '中国时间 (北京)' },
+        { tz: 'Asia/Tehran', id: 'Iran (UTC+3:30)', en: 'Iran (UTC+3:30)', zh: '伊朗时间 (德黑兰)' },
+        { tz: 'America/New_York', id: 'America NY (UTC-5)', en: 'America NY (UTC-5)', zh: '美国东部 (纽约)' },
+        { tz: 'America/Los_Angeles', id: 'America LA (UTC-8)', en: 'America LA (UTC-8)', zh: '美国西部 (洛杉矶)' },
+        { tz: 'Asia/Riyadh', id: 'Saudi (UTC+3)', en: 'Saudi (UTC+3)', zh: '沙特时间 (利雅得)' },
+        { tz: 'Europe/Moscow', id: 'Moscow (UTC+3)', en: 'Moscow (UTC+3)', zh: '莫斯科时间' },
+        { tz: 'UTC', id: 'UTC', en: 'UTC', zh: '世界时间 UTC' },
     ];
 
     const submit: FormEventHandler = (e) => {
         e.preventDefault();
-
+        setStoredClientTimezone(data.timezone);
+        try {
+            (router as unknown as { flushAll?: () => void }).flushAll?.();
+        } catch {}
         patch(route('profile.update'));
     };
 
@@ -131,19 +155,32 @@ export default function UpdateProfileInformation({
                             <Globe size={16} className="text-lime-500" />
                             <InputLabel
                                 htmlFor="timezone"
-                                value={t('Zona Waktu / Jam Negara (Custom Timezone)', 'Operational Timezone (Custom Country Clock)')}
+                                value={t(
+                                    'Zona Waktu / Jam Negara (Custom Timezone)',
+                                    'Operational Timezone (Custom Country Clock)',
+                                    '自定义运营时区（国家/地区时间）'
+                                )}
                                 className="!mb-0"
                             />
                         </div>
-                        <span className="px-2.5 py-1 rounded-md bg-neutral-900 dark:bg-neutral-950 border border-lime-500/40 text-lime-400 font-mono text-xs font-black">
-                            {activeTzMeta.abbr} • {clockPreview}
-                        </span>
+                        <div className="flex items-center gap-2">
+                            {tzAutoSaved && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-500 text-[10px] font-black">
+                                    <Check size={11} />
+                                    {t('Tersimpan', 'Auto-Saved', '已自动保存')}
+                                </span>
+                            )}
+                            <span className="px-2.5 py-1 rounded-md bg-neutral-900 dark:bg-neutral-950 border border-lime-500/40 text-lime-400 font-mono text-xs font-black">
+                                {activeTzMeta.abbr} • {clockPreview}
+                            </span>
+                        </div>
                     </div>
 
                     <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
                         {t(
                             'Pilih jam sesuai negara Anda (WIB, China, Iran, Amerika, dll). Jam di Prefix Tracker dan Pola Jam OTP (Probabilitas) otomatis menyesuaikan zona waktu ini.',
-                            'Choose your local country clock (WIB, China, Iran, America, etc.). Prefix Tracker and OTP Time Pattern Probability will automatically adjust to this timezone.'
+                            'Choose your local country clock (WIB, China, Iran, America, etc.). Prefix Tracker and OTP Time Pattern Probability will automatically adjust to this timezone.',
+                            '选择您所在国家/地区的本地时间（中国北京时间、印尼 WIB、伊朗、美国等）。前缀追踪器与来码时段概率页面将自动同步切换为该时区。'
                         )}
                     </p>
 
@@ -154,14 +191,14 @@ export default function UpdateProfileInformation({
                                 <button
                                     key={qt.tz}
                                     type="button"
-                                    onClick={() => setData('timezone', qt.tz)}
+                                    onClick={() => applyTimezoneInstant(qt.tz)}
                                     className={`px-2.5 py-1 rounded-md text-[11px] font-black transition-all border ${
                                         active
                                             ? 'bg-lime-500 text-neutral-950 border-lime-500 shadow-sm'
                                             : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:border-lime-500/60'
                                     }`}
                                 >
-                                    {qt.label}
+                                    {t(qt.id, qt.en, qt.zh)}
                                 </button>
                             );
                         })}
@@ -170,12 +207,12 @@ export default function UpdateProfileInformation({
                     <select
                         id="timezone"
                         value={data.timezone}
-                        onChange={(e) => setData('timezone', e.target.value)}
+                        onChange={(e) => applyTimezoneInstant(e.target.value)}
                         className="block w-full rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-950 px-3 py-2.5 text-xs sm:text-sm font-bold text-neutral-900 dark:text-white focus:border-lime-500 focus:ring-lime-500 outline-none"
                     >
                         {TIMEZONE_OPTIONS.map((opt) => (
                             <option key={opt.tz} value={opt.tz}>
-                                {t(opt.labelId, opt.labelEn)}
+                                {t(opt.labelId, opt.labelEn, opt.labelZh)}
                             </option>
                         ))}
                     </select>

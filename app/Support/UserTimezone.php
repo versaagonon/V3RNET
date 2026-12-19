@@ -2,8 +2,11 @@
 
 namespace App\Support;
 
+use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 
 class UserTimezone
 {
@@ -64,6 +67,58 @@ class UserTimezone
         return self::isValid($trimmed) ? $trimmed : self::DEFAULT_TZ;
     }
 
+    public static function saveForUser(?User $user, string $tz, ?Request $request = null): string
+    {
+        $normalized = self::normalize($tz);
+
+        if ($user) {
+            try {
+                Cache::forever('v3rnet_user_tz_pref:' . $user->id, $normalized);
+            } catch (\Throwable) {
+            }
+
+            try {
+                if (Schema::hasColumn('users', 'timezone')) {
+                    $user->timezone = $normalized;
+                    $user->save();
+                }
+            } catch (\Throwable) {
+            }
+        }
+
+        if ($request && $request->hasSession()) {
+            $request->session()->put('v3rnet_user_tz', $normalized);
+        }
+
+        return $normalized;
+    }
+
+    public static function forUser(?User $user, ?Request $request = null): string
+    {
+        if ($request && $request->hasSession()) {
+            $sessTz = $request->session()->get('v3rnet_user_tz');
+            if (is_string($sessTz) && self::isValid($sessTz)) {
+                return trim($sessTz);
+            }
+        }
+
+        if ($user) {
+            try {
+                $cachedTz = Cache::get('v3rnet_user_tz_pref:' . $user->id);
+                if (is_string($cachedTz) && self::isValid($cachedTz)) {
+                    return trim($cachedTz);
+                }
+            } catch (\Throwable) {
+            }
+
+            if (is_string($user->timezone ?? null) && self::isValid($user->timezone)) {
+                return trim($user->timezone);
+            }
+        }
+
+        return self::DEFAULT_TZ;
+    }
+
     public static function resolveFromRequest(Request $request): string
     {
         $queryTz = $request->query('tz') ?? $request->input('tz');
@@ -71,9 +126,7 @@ class UserTimezone
             return trim($queryTz);
         }
 
-        $userTz = $request->user()?->timezone ?? null;
-
-        return self::normalize(is_string($userTz) ? $userTz : null);
+        return self::forUser($request->user(), $request);
     }
 
     /**

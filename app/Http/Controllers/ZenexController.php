@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\UserNumber;
 use App\Models\UserOtp;
 use App\Services\ZenexApiService;
+use App\Support\RealtimeBridge;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -80,6 +81,10 @@ class ZenexController extends Controller
             (bool) ($validated['remove_plus'] ?? false),
         );
 
+        if (! empty($res['ok'])) {
+            RealtimeBridge::notify('otps', ['uid' => (int) $request->user()->id]);
+        }
+
         return response()->json($res, $res['ok'] ? 200 : ($res['status'] >= 400 ? $res['status'] : 400));
     }
 
@@ -122,6 +127,7 @@ class ZenexController extends Controller
             $num->error_reason = $num->error_reason ?: 'Marked as failed / timeout';
             $num->save();
         }
+        RealtimeBridge::notify('otps', ['uid' => $userId]);
 
         return response()->json(['ok' => true]);
     }
@@ -137,6 +143,7 @@ class ZenexController extends Controller
 
         $num->is_cleared = true;
         $num->save();
+        RealtimeBridge::notify('otps', ['uid' => $userId]);
 
         return response()->json(['ok' => true]);
     }
@@ -165,6 +172,7 @@ class ZenexController extends Controller
         UserNumber::where('user_id', $userId)
             ->where('is_cleared', false)
             ->update(['is_cleared' => true]);
+        RealtimeBridge::notify('otps', ['uid' => $userId]);
 
         return response()->json(['ok' => true]);
     }

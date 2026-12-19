@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Models\UserAccessDevice;
 use App\Models\UserAccessLog;
 use App\Services\AccessMonitorService;
+use App\Support\RealtimeBridge;
 use App\Support\UserTimezone;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -61,6 +62,7 @@ class AccessMonitorController extends Controller
             UserAccessDevice::query()->where('user_id', $user->id)->delete();
             UserAccessLog::query()->where('user_id', $user->id)->delete();
         }
+        RealtimeBridge::notify('monitoring', ['uid' => $user->id]);
 
         return response()->json([
             'ok' => true,
@@ -90,6 +92,7 @@ class AccessMonitorController extends Controller
             $user->ban_reason = null;
         }
         $user->save();
+        RealtimeBridge::notify('monitoring', ['uid' => $user->id]);
 
         return response()->json([
             'ok' => true,

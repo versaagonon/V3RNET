@@ -1293,7 +1293,7 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                             <span className="text-sm font-black text-neutral-900 dark:text-white truncate">
                                                 {activeMeta
                                                     ? activeMeta.filename === ALL_LATEST_KEY
-                                                        ? t('🔥 Gabungan Semua Arsip Terbaru', '🔥 All Latest Archives Merged')
+                                                        ? t('Gabungan Semua Arsip Terbaru', 'All Latest Archives Merged')
                                                         : activeMeta.filename
                                                     : t('Pilih file dari folder', 'Select a file from the folder')}
                                             </span>
@@ -1391,30 +1391,34 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                         <button
                                             type="button"
                                             onClick={() => applyPreset('OLDEST_FRESH')}
-                                            className="px-2.5 py-1 rounded-md text-[10px] font-black bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500 hover:text-neutral-950 transition-colors"
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-black bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500 hover:text-neutral-950 transition-colors"
                                         >
-                                            🎯 {t('Sniper Akun Tua + Inaktif + Fresh', 'Oldest ID + Inactive + Fresh')}
+                                            <Target size={11} />
+                                            <span>{t('Sniper Akun Tua + Inaktif + Fresh', 'Oldest ID + Inactive + Fresh')}</span>
                                         </button>
                                         <button
                                             type="button"
                                             onClick={() => applyPreset('TRACKER_TG_FRESH')}
-                                            className="px-2.5 py-1 rounded-md text-[10px] font-black bg-lime-500/15 text-lime-700 dark:text-lime-400 border border-lime-500/30 hover:bg-lime-500 hover:text-neutral-950 transition-colors"
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-black bg-lime-500/15 text-lime-700 dark:text-lime-400 border border-lime-500/30 hover:bg-lime-500 hover:text-neutral-950 transition-colors"
                                         >
-                                            ✈️ {t('Match Prefix Tracker TG + Fresh', 'Prefix Tracker TG + Fresh')}
+                                            <Radar size={11} />
+                                            <span>{t('Match Prefix Tracker TG + Fresh', 'Prefix Tracker TG + Fresh')}</span>
                                         </button>
                                         <button
                                             type="button"
                                             onClick={() => applyPreset('TARGET_9D_1_5')}
-                                            className="px-2.5 py-1 rounded-md text-[10px] font-black bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500 hover:text-neutral-950 transition-colors"
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-black bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500 hover:text-neutral-950 transition-colors"
                                         >
-                                            🏆 {t('9 Digit (ID Awal 1-5) + Fresh', '9 Digits (ID 1-5) + Fresh')}
+                                            <Layers size={11} />
+                                            <span>{t('9 Digit (ID Awal 1-5) + Fresh', '9 Digits (ID 1-5) + Fresh')}</span>
                                         </button>
                                         <button
                                             type="button"
                                             onClick={() => applyPreset('PREMIUM_FRESH')}
-                                            className="px-2.5 py-1 rounded-md text-[10px] font-black bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-400 hover:text-neutral-950 transition-colors"
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-black bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-400 hover:text-neutral-950 transition-colors"
                                         >
-                                            👑 {t('Premium + Fresh', 'Premium + Fresh')}
+                                            <Crown size={11} />
+                                            <span>{t('Premium + Fresh', 'Premium + Fresh')}</span>
                                         </button>
                                         {activeFilterCount > 0 && (
                                             <button
@@ -1603,10 +1607,10 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                                 className="px-2.5 py-1.5 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[11px] font-bold text-neutral-700 dark:text-neutral-200 outline-none"
                                             >
                                                 <option value="ALL">{t('Prefix Tracker: Semua', 'Prefix Tracker: All')}</option>
-                                                <option value="TG_MATCH">{t('✈️ Ada di Tracker (TELEGRAM)', '✈️ In Tracker (TELEGRAM)')}</option>
-                                                <option value="ANY_MATCH">{t('📡 Ada di Tracker (Semua)', '📡 In Tracker (Any)')}</option>
-                                                <option value="LIVE_MATCH">{t('🟢 Prefix Sedang LIVE', '🟢 Prefix Currently LIVE')}</option>
-                                                <option value="NO_MATCH">{t('❌ Tidak Ada di Tracker', '❌ Not in Tracker')}</option>
+                                                <option value="TG_MATCH">{t('Ada di Tracker (TELEGRAM)', 'In Tracker (TELEGRAM)')}</option>
+                                                <option value="ANY_MATCH">{t('Ada di Tracker (Semua)', 'In Tracker (Any)')}</option>
+                                                <option value="LIVE_MATCH">{t('Prefix Sedang LIVE', 'Prefix Currently LIVE')}</option>
+                                                <option value="NO_MATCH">{t('Tidak Ada di Tracker', 'Not in Tracker')}</option>
                                             </select>
 
                                             {/* Gacha V3RNET Filter */}
@@ -1619,11 +1623,11 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                                 className="px-2.5 py-1.5 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[11px] font-bold text-neutral-700 dark:text-neutral-200 outline-none"
                                             >
                                                 <option value="ALL">{t('Status Gacha: Semua', 'Gacha Status: All')}</option>
-                                                <option value="FRESH">{t('💎 Fresh (Belum Pernah Gacha)', '💎 Fresh (Never Gacha)')}</option>
-                                                <option value="NOT_COPIED_ADMIN">{t('📌 Belum Disalin Admin', '📌 Not Copied by Admin')}</option>
-                                                <option value="TRIED_NO_OTP">{t('🔄 Pernah Gacha (Belum OTP)', '🔄 Tried (No OTP Yet)')}</option>
-                                                <option value="OTP_SUCCESS">{t('✅ Sudah Pernah Tembus OTP', '✅ Already Got OTP')}</option>
-                                                <option value="ANY_TOUCHED">{t('⚡ Semua Pernah Gacha', '⚡ Any Gacha History')}</option>
+                                                <option value="FRESH">{t('Fresh (Belum Pernah Gacha)', 'Fresh (Never Gacha)')}</option>
+                                                <option value="NOT_COPIED_ADMIN">{t('Belum Disalin Admin', 'Not Copied by Admin')}</option>
+                                                <option value="TRIED_NO_OTP">{t('Pernah Gacha (Belum OTP)', 'Tried (No OTP Yet)')}</option>
+                                                <option value="OTP_SUCCESS">{t('Sudah Pernah Tembus OTP', 'Already Got OTP')}</option>
+                                                <option value="ANY_TOUCHED">{t('Semua Pernah Gacha', 'Any Gacha History')}</option>
                                             </select>
 
                                             {/* Last Seen Filter */}
@@ -1636,12 +1640,12 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                                 className="px-2.5 py-1.5 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[11px] font-bold text-neutral-700 dark:text-neutral-200 outline-none"
                                             >
                                                 <option value="ALL">{t('Last Seen: Semua', 'Last Seen: All')}</option>
-                                                <option value="LONG_TIME_AGO">🔴 Long time ago</option>
-                                                <option value="INACTIVE_ALL">{t('💤 Inaktif (Long + Month)', '💤 Inactive (Long + Month)')}</option>
-                                                <option value="WITHIN_MONTH">🟠 Within a month</option>
-                                                <option value="WITHIN_WEEK">🟡 Within a week</option>
-                                                <option value="RECENTLY">🔵 Recently</option>
-                                                <option value="ONLINE">🟢 Online</option>
+                                                <option value="LONG_TIME_AGO">Long time ago</option>
+                                                <option value="INACTIVE_ALL">{t('Inaktif (Long + Month)', 'Inactive (Long + Month)')}</option>
+                                                <option value="WITHIN_MONTH">Within a month</option>
+                                                <option value="WITHIN_WEEK">Within a week</option>
+                                                <option value="RECENTLY">Recently</option>
+                                                <option value="ONLINE">Online</option>
                                             </select>
 
                                             {/* ID Digit Filter */}
@@ -1723,7 +1727,7 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                                         {tier === 'ALL'
                                                             ? t('Semua Tier', 'All Tiers')
                                                             : tier === 'PREMIUM'
-                                                            ? '👑 Premium'
+                                                            ? 'Premium'
                                                             : t('Biasa', 'Regular')}
                                                     </button>
                                                 ))}
@@ -1885,12 +1889,14 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                                             <td className="py-2.5 px-3 whitespace-nowrap">
                                                                 {gStatus === 'never' ? (
                                                                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 font-mono text-[10px] font-black">
-                                                                        💎 FRESH
+                                                                        <Sparkles size={10} />
+                                                                        FRESH
                                                                     </span>
                                                                 ) : gStatus === 'success' ? (
                                                                     <div>
                                                                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/30 font-mono text-[10px] font-black">
-                                                                            ✅ SUDAH OTP ({row.gacha.success_count}x)
+                                                                            <Check size={10} />
+                                                                            SUDAH OTP ({row.gacha.success_count}x)
                                                                         </span>
                                                                         {(row.gacha.last_user || row.gacha.last_at) && (
                                                                             <div className="text-[9px] font-mono text-neutral-400 mt-0.5">
@@ -1901,7 +1907,7 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                                                 ) : gStatus === 'pending' ? (
                                                                     <div>
                                                                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-500 border border-cyan-500/30 font-mono text-[10px] font-black">
-                                                                            ⏳ STANDBY ({row.gacha.count}x)
+                                                                            STANDBY ({row.gacha.count}x)
                                                                         </span>
                                                                         {row.gacha.last_user && (
                                                                             <div className="text-[9px] font-mono text-neutral-400 mt-0.5">
@@ -1912,7 +1918,8 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                                                 ) : (
                                                                     <div>
                                                                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 font-mono text-[10px] font-black">
-                                                                            🔄 PERNAH GACHA ({row.gacha.count}x)
+                                                                            <RefreshCw size={10} />
+                                                                            PERNAH GACHA ({row.gacha.count}x)
                                                                         </span>
                                                                         {(row.gacha.last_user || row.gacha.last_at) && (
                                                                             <div className="text-[9px] font-mono text-neutral-400 mt-0.5">

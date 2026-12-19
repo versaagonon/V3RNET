@@ -35,21 +35,21 @@ class ProfileController extends Controller
     public function update(ProfileUpdateRequest $request): RedirectResponse
     {
         $validated = $request->validated();
-        if (array_key_exists('timezone', $validated)) {
-            if (Schema::hasColumn('users', 'timezone')) {
-                $validated['timezone'] = UserTimezone::normalize($validated['timezone'] ?? null);
-            } else {
-                unset($validated['timezone']);
-            }
+        $requestedTz = $validated['timezone'] ?? null;
+        unset($validated['timezone']);
+
+        $user = $request->user();
+        $user->fill($validated);
+
+        if ($user->isDirty('email')) {
+            $user->email_verified_at = null;
         }
 
-        $request->user()->fill($validated);
+        $user->save();
 
-        if ($request->user()->isDirty('email')) {
-            $request->user()->email_verified_at = null;
+        if (is_string($requestedTz) && $requestedTz !== '') {
+            UserTimezone::saveForUser($user, $requestedTz, $request);
         }
-
-        $request->user()->save();
 
         return Redirect::route('profile.edit');
     }
@@ -63,13 +63,7 @@ class ProfileController extends Controller
             'timezone' => ['required', 'string', 'max:64', 'timezone:all'],
         ]);
 
-        $tz = UserTimezone::normalize($validated['timezone']);
-        $user = $request->user();
-
-        if ($user && Schema::hasColumn('users', 'timezone')) {
-            $user->timezone = $tz;
-            $user->save();
-        }
+        $tz = UserTimezone::saveForUser($request->user(), $validated['timezone'], $request);
 
         if ($request->expectsJson() && ! $request->header('X-Inertia')) {
             return response()->json([

@@ -4,6 +4,7 @@ import { Head, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import { useLang } from '@/lib/i18n';
 import { DEFAULT_USER_TIMEZONE, TimezoneMeta, resolveTimezoneMeta } from '@/lib/timezone';
+import { useRealtimeStream } from '@/lib/useRealtimeStream';
 import {
     Activity,
     AlertTriangle,
@@ -310,15 +311,30 @@ export default function AdminMonitoringPage() {
         }
     };
 
+    const realtime = useRealtimeStream<MonitoringSnapshot>({
+        channel: 'monitoring',
+        enabled: autoRefresh,
+        params: {
+            tz: tzMeta.tz,
+            category: logCategory,
+        },
+        onMessage: (snap) => {
+            if (snap && Array.isArray(snap.users)) {
+                setData(snap);
+            }
+        },
+    });
+
+    // Zero-polling when realtime.js SSE stream is connected; fallback polling ONLY if stream is offline
     useEffect(() => {
-        if (!autoRefresh) return;
+        if (!autoRefresh || realtime.status !== 'fallback') return;
         const timer = window.setInterval(() => {
             if (document.visibilityState === 'visible') {
                 fetchSnapshot();
             }
         }, 8000);
         return () => window.clearInterval(timer);
-    }, [autoRefresh]);
+    }, [autoRefresh, realtime.status]);
 
     const openUserDetail = async (userId: number) => {
         setDetailModalOpen(true);
@@ -485,7 +501,11 @@ export default function AdminMonitoringPage() {
                         }`}
                     >
                         <Wifi size={13} className={autoRefresh ? 'animate-pulse' : ''} />
-                        {autoRefresh ? 'Live 8s' : 'Paused'}
+                        {!autoRefresh
+                            ? 'Paused'
+                            : realtime.isLive
+                            ? t('Realtime Node', 'Realtime Node')
+                            : 'Fallback'}
                     </button>
 
                     <button
@@ -656,29 +676,77 @@ export default function AdminMonitoringPage() {
                         </div>
 
                         <div className="flex flex-wrap gap-1.5">
-                            {(
-                                [
-                                    ['ALL', t('Semua Akun', 'All Accounts')],
-                                    ['CRITICAL', t('🔴 Kritis / Bot / Live Share', '🔴 Critical / Bot / Live Share')],
-                                    ['SHARING', t('👥 Multi-Device / Share', '👥 Multi-Device / Sharing')],
-                                    ['AUTOMATED', t('🤖 Python / Node / Forwarder', '🤖 Python / Node / Forwarder')],
-                                    ['ONLINE', t('🟢 Sedang Online', '🟢 Online Now')],
-                                    ['BANNED', t('🚫 Sudah Dibanned', '🚫 Banned')],
-                                ] as [UserFilterTab, string][]
-                            ).map(([key, label]) => (
-                                <button
-                                    key={key}
-                                    type="button"
-                                    onClick={() => setUserFilter(key)}
-                                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black transition-all ${
-                                        userFilter === key
-                                            ? 'bg-lime-500 text-neutral-950'
-                                            : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-lime-400'
-                                    }`}
-                                >
-                                    {label}
-                                </button>
-                            ))}
+                            <button
+                                type="button"
+                                onClick={() => setUserFilter('ALL')}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-black transition-all ${
+                                    userFilter === 'ALL'
+                                        ? 'bg-lime-500 text-neutral-950'
+                                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-lime-400'
+                                }`}
+                            >
+                                <span>{t('Semua Akun', 'All Accounts')}</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setUserFilter('CRITICAL')}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-black transition-all ${
+                                    userFilter === 'CRITICAL'
+                                        ? 'bg-lime-500 text-neutral-950'
+                                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-lime-400'
+                                }`}
+                            >
+                                <ShieldAlert size={12} className={userFilter === 'CRITICAL' ? 'text-neutral-950' : 'text-red-500'} />
+                                <span>{t('Kritis / Bot / Live Share', 'Critical / Bot / Live Share')}</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setUserFilter('SHARING')}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-black transition-all ${
+                                    userFilter === 'SHARING'
+                                        ? 'bg-lime-500 text-neutral-950'
+                                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-lime-400'
+                                }`}
+                            >
+                                <Users size={12} className={userFilter === 'SHARING' ? 'text-neutral-950' : 'text-amber-500'} />
+                                <span>{t('Multi-Device / Share', 'Multi-Device / Sharing')}</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setUserFilter('AUTOMATED')}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-black transition-all ${
+                                    userFilter === 'AUTOMATED'
+                                        ? 'bg-lime-500 text-neutral-950'
+                                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-lime-400'
+                                }`}
+                            >
+                                <Bot size={12} className={userFilter === 'AUTOMATED' ? 'text-neutral-950' : 'text-rose-500'} />
+                                <span>{t('Python / Node / Forwarder', 'Python / Node / Forwarder')}</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setUserFilter('ONLINE')}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-black transition-all ${
+                                    userFilter === 'ONLINE'
+                                        ? 'bg-lime-500 text-neutral-950'
+                                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-lime-400'
+                                }`}
+                            >
+                                <span className={`w-2 h-2 rounded-full ${userFilter === 'ONLINE' ? 'bg-neutral-950' : 'bg-emerald-400'}`} />
+                                <span>{t('Sedang Online', 'Online Now')}</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setUserFilter('BANNED')}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-black transition-all ${
+                                    userFilter === 'BANNED'
+                                        ? 'bg-lime-500 text-neutral-950'
+                                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-lime-400'
+                                }`}
+                            >
+                                <Ban size={12} className={userFilter === 'BANNED' ? 'text-neutral-950' : 'text-neutral-400'} />
+                                <span>{t('Sudah Dibanned', 'Banned')}</span>
+                            </button>
                         </div>
                     </div>
 
@@ -821,13 +889,14 @@ export default function AdminMonitoringPage() {
                                                 {u.risk_reasons.map((reason, idx) => (
                                                     <span
                                                         key={idx}
-                                                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
                                                             u.risk_level === 'critical'
                                                                 ? 'bg-red-500/10 text-red-500 dark:text-red-400 border-red-500/30'
                                                                 : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
                                                         }`}
                                                     >
-                                                        ⚠ {reason}
+                                                        <AlertTriangle size={11} className="flex-shrink-0" />
+                                                        <span>{reason}</span>
                                                     </span>
                                                 ))}
                                             </div>
@@ -996,12 +1065,12 @@ export default function AdminMonitoringPage() {
                         <div className="flex flex-wrap gap-1.5">
                             {(
                                 [
-                                    ['all', t('Semua Log Akses', 'All Access Logs')],
-                                    ['critical', t('🔴 Temuan Kritis Saja', '🔴 Critical Findings Only')],
-                                    ['automated', t('🤖 Python / Node.js / Forwarder', '🤖 Python / Node.js / Forwarder')],
-                                    ['sharing', t('👥 Share Akun / Perangkat & IP', '👥 Account Share / Device & IP')],
-                                ] as [LogCategoryTab, string][]
-                            ).map(([catKey, label]) => (
+                                    { key: 'all' as LogCategoryTab, label: t('Semua Log Akses', 'All Access Logs'), Icon: null, iconCls: '' },
+                                    { key: 'critical' as LogCategoryTab, label: t('Temuan Kritis Saja', 'Critical Findings Only'), Icon: ShieldAlert, iconCls: 'text-red-500' },
+                                    { key: 'automated' as LogCategoryTab, label: t('Python / Node.js / Forwarder', 'Python / Node.js / Forwarder'), Icon: Bot, iconCls: 'text-rose-500' },
+                                    { key: 'sharing' as LogCategoryTab, label: t('Share Akun / Perangkat & IP', 'Account Share / Device & IP'), Icon: Users, iconCls: 'text-amber-500' },
+                                ]
+                            ).map(({ key: catKey, label, Icon, iconCls }) => (
                                 <button
                                     key={catKey}
                                     type="button"
@@ -1009,13 +1078,14 @@ export default function AdminMonitoringPage() {
                                         setLogCategory(catKey);
                                         fetchSnapshot(catKey, true);
                                     }}
-                                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black transition-all ${
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-black transition-all ${
                                         logCategory === catKey
                                             ? 'bg-lime-500 text-neutral-950'
                                             : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-lime-400'
                                     }`}
                                 >
-                                    {label}
+                                    {Icon && <Icon size={12} className={logCategory === catKey ? 'text-neutral-950' : iconCls} />}
+                                    <span>{label}</span>
                                 </button>
                             ))}
                         </div>

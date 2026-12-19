@@ -1,17 +1,21 @@
 import { Fragment, useEffect, useMemo, useRef, useState, ReactNode } from 'react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import ServiceLogo from '@/Components/ServiceLogo';
 import CountryFlag from '@/Components/CountryFlag';
 import StyledSelect from '@/Components/StyledSelect';
 import StyledDatePicker from '@/Components/StyledDatePicker';
 import { useLang } from '@/lib/i18n';
+import { useRealtimeStream } from '@/lib/useRealtimeStream';
 import {
  DEFAULT_USER_TIMEZONE,
  TIMEZONE_OPTIONS,
  TimezoneMeta,
+ getStoredClientTimezone,
+ onClientTimezoneChange,
  resolveTimezoneMeta,
+ setStoredClientTimezone,
 } from '@/lib/timezone';
 import {
  ArrowUpRight,
@@ -270,8 +274,8 @@ export default function PrefixTrackerIndex() {
  const { t } = useLang();
 
  const [snapshot, setSnapshot] = useState<TrackerSnapshot>(initialTracker);
- const [activeTz, setActiveTz] = useState<string>(
-  initialTracker.tz_meta?.tz || pageProps.auth?.user?.timezone || DEFAULT_USER_TIMEZONE
+ const [activeTz, setActiveTz] = useState<string>(() =>
+  getStoredClientTimezone(pageProps.auth?.user?.timezone || initialTracker.tz_meta?.tz || DEFAULT_USER_TIMEZONE)
  );
  const activeTzRef = useRef<string>(activeTz);
  activeTzRef.current = activeTz;
@@ -383,8 +387,39 @@ export default function PrefixTrackerIndex() {
   }
  }, [selectedDate]);
 
- // Immediate first sync if engine has never synced yet, plus 3-second real-time polling
+ const realtime = useRealtimeStream<TrackerSnapshot>({
+  channel: 'prefix_tracker',
+  params: {
+   date: selectedDate,
+   tz: activeTz,
+  },
+  onMessage: (snap) => {
+   if (snap?.ok) {
+    setSnapshot(snap);
+    setCountdownSec(snap.engine.next_sync_in_sec || intervalSec);
+   }
+  },
+ });
+
+ // Immediately re-fetch if initial prefetched snapshot timezone differs from user's chosen timezone
  useEffect(() => {
+  if (initialTracker.tz_meta?.tz && initialTracker.tz_meta.tz !== activeTzRef.current) {
+   fetchSnapshot(selectedDateRef.current, activeTzRef.current);
+  }
+  return onClientTimezoneChange((nextTz) => {
+   if (nextTz && nextTz !== activeTzRef.current) {
+    setActiveTz(nextTz);
+    activeTzRef.current = nextTz;
+    fetchSnapshot(selectedDateRef.current, nextTz);
+   }
+  });
+ }, []);
+
+ // Zero HTTP polling when realtime.js SSE stream is live; fallback polling ONLY if stream is offline
+ useEffect(() => {
+  if (realtime.status !== 'fallback') {
+   return;
+  }
   if (!initialTracker.engine.last_synced_at) {
    fetchSnapshot(selectedDateRef.current);
   }
@@ -393,23 +428,15 @@ export default function PrefixTrackerIndex() {
    if (document.visibilityState === 'visible') {
     fetchSnapshot(selectedDateRef.current);
    }
-  }, 2500);
+  }, 3000);
 
   return () => clearInterval(pollTimer);
- }, []);
+ }, [realtime.status]);
 
- // Smooth 1-second standby countdown ticker
+ // Smooth 1-second visual progress ticker (never fires HTTP requests when realtime.js is live)
  useEffect(() => {
   const secTimer = setInterval(() => {
-   setCountdownSec((prev) => {
-    if (prev <= 1) {
-     if (document.visibilityState === 'visible') {
-      fetchSnapshot(selectedDateRef.current);
-     }
-     return intervalSec;
-    }
-    return prev - 1;
-   });
+   setCountdownSec((prev) => (prev <= 1 ? intervalSec : prev - 1));
   }, 1000);
 
   return () => clearInterval(secTimer);
@@ -671,7 +698,8 @@ export default function PrefixTrackerIndex() {
           {t('Siklus', 'Cycle')} #{snapshot.engine.cycle_count}
          </span>
          <span className="text-lime-500 font-mono">
-          {countdownSec}s • {snapshot.engine.last_synced_wib}
+          {realtime.isLive ? 'LIVE • ' : `${countdownSec}s • `}
+          {snapshot.engine.last_synced_wib}
          </span>
         </div>
         <div className="w-full h-1.5 rounded-full bg-neutral-200 dark:bg-neutral-800 overflow-hidden mt-1">
@@ -733,6 +761,10 @@ export default function PrefixTrackerIndex() {
          const nextTz = e.target.value;
          setActiveTz(nextTz);
          activeTzRef.current = nextTz;
+         setStoredClientTimezone(nextTz);
+         try {
+          (router as unknown as { flushAll?: () => void }).flushAll?.();
+         } catch {}
          fetchSnapshot(selectedDateRef.current, nextTz);
          axios.patch(route('profile.timezone.update'), { timezone: nextTz }).catch(() => {});
         }}

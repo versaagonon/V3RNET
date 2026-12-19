@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Http\Controllers\BroadcastMessageController;
+use App\Support\RealtimeBridge;
 use App\Support\SiteSettings;
 use App\Support\UserTimezone;
 use Illuminate\Http\Request;
@@ -48,8 +49,8 @@ class HandleInertiaRequests extends Middleware
                     'avatar_url' => $user->avatar_url,
                     'is_admin' => (bool) $user->is_admin,
                     'role' => $user->is_admin ? 'admin' : ($user->role ?: 'user'),
-                    'timezone' => UserTimezone::normalize($user->timezone ?? null),
-                    'timezone_meta' => UserTimezone::meta($user->timezone ?? null),
+                    'timezone' => UserTimezone::forUser($user, $request),
+                    'timezone_meta' => UserTimezone::meta(UserTimezone::forUser($user, $request)),
                     'expired_at' => $user->expired_at?->toIso8601String(),
                     'is_banned' => (bool) $user->is_banned,
                     'ban_reason' => $user->ban_reason,
@@ -59,6 +60,11 @@ class HandleInertiaRequests extends Middleware
             'notifications' => fn () => BroadcastMessageController::buildPayloadForUser($user),
             'detected_lang' => fn () => self::detectPreferredLang($request),
             'site_links' => fn () => SiteSettings::all(),
+            'realtime' => fn () => $user ? [
+                'token' => RealtimeBridge::issueToken($user),
+                'path' => '/v3rnet/realtime/stream',
+                'local_port' => RealtimeBridge::port(),
+            ] : null,
         ];
     }
 
