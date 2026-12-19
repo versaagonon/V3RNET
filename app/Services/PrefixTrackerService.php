@@ -6,6 +6,7 @@ use App\Models\PrefixTrackerEntry;
 use App\Models\PrefixTrackerHourlyStat;
 use App\Models\PrefixTrackerNumber;
 use App\Models\PrefixTrackerState;
+use App\Support\UserTimezone;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -534,9 +535,12 @@ class PrefixTrackerService
     /**
      * Builds the complete real-time JSON/Inertia payload for a selected WIB date.
      */
-    public function getDailySnapshot(?string $requestedDate = null): array
+    public function getDailySnapshot(?string $requestedDate = null, string $displayTz = self::TZ): array
     {
+        $tzMeta = UserTimezone::meta($displayTz);
+        $tzName = $tzMeta['tz'];
         $nowWib = Carbon::now(self::TZ);
+        $nowLocal = Carbon::now($tzName);
         $todayWib = $nowWib->format('Y-m-d');
         $fiveMinAgoStr = $nowWib->copy()->subMinutes(5)->format('Y-m-d H:i:s');
 
@@ -545,7 +549,7 @@ class PrefixTrackerService
             : $todayWib;
 
         if (!$this->tablesReady()) {
-            return $this->emptySnapshot($selectedDate, $todayWib, $nowWib, 'Migration required: run php artisan migrate --force');
+            return $this->emptySnapshot($selectedDate, $todayWib, $nowLocal, 'Migration required: run php artisan migrate --force', $tzMeta);
         }
 
         try {
@@ -611,22 +615,22 @@ class PrefixTrackerService
         $totalBroadcastHits = 0;
         $activeNowCount = 0;
         $newLast5mCount = 0;
-        $earliestFirst = null;
-        $latestLast = null;
+        $earliestFirstRaw = null;
+        $latestLastRaw = null;
 
         $perfMap = $this->zenex->getInternalPrefixPerformanceMap();
 
         foreach ($entriesCollection as $e) {
             $firstStr = (string) $e->first_detected_at;
             $lastStr = (string) $e->last_detected_at;
-            $firstTime = strlen($firstStr) >= 19 ? substr($firstStr, 11, 8) : $firstStr;
-            $lastTime = strlen($lastStr) >= 19 ? substr($lastStr, 11, 8) : $lastStr;
+            $firstTime = UserTimezone::convertWibTime($firstStr, $tzName, 'H:i:s');
+            $lastTime = UserTimezone::convertWibTime($lastStr, $tzName, 'H:i:s');
 
-            if ($earliestFirst === null || strcmp($firstTime, $earliestFirst) < 0) {
-                $earliestFirst = $firstTime;
+            if ($firstStr !== '' && ($earliestFirstRaw === null || strcmp($firstStr, $earliestFirstRaw) < 0)) {
+                $earliestFirstRaw = $firstStr;
             }
-            if ($latestLast === null || strcmp($lastTime, $latestLast) > 0) {
-                $latestLast = $lastTime;
+            if ($lastStr !== '' && ($latestLastRaw === null || strcmp($lastStr, $latestLastRaw) > 0)) {
+                $latestLastRaw = $lastStr;
             }
 
             $isNew = $selectedDate === $todayWib && strcmp($firstStr, $fiveMinAgoStr) >= 0;
@@ -690,8 +694,8 @@ class PrefixTrackerService
                     'hits_count' => (int) $n->hits_count,
                     'otp_code' => $n->otp_code,
                     'otp_preview' => $n->otp_preview,
-                    'first_time' => strlen($nfStr) >= 19 ? substr($nfStr, 11, 8) : $nfStr,
-                    'last_time' => strlen($nlStr) >= 19 ? substr($nlStr, 11, 8) : $nlStr,
+                    'first_time' => UserTimezone::convertWibTime($nfStr, $tzName, 'H:i:s'),
+                    'last_time' => UserTimezone::convertWibTime($nlStr, $tzName, 'H:i:s'),
                     'is_new' => $selectedDate === $todayWib && strcmp($nfStr, $fiveMinAgoStr) >= 0,
                 ];
             }
@@ -767,8 +771,8 @@ class PrefixTrackerService
                 'hits_count' => (int) $n->hits_count,
                 'first_detected_at' => $nfStr,
                 'last_detected_at' => $nlStr,
-                'first_time_wib' => strlen($nfStr) >= 19 ? substr($nfStr, 11, 8) : $nfStr,
-                'last_time_wib' => strlen($nlStr) >= 19 ? substr($nlStr, 11, 8) : $nlStr,
+                'first_time_wib' => UserTimezone::convertWibTime($nfStr, $tzName, 'H:i:s'),
+                'last_time_wib' => UserTimezone::convertWibTime($nlStr, $tzName, 'H:i:s'),
                 'is_new' => $selectedDate === $todayWib && strcmp($nfStr, $fiveMinAgoStr) >= 0,
             ];
         }
@@ -808,14 +812,18 @@ class PrefixTrackerService
         if ($state->last_synced_at !== null) {
             $ls = Carbon::parse((string) $state->last_synced_at, self::TZ);
             $secondsSinceSync = max(0, (int) $ls->diffInSeconds($nowWib, false));
-            $lastSyncedWib = $ls->format('H:i:s');
+            $lastSyncedWib = $ls->copy()->setTimezone($tzName)->format('H:i:s');
         }
+
+        $earliestFirst = $earliestFirstRaw !== null ? UserTimezone::convertWibTime($earliestFirstRaw, $tzName, 'H:i:s') : null;
+        $latestLast = $latestLastRaw !== null ? UserTimezone::convertWibTime($latestLastRaw, $tzName, 'H:i:s') : null;
 
         return [
             'ok' => true,
+            'tz_meta' => $tzMeta,
             'selected_date' => $selectedDate,
             'today_wib' => $todayWib,
-            'now_wib' => $nowWib->format('H:i:s'),
+            'now_wib' => $nowLocal->format('H:i:s'),
             'available_dates' => $availableDates,
             'engine' => [
                 'standby_interval_sec' => self::DEFAULT_INTERVAL_SECONDS,
@@ -858,7 +866,7 @@ class PrefixTrackerService
                 'error' => $e->getMessage(),
                 'trace' => substr($e->getTraceAsString(), 0, 1200),
             ]);
-            return $this->emptySnapshot($selectedDate, $todayWib, $nowWib, 'Database query error: ' . $e->getMessage());
+            return $this->emptySnapshot($selectedDate, $todayWib, $nowLocal, 'Database query error: ' . $e->getMessage(), $tzMeta);
         }
     }
 
@@ -873,13 +881,14 @@ class PrefixTrackerService
         }
     }
 
-    private function emptySnapshot(string $selectedDate, string $todayWib, Carbon $nowWib, string $message): array
+    private function emptySnapshot(string $selectedDate, string $todayWib, Carbon $nowLocal, string $message, ?array $tzMeta = null): array
     {
         return [
             'ok' => false,
+            'tz_meta' => $tzMeta ?? UserTimezone::meta(self::TZ),
             'selected_date' => $selectedDate,
             'today_wib' => $todayWib,
-            'now_wib' => $nowWib->format('H:i:s'),
+            'now_wib' => $nowLocal->format('H:i:s'),
             'available_dates' => [
                 [
                     'date' => $todayWib,
@@ -1512,33 +1521,42 @@ class PrefixTrackerService
     public function getTimePatternAnalytics(
         int $windowDays = 7,
         string $serviceFilter = 'ALL',
-        bool $includeFullNumbers = false
+        bool $includeFullNumbers = false,
+        string $displayTz = self::TZ
     ): array {
+        $tzMeta = UserTimezone::meta($displayTz);
+        $tzName = $tzMeta['tz'];
+        $tzAbbr = $tzMeta['abbr'];
+        $offsetMin = (int) $tzMeta['offset_minutes_from_wib'];
+
         $nowWib = Carbon::now(self::TZ);
         $todayWib = $nowWib->format('Y-m-d');
-        $currentHour = (int) $nowWib->format('G');
-        $currentMinute = (int) $nowWib->format('i');
+        $nowLocal = Carbon::now($tzName);
+        $todayLocal = $nowLocal->format('Y-m-d');
+        $currentHour = (int) $nowLocal->format('G');
+        $currentMinute = (int) $nowLocal->format('i');
         $nextHour = ($currentHour + 1) % 24;
 
         $allowedWindows = [1, 3, 7, 14, 30];
         $days = in_array($windowDays, $allowedWindows, true) ? $windowDays : 7;
-        $startDate = $nowWib->copy()->subDays($days - 1)->format('Y-m-d');
+        $queryStartDateWib = $nowWib->copy()->subDays($days)->format('Y-m-d');
+        $localStartDate = $nowLocal->copy()->subDays($days - 1)->format('Y-m-d');
         $svcFilter = strtoupper(trim($serviceFilter)) ?: 'ALL';
 
         if (!$this->tablesReady()) {
-            return $this->emptyAnalytics($nowWib, $todayWib, $currentHour, $nextHour, $days, $svcFilter);
+            return $this->emptyAnalytics($nowLocal, $todayLocal, $currentHour, $nextHour, $days, $svcFilter, $tzMeta);
         }
 
         try {
             $rawRows = [];
             if ($this->hourlyTableReady()) {
                 $statRows = PrefixTrackerHourlyStat::query()
-                    ->where('tracked_date', '>=', $startDate)
+                    ->where('tracked_date', '>=', $queryStartDateWib)
                     ->where('tracked_date', '<=', $todayWib)
                     ->get();
 
-                if ($statRows->isEmpty() && PrefixTrackerEntry::where('tracked_date', '>=', $startDate)->exists()) {
-                    $rawRows = $this->deriveHourlyRowsFromEntries($startDate, $todayWib);
+                if ($statRows->isEmpty() && PrefixTrackerEntry::where('tracked_date', '>=', $queryStartDateWib)->exists()) {
+                    $rawRows = $this->deriveHourlyRowsFromEntries($queryStartDateWib, $todayWib);
                 } else {
                     foreach ($statRows as $sr) {
                         $rawRows[] = [
@@ -1560,7 +1578,7 @@ class PrefixTrackerService
                     }
                 }
             } else {
-                $rawRows = $this->deriveHourlyRowsFromEntries($startDate, $todayWib);
+                $rawRows = $this->deriveHourlyRowsFromEntries($queryStartDateWib, $todayWib);
             }
 
             // First aggregate service counts across ALL services so the service filter pills stay populated
@@ -1569,7 +1587,25 @@ class PrefixTrackerService
             $grouped = [];
 
             foreach ($rawRows as $r) {
-                $observedDatesAll[$r['tracked_date']] = true;
+                $rawHr = max(0, min(23, (int) $r['hour_wib']));
+                if ($offsetMin !== 0) {
+                    $shiftedDt = Carbon::createFromFormat(
+                        'Y-m-d H:i:s',
+                        sprintf('%s %02d:00:00', $r['tracked_date'], $rawHr),
+                        self::TZ
+                    )->addMinutes($offsetMin);
+                    $dStr = $shiftedDt->format('Y-m-d');
+                    $hr = (int) $shiftedDt->format('G');
+                } else {
+                    $dStr = $r['tracked_date'];
+                    $hr = $rawHr;
+                }
+
+                if (strcmp($dStr, $localStartDate) < 0 || strcmp($dStr, $todayLocal) > 0) {
+                    continue;
+                }
+
+                $observedDatesAll[$dStr] = true;
                 $svc = $r['service'];
                 $pKey = "{$svc}|{$r['prefix_range']}";
 
@@ -1622,14 +1658,12 @@ class PrefixTrackerService
                 }
 
                 $g = &$grouped[$pKey];
-                $hr = max(0, min(23, (int) $r['hour_wib']));
-                $dStr = $r['tracked_date'];
 
                 $g['active_dates'][$dStr] = true;
                 $g['total_otp_hits'] += $r['otp_broadcast_hits'];
                 $g['total_api_hits'] += $r['api_hits_delta'];
 
-                if ($dStr === $todayWib && $hr === $currentHour) {
+                if ($dStr === $todayLocal && $hr === $currentHour) {
                     $g['today_current_hr_otp'] += $r['otp_broadcast_hits'];
                     $g['today_current_hr_api'] += $r['api_hits_delta'];
                 }
@@ -1673,7 +1707,7 @@ class PrefixTrackerService
                 $globalHeatmap[$h] = [
                     'hour' => $h,
                     'label' => str_pad((string) $h, 2, '0', STR_PAD_LEFT) . ':00',
-                    'window_label' => sprintf('%02d:00 - %02d:00 WIB', $h, ($h + 1) % 24),
+                    'window_label' => sprintf('%02d:00 - %02d:00 %s', $h, ($h + 1) % 24, $tzAbbr),
                     'otp_hits' => 0,
                     'api_hits' => 0,
                     'active_prefixes' => 0,
@@ -1876,7 +1910,7 @@ class PrefixTrackerService
                 }
 
                 $lastHitStr = (string) ($g['last_hit_at'] ?? '');
-                $lastHitTimeWib = strlen($lastHitStr) >= 19 ? substr($lastHitStr, 11, 8) : '--:--:--';
+                $lastHitTimeWib = strlen($lastHitStr) >= 19 ? UserTimezone::convertWibTime($lastHitStr, $tzName, 'H:i:s') : '--:--:--';
                 $perf = $this->zenex->lookupPrefixPerformance($perfMap, (string) $g['prefix_range'], (string) $g['digits_prefix']);
 
                 $patterns[] = [
@@ -1986,12 +2020,13 @@ class PrefixTrackerService
 
             return [
                 'ok' => true,
-                'now_wib' => $nowWib->format('H:i:s'),
-                'today_wib' => $todayWib,
+                'tz_meta' => $tzMeta,
+                'now_wib' => $nowLocal->format('H:i:s'),
+                'today_wib' => $todayLocal,
                 'current_hour_wib' => $currentHour,
-                'current_hour_label' => sprintf('%02d:00 - %02d:00 WIB', $currentHour, $nextHour),
+                'current_hour_label' => sprintf('%02d:00 - %02d:00 %s', $currentHour, $nextHour, $tzAbbr),
                 'next_hour_wib' => $nextHour,
-                'next_hour_label' => sprintf('%02d:00 - %02d:00 WIB', $nextHour, ($nextHour + 1) % 24),
+                'next_hour_label' => sprintf('%02d:00 - %02d:00 %s', $nextHour, ($nextHour + 1) % 24, $tzAbbr),
                 'window_days' => $days,
                 'observed_days' => $observedDaysCount,
                 'selected_service' => $svcFilter,
@@ -2004,7 +2039,7 @@ class PrefixTrackerService
                     'likely_next_hour_count' => $likelyNextCount,
                     'cooling_down_count' => $coolingDownCount,
                     'best_global_hour_wib' => $bestGlobalHour,
-                    'best_global_hour_label' => sprintf('%02d:00 - %02d:00 WIB', $bestGlobalHour, ($bestGlobalHour + 1) % 24),
+                    'best_global_hour_label' => sprintf('%02d:00 - %02d:00 %s', $bestGlobalHour, ($bestGlobalHour + 1) % 24, $tzAbbr),
                     'top_now_prefix' => $topNow,
                     'top_next_prefix' => $topNext,
                 ],
@@ -2014,7 +2049,7 @@ class PrefixTrackerService
             Log::error('V3RNET PrefixTrackerService getTimePatternAnalytics error', [
                 'error' => $e->getMessage(),
             ]);
-            return $this->emptyAnalytics($nowWib, $todayWib, $currentHour, $nextHour, $days, $svcFilter);
+            return $this->emptyAnalytics($nowLocal, $todayLocal, $currentHour, $nextHour, $days, $svcFilter, $tzMeta);
         }
     }
 
@@ -2103,19 +2138,22 @@ class PrefixTrackerService
     }
 
     private function emptyAnalytics(
-        Carbon $nowWib,
-        string $todayWib,
+        Carbon $nowLocal,
+        string $todayLocal,
         int $currentHour,
         int $nextHour,
         int $days,
-        string $svcFilter
+        string $svcFilter,
+        ?array $tzMeta = null
     ): array {
+        $resolvedMeta = $tzMeta ?? UserTimezone::meta(self::TZ);
+        $tzAbbr = $resolvedMeta['abbr'];
         $heatmap = [];
         for ($h = 0; $h < 24; $h++) {
             $heatmap[] = [
                 'hour' => $h,
                 'label' => sprintf('%02d:00', $h),
-                'window_label' => sprintf('%02d:00 - %02d:00 WIB', $h, ($h + 1) % 24),
+                'window_label' => sprintf('%02d:00 - %02d:00 %s', $h, ($h + 1) % 24, $tzAbbr),
                 'otp_hits' => 0,
                 'api_hits' => 0,
                 'active_prefixes' => 0,
@@ -2127,12 +2165,13 @@ class PrefixTrackerService
 
         return [
             'ok' => false,
-            'now_wib' => $nowWib->format('H:i:s'),
-            'today_wib' => $todayWib,
+            'tz_meta' => $resolvedMeta,
+            'now_wib' => $nowLocal->format('H:i:s'),
+            'today_wib' => $todayLocal,
             'current_hour_wib' => $currentHour,
-            'current_hour_label' => sprintf('%02d:00 - %02d:00 WIB', $currentHour, $nextHour),
+            'current_hour_label' => sprintf('%02d:00 - %02d:00 %s', $currentHour, $nextHour, $tzAbbr),
             'next_hour_wib' => $nextHour,
-            'next_hour_label' => sprintf('%02d:00 - %02d:00 WIB', $nextHour, ($nextHour + 1) % 24),
+            'next_hour_label' => sprintf('%02d:00 - %02d:00 %s', $nextHour, ($nextHour + 1) % 24, $tzAbbr),
             'window_days' => $days,
             'observed_days' => 1,
             'selected_service' => $svcFilter,
@@ -2145,7 +2184,7 @@ class PrefixTrackerService
                 'likely_next_hour_count' => 0,
                 'cooling_down_count' => 0,
                 'best_global_hour_wib' => $currentHour,
-                'best_global_hour_label' => sprintf('%02d:00 - %02d:00 WIB', $currentHour, $nextHour),
+                'best_global_hour_label' => sprintf('%02d:00 - %02d:00 %s', $currentHour, $nextHour, $tzAbbr),
                 'top_now_prefix' => null,
                 'top_next_prefix' => null,
             ],

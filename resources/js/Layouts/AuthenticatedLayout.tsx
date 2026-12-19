@@ -284,6 +284,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
     navItems.push({ name: t('Profil', 'Profile'), shortName: t('Profil', 'Profile'), icon: UserCog, href: route('profile.edit'), active: Boolean(route().current('profile.*')), badge: '' });
 
     if (user?.is_admin) {
+        navItems.push({ name: t('Monitoring Akses', 'Access Monitor'), shortName: t('Monitor', 'Monitor'), icon: ShieldAlert, href: route('admin.monitoring'), active: Boolean(route().current('admin.monitoring')), badge: 'SEC' });
         navItems.push({ name: t('Pengguna', 'Users'), shortName: t('User', 'Users'), icon: Users, href: route('users.index'), active: Boolean(route().current('users.*')), badge: '' });
         navItems.push({ name: t('Siaran Pesan', 'Broadcast'), shortName: t('Siaran', 'Broadcast'), icon: Megaphone, href: route('announcements.index'), active: Boolean(route().current('announcements.*')), badge: '' });
     }
@@ -483,6 +484,27 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
 
                                 {user?.is_admin && (
                                     <>
+                                        <Link
+                                            href={route('admin.monitoring')}
+                                            prefetch={['mount', 'hover']}
+                                            cacheFor="15s"
+                                            onClick={() => setShowMobileAccount(false)}
+                                            className={cn(
+                                                'flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
+                                                route().current('admin.monitoring')
+                                                    ? 'bg-lime-500 text-neutral-950'
+                                                    : 'text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                                            )}
+                                        >
+                                            <span className="flex items-center gap-2.5">
+                                                <ShieldAlert size={15} className={route().current('admin.monitoring') ? 'text-neutral-950' : 'text-red-400'} />
+                                                {t('Monitoring Akses', 'Access Monitor')}
+                                            </span>
+                                            <span className="px-1.5 py-0.5 rounded bg-red-500/20 text-red-400 font-mono text-[9px] font-black">
+                                                SEC
+                                            </span>
+                                        </Link>
+
                                         <Link
                                             href={route('users.index')}
                                             prefetch={['mount', 'hover']}

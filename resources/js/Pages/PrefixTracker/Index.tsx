@@ -8,6 +8,12 @@ import StyledSelect from '@/Components/StyledSelect';
 import StyledDatePicker from '@/Components/StyledDatePicker';
 import { useLang } from '@/lib/i18n';
 import {
+ DEFAULT_USER_TIMEZONE,
+ TIMEZONE_OPTIONS,
+ TimezoneMeta,
+ resolveTimezoneMeta,
+} from '@/lib/timezone';
+import {
  ArrowUpRight,
  BarChart3,
  Calendar,
@@ -152,6 +158,7 @@ interface TopCountryItem {
 
 interface TrackerSnapshot {
  ok: boolean;
+ tz_meta?: TimezoneMeta;
  selected_date: string;
  today_wib: string;
  now_wib: string;
@@ -256,13 +263,20 @@ function buildAnalyticsUrl(service?: string, search?: string): string {
 export default function PrefixTrackerIndex() {
  const pageProps = usePage().props as unknown as {
   initialTracker: TrackerSnapshot;
-  auth?: { user?: { is_admin?: boolean } };
+  auth?: { user?: { is_admin?: boolean; timezone?: string } };
  };
  const initialTracker = pageProps.initialTracker;
  const isAdmin = Boolean(pageProps.auth?.user?.is_admin);
  const { t } = useLang();
 
  const [snapshot, setSnapshot] = useState<TrackerSnapshot>(initialTracker);
+ const [activeTz, setActiveTz] = useState<string>(
+  initialTracker.tz_meta?.tz || pageProps.auth?.user?.timezone || DEFAULT_USER_TIMEZONE
+ );
+ const activeTzRef = useRef<string>(activeTz);
+ activeTzRef.current = activeTz;
+ const tzMeta = useMemo(() => resolveTimezoneMeta(activeTz, snapshot.tz_meta), [activeTz, snapshot.tz_meta]);
+ const tzAbbr = tzMeta.abbr;
  const [selectedDate, setSelectedDate] = useState<string>(initialTracker.selected_date);
  const [selectedService, setSelectedService] = useState<string>('ALL');
  const [prefixMode, setPrefixMode] = useState<PrefixMode>('ALL');
@@ -298,13 +312,14 @@ export default function PrefixTrackerIndex() {
   setExpandedIds((prev) => ({ ...prev, [entryId]: !prev[entryId] }));
  };
 
- const fetchSnapshot = async (targetDate?: string) => {
-  if (inFlightRef.current) return;
+ const fetchSnapshot = async (targetDate?: string, tzOverride?: string) => {
+  if (inFlightRef.current && !tzOverride) return;
   inFlightRef.current = true;
   const dateParam = targetDate ?? selectedDateRef.current;
+  const tzParam = tzOverride ?? activeTzRef.current;
   try {
    const resp = await axios.get<TrackerSnapshot>(
-    route('v3rnet.api.prefix-tracker', { date: dateParam }),
+    route('v3rnet.api.prefix-tracker', { date: dateParam, tz: tzParam }),
     { timeout: 8000 }
    );
    if (resp.data?.ok) {
@@ -324,7 +339,7 @@ export default function PrefixTrackerIndex() {
   try {
    const resp = await axios.post(
     route('v3rnet.api.prefix-tracker.sync'),
-    { date: selectedDate },
+    { date: selectedDate, tz: activeTzRef.current },
     { timeout: 10000 }
    );
    if (resp.data?.snapshot?.ok) {
@@ -703,15 +718,33 @@ export default function PrefixTrackerIndex() {
     {/* 1. Daily Recap Date Selector (Rekapan Harian WIB — Strict Viewport Bounded + Swipe Strip) */}
     <div className="w-full max-w-full min-w-0 overflow-hidden rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-3 sm:p-4 space-y-2.5">
      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-      <div className="flex items-center gap-2 min-w-0">
+      <div className="flex flex-wrap items-center gap-2 min-w-0">
        <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-neutral-500 dark:text-neutral-400 truncate">
         <Calendar size={13} className="text-lime-500 flex-shrink-0" />
         <span className="truncate">{t('Rekapan Harian', 'Daily Recap')}</span>
        </span>
        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-neutral-100 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[10px] font-mono font-bold text-neutral-500 dark:text-neutral-400 flex-shrink-0">
         <Clock size={10} className="text-lime-500" />
-        WIB {snapshot.now_wib}
+        {tzAbbr} {snapshot.now_wib}
        </span>
+       <select
+        value={activeTz}
+        onChange={(e) => {
+         const nextTz = e.target.value;
+         setActiveTz(nextTz);
+         activeTzRef.current = nextTz;
+         fetchSnapshot(selectedDateRef.current, nextTz);
+         axios.patch(route('profile.timezone.update'), { timezone: nextTz }).catch(() => {});
+        }}
+        title={t('Ganti Zona Waktu / Jam Negara', 'Switch Operational Timezone')}
+        className="px-2 py-0.5 rounded bg-neutral-100 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[10px] font-bold text-lime-600 dark:text-lime-400 outline-none max-w-[165px] truncate cursor-pointer"
+       >
+        {TIMEZONE_OPTIONS.map((opt) => (
+         <option key={opt.tz} value={opt.tz}>
+          {opt.abbr} ({opt.offsetLabel}) • {opt.tz.split('/').pop()?.replace(/_/g, ' ')}
+         </option>
+        ))}
+       </select>
       </div>
 
       <div className="flex items-center gap-1 flex-shrink-0">
@@ -837,7 +870,7 @@ export default function PrefixTrackerIndex() {
        {snapshot.summary.first_activity_wib} <span className="text-lime-500">→</span> {snapshot.summary.last_activity_wib}
       </div>
       <p className="mt-1 text-[10px] font-bold text-neutral-400 truncate">
-       {t('WIB (UTC+7)', 'WIB (UTC+7)')}
+       {tzMeta.full_label}
       </p>
      </div>
 
@@ -1002,7 +1035,7 @@ export default function PrefixTrackerIndex() {
        options={[
         { value: 'last_active', label: t('Urut: Last Detect Terbaru', 'Sort: Latest Activity') },
         { value: 'hits', label: t('Urut: Total Hit Terbanyak', 'Sort: Most Total Hits') },
-        { value: 'first_seen', label: t('Urut: Baru Kedetect (Mulai WIB)', 'Sort: Newest First Seen') },
+        { value: 'first_seen', label: t(`Urut: Baru Kedetect (Mulai ${tzAbbr})`, 'Sort: Newest First Seen') },
         { value: 'prefix', label: t('Urut: Prefix (A-Z)', 'Sort: Prefix (A-Z)') },
         { value: 'country', label: t('Urut: Negara (A-Z)', 'Sort: Country (A-Z)') },
        ]}
@@ -1337,7 +1370,7 @@ export default function PrefixTrackerIndex() {
               {t('Mulai:', 'First:')} <strong className="text-neutral-700 dark:text-neutral-200">{entry.first_time_wib}</strong>
              </span>
              <span>
-              {t('Akhir:', 'Last:')} <strong className={entry.is_recent_hit ? 'text-emerald-400' : 'text-neutral-700 dark:text-neutral-200'}>{entry.last_time_wib}</strong> WIB
+              {t('Akhir:', 'Last:')} <strong className={entry.is_recent_hit ? 'text-emerald-400' : 'text-neutral-700 dark:text-neutral-200'}>{entry.last_time_wib}</strong> {tzAbbr}
              </span>
             </div>
 
@@ -1402,7 +1435,7 @@ export default function PrefixTrackerIndex() {
                   </span>
                  </div>
                  <div className="text-[10px] font-mono text-neutral-400">
-                  {num.first_time} → {num.last_time} WIB • {num.hits_count}x
+                  {num.first_time} → {num.last_time} {tzAbbr} • {num.hits_count}x
                  </div>
                 </div>
                 <button
@@ -1428,7 +1461,7 @@ export default function PrefixTrackerIndex() {
           <tr className="border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 text-[10px] font-black uppercase tracking-widest text-neutral-400">
            <th className="py-3 px-2.5 2xl:px-3.5">{t('Layanan', 'Service')}</th>
            <th className="py-3 px-2.5 2xl:px-3.5">{t('Prefix & Negara', 'Prefix & Country')}</th>
-           <th className="py-3 px-2.5 2xl:px-3.5">{t('Waktu Detect (WIB)', 'First -> Last (WIB)')}</th>
+           <th className="py-3 px-2.5 2xl:px-3.5">{t(`Waktu Detect (${tzAbbr})`, `First -> Last (${tzAbbr})`)}</th>
            <th className="py-3 px-2.5 2xl:px-3.5 text-right">{t('Total Hit', 'Total Hits')}</th>
            <th className="py-3 px-2.5 2xl:px-3.5">{t('Nomor (>Prefix)', 'Numbers (>Prefix)')}</th>
            <th className="py-3 px-2.5 2xl:px-3.5 text-right">{t('Aksi', 'Actions')}</th>
@@ -1682,7 +1715,7 @@ export default function PrefixTrackerIndex() {
                      </span>
                     </div>
                     <div className="text-[10px] font-mono text-neutral-400 mt-0.5">
-                     {num.first_time} → {num.last_time} WIB • {num.hits_count}x hit
+                     {num.first_time} → {num.last_time} {tzAbbr} • {num.hits_count}x hit
                      {num.otp_code ? ` • OTP ${num.otp_code}` : ''}
                     </div>
                    </div>

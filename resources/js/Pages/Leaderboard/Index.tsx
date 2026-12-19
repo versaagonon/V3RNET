@@ -18,7 +18,7 @@ interface LeaderboardEntry {
     id: number;
     rank: number;
     name: string;
-    username: string;
+    username?: string;
     avatar_url: string | null;
     role: string;
     total_hits: number;
@@ -31,7 +31,7 @@ interface LeaderboardPayload {
     period: 'all' | '30d' | '7d' | 'today';
     total_participants: number;
     entries: LeaderboardEntry[];
-    me: LeaderboardEntry;
+    me: LeaderboardEntry | null;
     generated_at: string;
 }
 
@@ -77,13 +77,6 @@ function RoleTag({ role }: { role: string }) {
         return (
             <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 text-[8px] sm:text-[9px] font-black uppercase tracking-wider flex-shrink-0">
                 VVIP
-            </span>
-        );
-    }
-    if (role === 'admin') {
-        return (
-            <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 text-[8px] sm:text-[9px] font-black uppercase tracking-wider flex-shrink-0">
-                ADMIN
             </span>
         );
     }
@@ -389,13 +382,8 @@ export default function LeaderboardIndex() {
                                                     )}
                                                 </div>
 
-                                                <div className="flex items-center gap-2 mt-1">
-                                                    {entry.username && (
-                                                        <span className="text-[10px] font-mono text-neutral-500 truncate max-w-[110px] sm:max-w-none">
-                                                            @{entry.username}
-                                                        </span>
-                                                    )}
-                                                    <div className="hidden sm:block flex-1 max-w-[160px] h-1.5 rounded-full bg-neutral-200 dark:bg-neutral-800 overflow-hidden">
+                                                <div className="hidden sm:flex items-center gap-2 mt-1.5">
+                                                    <div className="flex-1 max-w-[160px] h-1.5 rounded-full bg-neutral-200 dark:bg-neutral-800 overflow-hidden">
                                                         <div
                                                             className={`h-full rounded-full ${entry.is_me ? 'bg-lime-500' : 'bg-emerald-400/80'}`}
                                                             style={{ width: `${barPercent}%` }}

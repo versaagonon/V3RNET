@@ -1123,7 +1123,7 @@ export default function GetNumberIndex() {
                                 }`}
                             >
                                 {pushEnabled ? <BellRing size={13} /> : <BellOff size={13} />}
-                                <span className="hidden sm:inline">{t('Push PWA', 'PWA Push')}</span>
+                                <span className="hidden sm:inline">{t('Notifikasi', 'Notification')}</span>
                             </button>
                         </div>
 

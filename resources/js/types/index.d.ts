@@ -9,6 +9,14 @@ export interface User {
     expired_at?: string;
     is_admin: boolean;
     role?: 'admin' | 'vvip' | 'user' | string;
+    timezone?: string;
+    timezone_meta?: {
+        tz: string;
+        abbr: string;
+        offset_label: string;
+        full_label: string;
+        offset_minutes_from_wib?: number;
+    };
 }
 
 export interface NotificationItem {

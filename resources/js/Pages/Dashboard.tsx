@@ -22,7 +22,7 @@ interface LeaderboardEntry {
  id: number;
  rank: number;
  name: string;
- username: string;
+ username?: string;
  avatar_url: string | null;
  role: string;
  total_hits: number;
@@ -35,7 +35,7 @@ interface LeaderboardPayload {
  period: string;
  total_participants: number;
  entries: LeaderboardEntry[];
- me: LeaderboardEntry;
+ me: LeaderboardEntry | null;
  generated_at: string;
 }
 
@@ -257,9 +257,6 @@ export default function Dashboard() {
  <span className="text-[10px] font-mono text-neutral-500 truncate">#{entry.rank}</span>
  {entry.role === 'vvip' && (
  <span className="px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-400 text-[8px] font-black uppercase">VVIP</span>
- )}
- {entry.role === 'admin' && (
- <span className="px-1.5 py-0.2 rounded bg-cyan-500/15 text-cyan-400 text-[8px] font-black uppercase">ADMIN</span>
  )}
  </div>
  </div>

@@ -27,6 +27,7 @@ class User extends Authenticatable
         'avatar_path',
         'expired_at',
         'role',
+        'timezone',
     ];
 
     /**

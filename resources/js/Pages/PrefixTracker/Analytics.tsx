@@ -6,6 +6,12 @@ import ServiceLogo from '@/Components/ServiceLogo';
 import CountryFlag from '@/Components/CountryFlag';
 import { useLang } from '@/lib/i18n';
 import {
+    DEFAULT_USER_TIMEZONE,
+    TIMEZONE_OPTIONS,
+    TimezoneMeta,
+    resolveTimezoneMeta,
+} from '@/lib/timezone';
+import {
     Activity,
     ArrowUpRight,
     BarChart3,
@@ -106,6 +112,7 @@ interface TopPrefixRef {
 
 interface TimePatternPayload {
     ok: boolean;
+    tz_meta?: TimezoneMeta;
     now_wib: string;
     today_wib: string;
     current_hour_wib: number;
@@ -244,6 +251,7 @@ function normalizePayload(raw: unknown): TimePatternPayload {
 
     return {
         ok: Boolean(obj.ok),
+        tz_meta: obj.tz_meta,
         now_wib: obj.now_wib || '--:--:--',
         today_wib: obj.today_wib || '',
         current_hour_wib: currHr,
@@ -287,7 +295,7 @@ export default function PrefixTimePatternAnalytics() {
     const pageProps = usePage().props as unknown as {
         initialAnalytics?: TimePatternPayload;
         initialSearch?: string;
-        auth?: { user?: { is_admin?: boolean } };
+        auth?: { user?: { is_admin?: boolean; timezone?: string } };
     };
 
     const isAdmin = Boolean(pageProps.auth?.user?.is_admin);
@@ -295,6 +303,11 @@ export default function PrefixTimePatternAnalytics() {
 
     const initialNormalized = useMemo(() => normalizePayload(pageProps.initialAnalytics), [pageProps.initialAnalytics]);
     const [data, setData] = useState<TimePatternPayload>(initialNormalized);
+    const [activeTz, setActiveTz] = useState<string>(
+        initialNormalized.tz_meta?.tz || pageProps.auth?.user?.timezone || DEFAULT_USER_TIMEZONE
+    );
+    const tzMeta = useMemo(() => resolveTimezoneMeta(activeTz, data.tz_meta), [activeTz, data.tz_meta]);
+    const tzAbbr = tzMeta.abbr;
     const [windowDays, setWindowDays] = useState<number>(initialNormalized.window_days || 7);
     const [selectedService, setSelectedService] = useState<string>(initialNormalized.selected_service || 'ALL');
     const [statusFilter, setStatusFilter] = useState<'ALL' | MomentumStatus>('ALL');
@@ -305,8 +318,8 @@ export default function PrefixTimePatternAnalytics() {
     const [refreshing, setRefreshing] = useState<boolean>(false);
 
     const inFlightRef = useRef<boolean>(false);
-    const paramsRef = useRef({ days: windowDays, service: selectedService });
-    paramsRef.current = { days: windowDays, service: selectedService };
+    const paramsRef = useRef({ days: windowDays, service: selectedService, tz: activeTz });
+    paramsRef.current = { days: windowDays, service: selectedService, tz: activeTz };
 
     const handleCopy = (value: string, key: string) => {
         if (!value) return;
@@ -317,19 +330,26 @@ export default function PrefixTimePatternAnalytics() {
         }, 1500);
     };
 
-    const fetchAnalytics = async (daysOverride?: number, serviceOverride?: string, manual = false) => {
+    const fetchAnalytics = async (
+        daysOverride?: number,
+        serviceOverride?: string,
+        manual = false,
+        tzOverride?: string
+    ) => {
         if (inFlightRef.current && !manual) return;
         inFlightRef.current = true;
         if (manual) setRefreshing(true);
 
         const targetDays = daysOverride ?? paramsRef.current.days;
         const targetService = serviceOverride ?? paramsRef.current.service;
+        const targetTz = tzOverride ?? paramsRef.current.tz;
 
         try {
             const resp = await axios.get<TimePatternPayload>('/v3rnet/api/prefix-analytics', {
                 params: {
                     days: targetDays,
                     service: targetService,
+                    tz: targetTz,
                 },
                 timeout: 10000,
             });
@@ -515,8 +535,26 @@ export default function PrefixTimePatternAnalytics() {
                         </span>
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-[10px] font-mono font-bold text-neutral-600 dark:text-neutral-300">
                             <Clock size={11} className="text-lime-500" />
-                            WIB {data.now_wib}
+                            {tzAbbr} {data.now_wib}
                         </span>
+                        <select
+                            value={activeTz}
+                            onChange={(e) => {
+                                const nextTz = e.target.value;
+                                setActiveTz(nextTz);
+                                paramsRef.current.tz = nextTz;
+                                fetchAnalytics(windowDays, selectedService, true, nextTz);
+                                axios.patch(route('profile.timezone.update'), { timezone: nextTz }).catch(() => {});
+                            }}
+                            title={t('Ganti Zona Waktu / Jam Negara', 'Switch Operational Timezone')}
+                            className="px-2.5 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-[10px] font-bold text-lime-600 dark:text-lime-400 outline-none max-w-[175px] truncate cursor-pointer"
+                        >
+                            {TIMEZONE_OPTIONS.map((opt) => (
+                                <option key={opt.tz} value={opt.tz}>
+                                    {opt.abbr} ({opt.offsetLabel}) • {opt.tz.split('/').pop()?.replace(/_/g, ' ')}
+                                </option>
+                            ))}
+                        </select>
                     </div>
 
                     <h2 className="text-2xl sm:text-3xl font-black text-neutral-900 dark:text-white uppercase tracking-tighter italic leading-none mt-2">
@@ -582,8 +620,8 @@ export default function PrefixTimePatternAnalytics() {
                     <Info size={15} className="text-lime-600 dark:text-lime-400 flex-shrink-0 mt-0.5 sm:mt-0" />
                     <p className="text-[11px] sm:text-xs font-semibold text-neutral-700 dark:text-neutral-200 leading-relaxed">
                         {t(
-                            'Halaman ini melacak pola jam aktif (WIB) dan peluang munculnya OTP di setiap prefix, sehingga Anda bisa tahu jam berapa suatu prefix sedang gacor, hanya burst singkat, atau sudah mulai reda.',
-                            'This page tracks active hours (WIB) and OTP appearance probability for each prefix, so you can tell when a prefix is hot, a brief burst, or cooling down.'
+                            `Halaman ini melacak pola jam aktif (${tzMeta.full_label}) dan peluang munculnya OTP di setiap prefix, sehingga Anda bisa tahu jam berapa suatu prefix sedang gacor, hanya burst singkat, atau sudah mulai reda.`,
+                            `This page tracks active hours (${tzMeta.full_label}) and OTP appearance probability for each prefix, so you can tell when a prefix is hot, a brief burst, or cooling down.`
                         )}
                     </p>
                 </div>
@@ -671,7 +709,7 @@ export default function PrefixTimePatternAnalytics() {
                         <div className="flex items-center gap-2 min-w-0">
                             <BarChart3 size={15} className="text-lime-500 flex-shrink-0" />
                             <h3 className="text-xs font-black uppercase tracking-widest text-neutral-800 dark:text-neutral-100 truncate">
-                                {t('Peta Aktivitas 24 Jam (WIB)', '24-Hour Activity Heatmap (WIB)')}
+                                {t(`Peta Aktivitas 24 Jam (${tzAbbr})`, `24-Hour Activity Heatmap (${tzAbbr})`)}
                             </h3>
                             <span className="px-2 py-0.5 rounded bg-neutral-100 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[10px] font-mono font-bold text-lime-500">
                                 {selectedService}
@@ -760,7 +798,7 @@ export default function PrefixTimePatternAnalytics() {
                         <div className="flex flex-wrap items-center gap-3">
                             <span className="inline-flex items-center gap-1.5">
                                 <span className="w-2.5 h-2.5 rounded-[2px] bg-lime-500 inline-block" />
-                                {t('Jam Sekarang (WIB)', 'Current Hour (WIB)')}
+                                {t(`Jam Sekarang (${tzAbbr})`, `Current Hour (${tzAbbr})`)}
                             </span>
                             <span className="inline-flex items-center gap-1.5">
                                 <span className="w-2.5 h-2.5 rounded-[2px] bg-emerald-400 inline-block" />
@@ -885,8 +923,8 @@ export default function PrefixTimePatternAnalytics() {
                             <span className="text-xs font-black uppercase tracking-widest text-neutral-800 dark:text-neutral-100">
                                 {focusedHour !== null
                                     ? t(
-                                          `Peringkat Probabilitas Jam ${String(focusedHour).padStart(2, '0')}:00 WIB`,
-                                          `Probability Ranking for ${String(focusedHour).padStart(2, '0')}:00 WIB`
+                                          `Peringkat Probabilitas Jam ${String(focusedHour).padStart(2, '0')}:00 ${tzAbbr}`,
+                                          `Probability Ranking for ${String(focusedHour).padStart(2, '0')}:00 ${tzAbbr}`
                                       )
                                     : t('Peringkat Pola Jam Prefix', 'Prefix Probability & Active Hour Patterns')}
                             </span>
@@ -984,7 +1022,7 @@ export default function PrefixTimePatternAnalytics() {
                                                         <div className="flex items-center justify-between text-[10px] font-bold text-neutral-400">
                                                             <span>
                                                                 {focusedHour !== null
-                                                                    ? `${String(focusedHour).padStart(2, '0')}:00 WIB`
+                                                                    ? `${String(focusedHour).padStart(2, '0')}:00 ${tzAbbr}`
                                                                     : t('Prob. Jam Ini', 'Now Prob.')}
                                                             </span>
                                                             <span className={`font-mono text-xs font-black ${probTextColor(activeProb)}`}>
@@ -1031,7 +1069,7 @@ export default function PrefixTimePatternAnalytics() {
                                                         {p.hours.map((hc) => (
                                                             <div
                                                                 key={hc.hour}
-                                                                title={`${hc.label} WIB: ${hc.probability}% (${hc.otp_hits} OTP)`}
+                                                                title={`${hc.label} ${tzAbbr}: ${hc.probability}% (${hc.otp_hits} OTP)`}
                                                                 className={`h-2.5 rounded-[1px] ${cellBgColor(
                                                                     hc.probability,
                                                                     hc.hour === data.current_hour_wib,
@@ -1045,7 +1083,7 @@ export default function PrefixTimePatternAnalytics() {
                                                         <span>06</span>
                                                         <span>12</span>
                                                         <span>18</span>
-                                                        <span>23 WIB</span>
+                                                        <span>23 {tzAbbr}</span>
                                                     </div>
                                                 </div>
                                             </div>
@@ -1191,7 +1229,7 @@ export default function PrefixTimePatternAnalytics() {
                                                                 <div className="flex items-center justify-between text-[10px] font-bold">
                                                                     <span className="text-neutral-400">
                                                                         {focusedHour !== null
-                                                                            ? `${String(focusedHour).padStart(2, '0')}:00 WIB`
+                                                                            ? `${String(focusedHour).padStart(2, '0')}:00 ${tzAbbr}`
                                                                             : t('Jam Ini', 'This Hour')}
                                                                     </span>
                                                                     <span className={`font-mono text-xs font-black ${probTextColor(activeProb)}`}>
@@ -1227,7 +1265,7 @@ export default function PrefixTimePatternAnalytics() {
                                                                             onClick={() =>
                                                                                 setFocusedHour((prev) => (prev === hc.hour ? null : hc.hour))
                                                                             }
-                                                                            title={`${hc.label} WIB • ${hc.probability}% • ${hc.otp_hits} OTP`}
+                                                                            title={`${hc.label} ${tzAbbr} • ${hc.probability}% • ${hc.otp_hits} OTP`}
                                                                             className={`h-3 rounded-[1px] transition-transform hover:scale-y-125 ${cellBgColor(
                                                                                 hc.probability,
                                                                                 hc.hour === data.current_hour_wib,

@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Http\Controllers\BroadcastMessageController;
 use App\Support\SiteSettings;
+use App\Support\UserTimezone;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -47,6 +48,8 @@ class HandleInertiaRequests extends Middleware
                     'avatar_url' => $user->avatar_url,
                     'is_admin' => (bool) $user->is_admin,
                     'role' => $user->is_admin ? 'admin' : ($user->role ?: 'user'),
+                    'timezone' => UserTimezone::normalize($user->timezone ?? null),
+                    'timezone_meta' => UserTimezone::meta($user->timezone ?? null),
                     'expired_at' => $user->expired_at?->toIso8601String(),
                     'is_banned' => (bool) $user->is_banned,
                     'ban_reason' => $user->ban_reason,

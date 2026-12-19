@@ -3,12 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\ProfileUpdateRequest;
+use App\Support\UserTimezone;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Redirect;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -31,7 +34,16 @@ class ProfileController extends Controller
      */
     public function update(ProfileUpdateRequest $request): RedirectResponse
     {
-        $request->user()->fill($request->validated());
+        $validated = $request->validated();
+        if (array_key_exists('timezone', $validated)) {
+            if (Schema::hasColumn('users', 'timezone')) {
+                $validated['timezone'] = UserTimezone::normalize($validated['timezone'] ?? null);
+            } else {
+                unset($validated['timezone']);
+            }
+        }
+
+        $request->user()->fill($validated);
 
         if ($request->user()->isDirty('email')) {
             $request->user()->email_verified_at = null;
@@ -40,6 +52,34 @@ class ProfileController extends Controller
         $request->user()->save();
 
         return Redirect::route('profile.edit');
+    }
+
+    /**
+     * Update the user's preferred operational timezone (supports Inertia & JSON AJAX).
+     */
+    public function updateTimezone(Request $request): RedirectResponse|JsonResponse
+    {
+        $validated = $request->validate([
+            'timezone' => ['required', 'string', 'max:64', 'timezone:all'],
+        ]);
+
+        $tz = UserTimezone::normalize($validated['timezone']);
+        $user = $request->user();
+
+        if ($user && Schema::hasColumn('users', 'timezone')) {
+            $user->timezone = $tz;
+            $user->save();
+        }
+
+        if ($request->expectsJson() && ! $request->header('X-Inertia')) {
+            return response()->json([
+                'ok' => true,
+                'timezone' => $tz,
+                'timezone_meta' => UserTimezone::meta($tz),
+            ]);
+        }
+
+        return Redirect::back()->with('status', 'timezone-updated');
     }
 
     /**

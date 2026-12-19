@@ -36,7 +36,12 @@ class LeaderboardController extends Controller
         $numMap = $numCountsQuery->pluck('total_numbers', 'user_id');
 
         $users = User::query()
-            ->select(['id', 'name', 'username', 'avatar_path', 'role', 'is_admin'])
+            ->where('is_admin', false)
+            ->where(function ($q): void {
+                $q->whereNull('role')
+                    ->orWhereRaw('LOWER(role) != ?', ['admin']);
+            })
+            ->select(['id', 'name', 'avatar_path', 'role', 'is_admin'])
             ->get();
 
         $ranked = $users->map(static function (User $u) use ($otpMap, $numMap, $currentUser) {
@@ -49,9 +54,8 @@ class LeaderboardController extends Controller
             return [
                 'id' => (int) $u->id,
                 'name' => (string) $u->name,
-                'username' => (string) ($u->username ?? ''),
                 'avatar_url' => $u->avatar_url,
-                'role' => $u->is_admin ? 'admin' : strtolower((string) ($u->role ?: 'user')),
+                'role' => strtolower((string) ($u->role ?: 'user')),
                 'total_hits' => $hits,
                 'total_numbers' => $numbers,
                 'hit_rate' => $hitRate,
@@ -84,14 +88,14 @@ class LeaderboardController extends Controller
             }
         }
 
-        if ($meEntry === null) {
+        $isCurrentAdmin = (bool) $currentUser->is_admin || strtolower((string) ($currentUser->role ?? '')) === 'admin';
+        if ($meEntry === null && ! $isCurrentAdmin) {
             $meEntry = [
                 'id' => (int) $currentUser->id,
                 'rank' => $ranked->count() + 1,
                 'name' => (string) $currentUser->name,
-                'username' => (string) ($currentUser->username ?? ''),
                 'avatar_url' => $currentUser->avatar_url,
-                'role' => $currentUser->is_admin ? 'admin' : strtolower((string) ($currentUser->role ?: 'user')),
+                'role' => strtolower((string) ($currentUser->role ?: 'user')),
                 'total_hits' => 0,
                 'total_numbers' => 0,
                 'hit_rate' => 0.0,

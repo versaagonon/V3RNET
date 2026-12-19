@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\PrefixTrackerService;
+use App\Support\UserTimezone;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,9 +21,10 @@ class PrefixTrackerController extends Controller
     {
         $this->ensureAuthorized($request);
         $date = $this->sanitizeDate($request->query('date'));
+        $displayTz = UserTimezone::resolveFromRequest($request);
 
         return Inertia::render('PrefixTracker/Index', [
-            'initialTracker' => $this->tracker->getDailySnapshot($date),
+            'initialTracker' => $this->tracker->getDailySnapshot($date, $displayTz),
         ]);
     }
 
@@ -30,23 +32,25 @@ class PrefixTrackerController extends Controller
     {
         $this->ensureAuthorized($request);
         $date = $this->sanitizeDate($request->query('date'));
+        $displayTz = UserTimezone::resolveFromRequest($request);
 
         // Opportunistic 30-second standby sync (non-blocking if another worker holds the lock)
         $this->tracker->syncIfDue(PrefixTrackerService::DEFAULT_INTERVAL_SECONDS, false, 'web-standby');
 
-        return response()->json($this->tracker->getDailySnapshot($date));
+        return response()->json($this->tracker->getDailySnapshot($date, $displayTz));
     }
 
     public function apiForceSync(Request $request): JsonResponse
     {
         $this->ensureAuthorized($request);
         $date = $this->sanitizeDate($request->input('date') ?? $request->query('date'));
+        $displayTz = UserTimezone::resolveFromRequest($request);
         $syncResult = $this->tracker->syncIfDue(0, true, 'manual-sync');
 
         return response()->json([
             'ok' => true,
             'sync' => $syncResult,
-            'snapshot' => $this->tracker->getDailySnapshot($date),
+            'snapshot' => $this->tracker->getDailySnapshot($date, $displayTz),
         ]);
     }
 
@@ -77,9 +81,10 @@ class PrefixTrackerController extends Controller
         $days = (int) $request->query('days', 7);
         $service = trim((string) $request->query('service', 'ALL')) ?: 'ALL';
         $search = trim((string) $request->query('search', ''));
+        $displayTz = UserTimezone::resolveFromRequest($request);
 
         return Inertia::render('PrefixTracker/Analytics', [
-            'initialAnalytics' => $this->tracker->getTimePatternAnalytics($days, $service, true),
+            'initialAnalytics' => $this->tracker->getTimePatternAnalytics($days, $service, true, $displayTz),
             'initialSearch' => $search,
         ]);
     }
@@ -89,12 +94,13 @@ class PrefixTrackerController extends Controller
         $this->ensureAdminOnly($request);
         $days = (int) $request->query('days', 7);
         $service = trim((string) $request->query('service', 'ALL')) ?: 'ALL';
+        $displayTz = UserTimezone::resolveFromRequest($request);
 
         // Opportunistic 5-second standby sync so live probability stays fresh
         $this->tracker->syncIfDue(PrefixTrackerService::DEFAULT_INTERVAL_SECONDS, false, 'analytics-standby');
 
         return response()->json(
-            $this->tracker->getTimePatternAnalytics($days, $service, true)
+            $this->tracker->getTimePatternAnalytics($days, $service, true, $displayTz)
         );
     }
 

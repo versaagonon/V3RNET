@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AccessMonitorController;
 use App\Http\Controllers\BroadcastMessageController;
 use App\Http\Controllers\ExtractorController;
 use App\Http\Controllers\LeaderboardController;
@@ -129,6 +130,20 @@ Route::middleware(['auth', 'verified', 'check.expiry'])->group(function () {
 
         Route::resource('users', UserController::class);
         Route::patch('/site-links', [UserController::class, 'updateSiteLinks'])->name('site-links.update');
+
+        Route::get('/monitoring', [AccessMonitorController::class, 'index'])->name('admin.monitoring');
+        Route::get('/v3rnet/api/admin/monitoring', [AccessMonitorController::class, 'apiSnapshot'])
+            ->middleware('throttle:90,1')
+            ->name('v3rnet.api.admin.monitoring');
+        Route::get('/v3rnet/api/admin/monitoring/users/{user}', [AccessMonitorController::class, 'apiUserDetail'])
+            ->middleware('throttle:90,1')
+            ->name('v3rnet.api.admin.monitoring.user');
+        Route::delete('/v3rnet/api/admin/monitoring/users/{user}/reset', [AccessMonitorController::class, 'resetUserLogs'])
+            ->middleware('throttle:30,1')
+            ->name('v3rnet.api.admin.monitoring.reset');
+        Route::post('/v3rnet/api/admin/monitoring/users/{user}/toggle-ban', [AccessMonitorController::class, 'toggleBan'])
+            ->middleware('throttle:30,1')
+            ->name('v3rnet.api.admin.monitoring.toggle-ban');
         Route::get('/announcements', [BroadcastMessageController::class, 'index'])->name('announcements.index');
         Route::post('/announcements', [BroadcastMessageController::class, 'store'])
             ->middleware('throttle:20,1')
@@ -140,6 +155,9 @@ Route::middleware(['auth', 'verified', 'check.expiry'])->group(function () {
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::patch('/profile/timezone', [ProfileController::class, 'updateTimezone'])
+        ->middleware('throttle:30,1')
+        ->name('profile.timezone.update');
     Route::post('/profile/avatar', [ProfileController::class, 'updateAvatar'])
         ->middleware('throttle:10,1')
         ->name('profile.avatar.update');
