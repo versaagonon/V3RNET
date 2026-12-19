@@ -541,6 +541,47 @@ export const ZH_DICTIONARY: Record<string, string> = {
     'No forensic events recorded in this category yet.': '当前分类暂无安全日志记录。',
     'Hide Headers': '收起请求头',
     'Raw UA & Headers': '原始 UA 与请求头',
+    'TG Extractor Sniper & Archives (Admin)': 'TG 提取器归档与狙击筛选（管理员）',
+    'TG Extractor Archives': 'TG 提取归档库',
+    'Show Folder': '显示文件夹',
+    'Full Table': '全宽表格',
+    'Sync Latest Archives': '同步最新归档',
+    'Date Filter & Archives': '日期筛选与归档',
+    'Sort: Newest': '排序：最新',
+    'Sort: Most Contacts': '排序：联系人最多',
+    'Sort: Country Code': '排序：国家代码',
+    'Sort: User A-Z': '排序：用户 A-Z',
+    'Archive Date:': '归档日期：',
+    'All': '全部',
+    'Today': '今天',
+    'Yesterday': '昨天',
+    '3 Days': '近3天',
+    '7 Days': '近7天',
+    'Pick Date': '选择日期',
+    'From Date': '开始日期',
+    'To Date': '结束日期',
+    "Merge Today's Archives": '合并今日归档',
+    "Merge Yesterday's Archives": '合并昨日归档',
+    'Merge Last 3 Days Archives': '合并近3天归档',
+    'Merge Last 7 Days Archives': '合并近7天归档',
+    'Merge All Archives (100% Uncapped)': '合并全部归档（100% 无上限）',
+    'Search user, +country, date, file...': '搜索用户、+国家代码、日期、文件名...',
+    'No archive files match this date filter.': '当前日期筛选下暂无归档文件。',
+    'contacts': '联系人',
+    'contacts shown': '条联系人显示中',
+    'Fresh Untouched': '全新未抽号',
+    'Click to filter Fresh only': '点击仅筛选全新号码',
+    'Already Gacha in V3RNET': '已在 V3RNET 抽过',
+    'already got OTP': '已成功接码',
+    'Prefix Tracker Match': '命中前缀追踪器',
+    'tracked prefixes matched': '个活跃前缀匹配',
+    'Premium / Total Unique': '会员账号 / 去重总数',
+    'raw rows scanned': '条原始记录（去重前）',
+    'regular accounts': '普通账号',
+    'Export Filter .TXT': '导出筛选 .TXT',
+    'Copy Numbers': '复制号码',
+    'Lines': '按行',
+    'Comma (,)': '逗号 (,)',
 };
 
 export function translateToZh(enText: string, idText?: string): string {
@@ -592,6 +633,14 @@ export function translateToZh(enText: string, idText?: string): string {
         return `已捕获长于前缀 ${m[1]} 的号码（已存 ${m[2]} 条）`;
     }
     if ((m = enText.match(/^No ranges matched "(.+)"\.$/))) return `没有匹配“${m[1]}”的号段。`;
+    if ((m = enText.match(/^Merge Archives \((.+)\)$/))) return `合并归档 (${m[1]})`;
+    if ((m = enText.match(/^Full uncapped merge across ~(.+) rows \(deduplicated\)$/))) return `无上限完整合并约 ${m[1]} 行（自动去重）`;
+    if ((m = enText.match(/^Active filters \((\d+)\) showing (.+) of (.+) total contacts\.$/))) {
+        return `当前启用 ${m[1]} 项筛选：显示 ${m[2]} / 共 ${m[3]} 条联系人。`;
+    }
+    if ((m = enText.match(/^Show All \((.+)\)$/))) return `显示全部 (${m[1]})`;
+    if ((m = enText.match(/^Available in Prefix Tracker \((\d+) matched prefixes\):$/))) return `前缀追踪器可用匹配（共 ${m[1]} 个前缀）：`;
+    if ((m = enText.match(/^Contact Country: All \((\d+)\)$/))) return `联系人国家：全部 (${m[1]})`;
     if (enText.startsWith('Download Archive .TXT')) return '下载归档 .TXT';
 
     return enText;

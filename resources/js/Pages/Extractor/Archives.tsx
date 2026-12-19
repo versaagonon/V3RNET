@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import { useLang } from '@/lib/i18n';
+import { DEFAULT_USER_TIMEZONE, getStoredClientTimezone } from '@/lib/timezone';
 import {
+    Calendar,
     Check,
     ChevronLeft,
     ChevronRight,
@@ -27,7 +29,6 @@ import {
     Sparkles,
     Target,
     Trash2,
-    User as UserIcon,
     Zap,
 } from 'lucide-react';
 
@@ -36,12 +37,17 @@ interface ArchiveFileMeta {
     username: string;
     country_code: string;
     captured_at: string;
+    captured_date?: string;
+    captured_ts?: number;
     mtime: number;
     size_bytes: number;
     row_count: number;
+    merged_files_count?: number;
+    raw_rows_scanned?: number;
 }
 
 interface TrackerMatchInfo {
+    idx?: number;
     prefix: string;
     digits: string;
     has_telegram: boolean;
@@ -56,6 +62,7 @@ interface TrackerMatchInfo {
 }
 
 interface MatchedPrefixSummary {
+    idx?: number;
     prefix: string;
     digits: string;
     match_count: number;
@@ -100,6 +107,7 @@ interface ArchiveRow {
 interface CachedViewPayload {
     meta: ArchiveFileMeta | null;
     rows: ArchiveRow[];
+    rawRowsScanned: number;
     premiumCount: number;
     regularCount: number;
     freshCount: number;
@@ -111,6 +119,7 @@ interface CachedViewPayload {
     fetchedAt: number;
 }
 
+type ArchiveDatePreset = 'ALL' | 'TODAY' | 'YESTERDAY' | '3D' | '7D' | 'CUSTOM';
 type FileSortOption = 'newest' | 'most_rows' | 'country' | 'username';
 type TierFilter = 'ALL' | 'PREMIUM' | 'REGULAR';
 type GachaFilter = 'ALL' | 'FRESH' | 'TRIED_NO_OTP' | 'OTP_SUCCESS' | 'ANY_TOUCHED' | 'NOT_COPIED_ADMIN';
@@ -134,6 +143,9 @@ type RowSortOption =
 
 interface PersistedArchivesUiState {
     selectedFile: string;
+    archiveDatePreset: ArchiveDatePreset;
+    customDateFrom: string;
+    customDateTo: string;
     folderFilter: string;
     fileSearch: string;
     fileSort: FileSortOption;
@@ -155,8 +167,17 @@ interface PersistedArchivesUiState {
 }
 
 const ALL_LATEST_KEY = '__ALL_LATEST__';
-const UI_STATE_STORAGE_KEY = 'v3rnet_admin_extractor_archives_ui_v2';
+const UI_STATE_STORAGE_KEY = 'v3rnet_admin_extractor_archives_ui_v3';
 const COPIED_PHONES_STORAGE_KEY = 'v3rnet_admin_extractor_copied_phones_v1';
+
+const NEVER_GACHA_SINGLETON: GachaHistoryInfo = Object.freeze({
+    status: 'never',
+    count: 0,
+    success_count: 0,
+    pending_count: 0,
+    last_at: null,
+    last_user: null,
+});
 
 // Module-level SPA memory cache: survives Inertia page switches with 0ms latency & zero reset
 const spaArchiveCache = new Map<string, CachedViewPayload>();
@@ -165,6 +186,9 @@ let spaLastFilesList: ArchiveFileMeta[] | null = null;
 
 const DEFAULT_UI_STATE: PersistedArchivesUiState = {
     selectedFile: '',
+    archiveDatePreset: 'ALL',
+    customDateFrom: '',
+    customDateTo: '',
     folderFilter: 'ALL',
     fileSearch: '',
     fileSort: 'newest',
@@ -220,6 +244,110 @@ function saveCopiedPhonesSet(set: Set<string>): void {
     }
 }
 
+function shiftIsoDateStr(isoDate: string, deltaDays: number): string {
+    const parts = isoDate.split('-').map(Number);
+    if (parts.length !== 3 || parts.some(Number.isNaN)) return isoDate;
+    const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + deltaDays));
+    return d.toISOString().slice(0, 10);
+}
+
+function getTodayIsoInTz(tz: string): string {
+    try {
+        const fmt = new Intl.DateTimeFormat('en-CA', {
+            timeZone: tz || DEFAULT_USER_TIMEZONE,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+        });
+        const str = fmt.format(new Date());
+        if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+    } catch {}
+    return new Date().toISOString().slice(0, 10);
+}
+
+function extractPhoneDigitsFast(phone: string): string {
+    let out = '';
+    for (let i = 0; i < phone.length; i++) {
+        const c = phone.charCodeAt(i);
+        if (c >= 48 && c <= 57) out += phone[i];
+    }
+    return out;
+}
+
+function isAllAsciiDigits(s: string): boolean {
+    if (!s || s === '-') return false;
+    for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        if (c < 48 || c > 57) return false;
+    }
+    return true;
+}
+
+/**
+ * Unpacks compact_v1 tuple payload from ExtractorController in ~12-20ms even for 80,000+ rows.
+ */
+function unpackArchiveApiResponse(data: any): ArchiveRow[] {
+    if (Array.isArray(data?.rows)) {
+        return data.rows;
+    }
+    if (!Array.isArray(data?.rows_compact)) {
+        return [];
+    }
+
+    const sources: [string, string, string][] = Array.isArray(data.sources) ? data.sources : [];
+    const prefixesByIdx: TrackerMatchInfo[] = Array.isArray(data.prefixes_by_idx) ? data.prefixes_by_idx : [];
+    const compact: any[] = data.rows_compact;
+    const out: ArchiveRow[] = new Array(compact.length);
+
+    for (let i = 0; i < compact.length; i++) {
+        const r = compact[i];
+        // [0:no, 1:uid, 2:phone, 3:uname, 4:lastSeen, 5:flags, 6:cc, 7:name, 8:srcIdx, 9:pIdx, 10:gacha]
+        const uid = String(r[1] ?? '-');
+        const numericId = isAllAsciiDigits(uid);
+        const phone = String(r[2] ?? '-');
+        const flags = Number(r[5] || 0);
+        const src = sources[Number(r[8])] || ['', '', ''];
+        const pIdx = Number(r[9]);
+        const tm = pIdx >= 0 && pIdx < prefixesByIdx.length ? prefixesByIdx[pIdx] : null;
+
+        const gRaw = r[10];
+        let gacha: GachaHistoryInfo = NEVER_GACHA_SINGLETON;
+        if (Array.isArray(gRaw)) {
+            const stCode = Number(gRaw[0]);
+            gacha = {
+                status: stCode === 3 ? 'success' : stCode === 2 ? 'pending' : 'tried',
+                count: Number(gRaw[1] || 1),
+                success_count: Number(gRaw[2] || 0),
+                pending_count: Number(gRaw[3] || 0),
+                last_at: gRaw[4] ? String(gRaw[4]) : null,
+                last_user: gRaw[5] ? String(gRaw[5]) : null,
+            };
+        }
+
+        out[i] = {
+            no: Number(r[0] || i + 1),
+            user_id: uid,
+            id_digits: numericId ? uid.length : 0,
+            id_first_digit: numericId ? uid.charCodeAt(0) - 48 : 0,
+            phone,
+            phone_digits: phone !== '-' ? extractPhoneDigitsFast(phone) : '',
+            contact_country_code: String(r[6] ?? '-'),
+            username: String(r[3] ?? '-'),
+            last_seen: String(r[4] ?? 'Long time ago'),
+            is_premium: (flags & 1) !== 0,
+            mutual_status: (flags & 2) !== 0 ? 'MUTUAL' : 'NON-MUTUAL',
+            name: String(r[7] ?? '-'),
+            source_file: src[0],
+            source_user: src[1],
+            source_captured_at: src[2],
+            tracker_match: tm,
+            gacha,
+        };
+    }
+
+    return out;
+}
+
 function formatBytes(bytes: number): string {
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -236,9 +364,6 @@ function formatRelativeAge(mtimeSec: number, t: (id: string, en: string) => stri
     return { label: `${Math.floor(diff / 86400)}${t('h lalu', 'd ago')}`, isRecent: false };
 }
 
-/**
- * Ranks Last Seen from oldest/most inactive (1) to most recently active/online (6).
- */
 function getLastSeenRank(lastSeen: string): { bucket: LastSeenFilter; rank: number; tsScore: number } {
     const s = (lastSeen || '').trim().toLowerCase();
     if (!s || s.includes('long time ago')) {
@@ -256,7 +381,6 @@ function getLastSeenRank(lastSeen: string): { bucket: LastSeenFilter; rank: numb
     if (s.includes('recently')) {
         return { bucket: 'RECENTLY', rank: 5, tsScore: Number.MAX_SAFE_INTEGER - 10 };
     }
-    // Explicit timestamp like "2026-11-05 14:22:10 UTC" or "2025-04-12"
     const parsedMs = Date.parse(lastSeen.replace(' UTC', 'Z'));
     if (!Number.isNaN(parsedMs)) {
         const ageDays = (Date.now() - parsedMs) / 86400000;
@@ -275,8 +399,22 @@ function compareNumericIdAsc(aId: string, aDigits: number, bId: string, bDigits:
     return aId.localeCompare(bId);
 }
 
-export default function ExtractorArchives({ files: initialFiles }: { files: ArchiveFileMeta[] }) {
+export default function ExtractorArchives({
+    files: initialFiles,
+    today_local: serverTodayLocal,
+}: {
+    files: ArchiveFileMeta[];
+    today_local?: string;
+}) {
     const { t } = useLang();
+    const pageProps = usePage().props as unknown as { auth?: { user?: { timezone?: string } } };
+    const activeTz = getStoredClientTimezone(pageProps.auth?.user?.timezone || DEFAULT_USER_TIMEZONE);
+
+    const todayIso = useMemo(
+        () => serverTodayLocal || getTodayIsoInTz(activeTz),
+        [serverTodayLocal, activeTz]
+    );
+    const yesterdayIso = useMemo(() => shiftIsoDateStr(todayIso, -1), [todayIso]);
 
     const persistedRef = useRef<PersistedArchivesUiState>(loadPersistedUiState());
     const initUi = persistedRef.current;
@@ -289,15 +427,38 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
         return spaLastFilesList || [];
     });
 
-    // Resolve initial selected file without losing persisted selection
+    const [archiveDatePreset, setArchiveDatePreset] = useState<ArchiveDatePreset>(initUi.archiveDatePreset);
+    const [customDateFrom, setCustomDateFrom] = useState<string>(initUi.customDateFrom);
+    const [customDateTo, setCustomDateTo] = useState<string>(initUi.customDateTo);
+
+    const resolveDateBounds = (
+        preset: ArchiveDatePreset,
+        cFrom: string,
+        cTo: string
+    ): { dateFrom: string; dateTo: string } => {
+        if (preset === 'TODAY') return { dateFrom: todayIso, dateTo: todayIso };
+        if (preset === 'YESTERDAY') return { dateFrom: yesterdayIso, dateTo: yesterdayIso };
+        if (preset === '3D') return { dateFrom: shiftIsoDateStr(todayIso, -2), dateTo: todayIso };
+        if (preset === '7D') return { dateFrom: shiftIsoDateStr(todayIso, -6), dateTo: todayIso };
+        if (preset === 'CUSTOM') return { dateFrom: cFrom, dateTo: cTo };
+        return { dateFrom: '', dateTo: '' };
+    };
+
     const resolveInitialTarget = (fileList: ArchiveFileMeta[], savedTarget: string): string => {
         if (savedTarget === ALL_LATEST_KEY && fileList.length > 0) return ALL_LATEST_KEY;
         if (savedTarget && fileList.some((f) => f.filename === savedTarget)) return savedTarget;
         return fileList[0]?.filename ?? '';
     };
 
+    const buildCacheKey = (target: string, dFrom: string, dTo: string, fUser: string): string => {
+        if (target !== ALL_LATEST_KEY) return `file:${target}`;
+        return `all:${dFrom}|${dTo}|${fUser || 'ALL'}|${activeTz}`;
+    };
+
     const initialTarget = resolveInitialTarget(initialFiles || spaLastFilesList || [], initUi.selectedFile);
-    const initialCached = initialTarget ? spaArchiveCache.get(initialTarget) : undefined;
+    const initBounds = resolveDateBounds(initUi.archiveDatePreset, initUi.customDateFrom, initUi.customDateTo);
+    const initialCacheKey = buildCacheKey(initialTarget, initBounds.dateFrom, initBounds.dateTo, initUi.folderFilter);
+    const initialCached = initialTarget ? spaArchiveCache.get(initialCacheKey) : undefined;
 
     const [selectedFile, setSelectedFile] = useState<string>(initialTarget);
     const [folderFilter, setFolderFilter] = useState<string>(initUi.folderFilter);
@@ -310,6 +471,7 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
     const [viewError, setViewError] = useState<string>('');
 
     const [rows, setRows] = useState<ArchiveRow[]>(() => initialCached?.rows ?? []);
+    const [rawRowsScanned, setRawRowsScanned] = useState<number>(() => initialCached?.rawRowsScanned ?? 0);
     const [activeMeta, setActiveMeta] = useState<ArchiveFileMeta | null>(() => initialCached?.meta ?? null);
     const [premiumCount, setPremiumCount] = useState<number>(() => initialCached?.premiumCount ?? 0);
     const [regularCount, setRegularCount] = useState<number>(() => initialCached?.regularCount ?? 0);
@@ -342,7 +504,6 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
 
     const PAGE_SIZE = 50;
 
-    // Sync incoming server files list if updated without resetting user state
     useEffect(() => {
         if (initialFiles) {
             setFiles(initialFiles);
@@ -350,11 +511,13 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
         }
     }, [initialFiles]);
 
-    // Persist UI state continuously to localStorage so page switches & F5 never reset
     useEffect(() => {
         if (typeof window === 'undefined') return;
         const stateToSave: PersistedArchivesUiState = {
             selectedFile,
+            archiveDatePreset,
+            customDateFrom,
+            customDateTo,
             folderFilter,
             fileSearch,
             fileSort,
@@ -376,11 +539,12 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
         };
         try {
             window.localStorage.setItem(UI_STATE_STORAGE_KEY, JSON.stringify(stateToSave));
-        } catch {
-            // Ignore storage quota errors
-        }
+        } catch {}
     }, [
         selectedFile,
+        archiveDatePreset,
+        customDateFrom,
+        customDateTo,
         folderFilter,
         fileSearch,
         fileSort,
@@ -401,7 +565,6 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
         page,
     ]);
 
-    // Track & restore scroll position across Inertia page navigation
     useEffect(() => {
         if (typeof window === 'undefined') return;
         if (spaSavedScrollY > 0) {
@@ -414,13 +577,12 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
             spaSavedScrollY = window.scrollY;
         };
         window.addEventListener('scroll', onScroll, { passive: true });
-        return () => {
-            window.removeEventListener('scroll', onScroll);
-        };
+        return () => window.removeEventListener('scroll', onScroll);
     }, []);
 
     const applyPayloadToState = (payload: CachedViewPayload) => {
         setRows(payload.rows);
+        setRawRowsScanned(payload.rawRowsScanned);
         setActiveMeta(payload.meta);
         setPremiumCount(payload.premiumCount);
         setRegularCount(payload.regularCount);
@@ -434,7 +596,15 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
 
     const loadArchive = async (
         targetFile: string,
-        opts: { resetPage?: boolean; forceNetwork?: boolean; silentBackground?: boolean } = {}
+        opts: {
+            resetPage?: boolean;
+            forceNetwork?: boolean;
+            silentBackground?: boolean;
+            datePresetOverride?: ArchiveDatePreset;
+            customFromOverride?: string;
+            customToOverride?: string;
+            folderUserOverride?: string;
+        } = {}
     ) => {
         if (!targetFile) {
             setRows([]);
@@ -448,7 +618,14 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
             setSpecificPrefix('ALL');
         }
 
-        const cached = spaArchiveCache.get(targetFile);
+        const effPreset = opts.datePresetOverride ?? archiveDatePreset;
+        const effFrom = opts.customFromOverride ?? customDateFrom;
+        const effTo = opts.customToOverride ?? customDateTo;
+        const effFolder = opts.folderUserOverride ?? folderFilter;
+        const bounds = resolveDateBounds(effPreset, effFrom, effTo);
+        const cacheKey = buildCacheKey(targetFile, bounds.dateFrom, bounds.dateTo, effFolder);
+
+        const cached = spaArchiveCache.get(cacheKey);
         if (cached && !opts.forceNetwork) {
             applyPayloadToState(cached);
             setViewError('');
@@ -463,13 +640,25 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
         setViewError('');
 
         try {
-            const resp = await axios.get(route('v3rnet.api.extractor-archives.view', { file: targetFile }), {
-                timeout: 25000,
+            const queryParams: Record<string, string> = {
+                file: targetFile,
+                tz: activeTz,
+            };
+            if (targetFile === ALL_LATEST_KEY) {
+                if (bounds.dateFrom) queryParams.date_from = bounds.dateFrom;
+                if (bounds.dateTo) queryParams.date_to = bounds.dateTo;
+                if (effFolder && effFolder !== 'ALL') queryParams.folder_user = effFolder;
+            }
+
+            const resp = await axios.get(route('v3rnet.api.extractor-archives.view', queryParams), {
+                timeout: 45000,
             });
             if (resp.data?.ok) {
+                const unpackedRows = unpackArchiveApiResponse(resp.data);
                 const payload: CachedViewPayload = {
                     meta: resp.data.meta || null,
-                    rows: resp.data.rows || [],
+                    rows: unpackedRows,
+                    rawRowsScanned: Number(resp.data.raw_rows_scanned || unpackedRows.length),
                     premiumCount: Number(resp.data.premium_count || 0),
                     regularCount: Number(resp.data.regular_count || 0),
                     freshCount: Number(resp.data.fresh_count || 0),
@@ -480,7 +669,7 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                     matchedPrefixes: resp.data.matched_prefixes || [],
                     fetchedAt: Date.now(),
                 };
-                spaArchiveCache.set(targetFile, payload);
+                spaArchiveCache.set(cacheKey, payload);
                 applyPayloadToState(payload);
             } else if (!opts.silentBackground) {
                 setViewError(resp.data?.message || t('Gagal memuat arsip.', 'Failed to load archive.'));
@@ -496,26 +685,55 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
         }
     };
 
-    // On mount: if already in SPA cache, render immediately (0ms) and refresh Gacha/PrefixTracker status silently in background!
     useEffect(() => {
         if (!initialTarget) return;
-        if (spaArchiveCache.has(initialTarget)) {
-            applyPayloadToState(spaArchiveCache.get(initialTarget)!);
+        if (spaArchiveCache.has(initialCacheKey)) {
+            applyPayloadToState(spaArchiveCache.get(initialCacheKey)!);
             loadArchive(initialTarget, { resetPage: false, forceNetwork: true, silentBackground: true });
         } else {
             loadArchive(initialTarget, { resetPage: false, forceNetwork: true });
         }
     }, []);
 
+    const handleDatePresetChange = (
+        nextPreset: ArchiveDatePreset,
+        nextCustomFrom = customDateFrom,
+        nextCustomTo = customDateTo
+    ) => {
+        setArchiveDatePreset(nextPreset);
+        setCustomDateFrom(nextCustomFrom);
+        setCustomDateTo(nextCustomTo);
+        if (selectedFile === ALL_LATEST_KEY) {
+            loadArchive(ALL_LATEST_KEY, {
+                resetPage: true,
+                datePresetOverride: nextPreset,
+                customFromOverride: nextCustomFrom,
+                customToOverride: nextCustomTo,
+            });
+        }
+    };
+
+    const handleFolderFilterChange = (nextFolder: string) => {
+        setFolderFilter(nextFolder);
+        if (selectedFile === ALL_LATEST_KEY) {
+            loadArchive(ALL_LATEST_KEY, {
+                resetPage: true,
+                folderUserOverride: nextFolder,
+            });
+        }
+    };
+
     const handleRefreshAll = async () => {
         setRefreshingFiles(true);
         try {
-            const resp = await axios.get(route('v3rnet.api.extractor-archives.files'), { timeout: 10000 });
+            const resp = await axios.get(route('v3rnet.api.extractor-archives.files', { tz: activeTz }), {
+                timeout: 12000,
+            });
             if (resp.data?.ok && Array.isArray(resp.data.files)) {
                 const nextFiles: ArchiveFileMeta[] = resp.data.files;
                 setFiles(nextFiles);
                 spaLastFilesList = nextFiles;
-                spaArchiveCache.delete(ALL_LATEST_KEY);
+                spaArchiveCache.clear();
                 const nextTarget =
                     selectedFile && (selectedFile === ALL_LATEST_KEY || nextFiles.some((f) => f.filename === selectedFile))
                         ? selectedFile
@@ -559,8 +777,7 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                 data: { file: filename },
             });
             if (resp.data?.ok) {
-                spaArchiveCache.delete(filename);
-                spaArchiveCache.delete(ALL_LATEST_KEY);
+                spaArchiveCache.clear();
                 const next = files.filter((f) => f.filename !== filename);
                 setFiles(next);
                 spaLastFilesList = next;
@@ -581,9 +798,49 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
         }
     };
 
+    // Date counts & distinct available archive dates
+    const archiveDatesBreakdown = useMemo(() => {
+        const byDate = new Map<string, { filesCount: number; rowsCount: number }>();
+        let todayFiles = 0;
+        let yesterdayFiles = 0;
+
+        for (const f of files) {
+            const d = f.captured_date || f.captured_at.slice(0, 10);
+            if (d === todayIso) todayFiles++;
+            if (d === yesterdayIso) yesterdayFiles++;
+            const cur = byDate.get(d) || { filesCount: 0, rowsCount: 0 };
+            cur.filesCount++;
+            cur.rowsCount += f.row_count;
+            byDate.set(d, cur);
+        }
+
+        const datesList = Array.from(byDate.entries())
+            .map(([date, info]) => ({ date, ...info }))
+            .sort((a, b) => b.date.localeCompare(a.date));
+
+        return { todayFiles, yesterdayFiles, datesList };
+    }, [files, todayIso, yesterdayIso]);
+
+    const currentDateBounds = useMemo(
+        () => resolveDateBounds(archiveDatePreset, customDateFrom, customDateTo),
+        [archiveDatePreset, customDateFrom, customDateTo, todayIso, yesterdayIso]
+    );
+
+    // Filter files by Date Bounds first so user folders & merged count reflect the active date filter
+    const dateFilteredFiles = useMemo(() => {
+        const { dateFrom, dateTo } = currentDateBounds;
+        if (!dateFrom && !dateTo) return files;
+        return files.filter((f) => {
+            const d = f.captured_date || f.captured_at.slice(0, 10);
+            if (dateFrom && d < dateFrom) return false;
+            if (dateTo && d > dateTo) return false;
+            return true;
+        });
+    }, [files, currentDateBounds]);
+
     const userFolders = useMemo(() => {
         const counts = new Map<string, { count: number; totalRows: number; latestMtime: number }>();
-        for (const f of files) {
+        for (const f of dateFilteredFiles) {
             const u = f.username || '-';
             const cur = counts.get(u) || { count: 0, totalRows: 0, latestMtime: 0 };
             cur.count += 1;
@@ -594,18 +851,19 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
         return Array.from(counts.entries())
             .map(([username, info]) => ({ username, ...info }))
             .sort((a, b) => b.latestMtime - a.latestMtime);
-    }, [files]);
+    }, [dateFilteredFiles]);
 
     const filteredFiles = useMemo(() => {
         const q = fileSearch.trim().toLowerCase();
-        const list = files.filter((f) => {
+        const list = dateFilteredFiles.filter((f) => {
             if (folderFilter !== 'ALL' && f.username !== folderFilter) return false;
             if (!q) return true;
             return (
                 f.filename.toLowerCase().includes(q) ||
                 f.username.toLowerCase().includes(q) ||
                 f.country_code.toLowerCase().includes(q) ||
-                (`+${f.country_code}`).includes(q)
+                `+${f.country_code}`.includes(q) ||
+                (f.captured_date || '').includes(q)
             );
         });
 
@@ -624,13 +882,22 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                 if (cmp !== 0) return cmp;
                 return b.mtime - a.mtime;
             }
-            return b.mtime - a.mtime;
+            return (b.captured_ts ?? b.mtime) - (a.captured_ts ?? a.mtime);
         });
-    }, [files, folderFilter, fileSearch, fileSort]);
+    }, [dateFilteredFiles, folderFilter, fileSearch, fileSort]);
+
+    const scopedFilesForMerge = useMemo(() => {
+        if (folderFilter === 'ALL') return dateFilteredFiles;
+        return dateFilteredFiles.filter((f) => f.username === folderFilter);
+    }, [dateFilteredFiles, folderFilter]);
+
+    const scopedRowsEstimate = useMemo(
+        () => scopedFilesForMerge.reduce((acc, f) => acc + f.row_count, 0),
+        [scopedFilesForMerge]
+    );
 
     const totalAllRowsEstimate = useMemo(() => files.reduce((acc, f) => acc + f.row_count, 0), [files]);
 
-    // Dynamic ID Digit Distribution & Contact Country Breakdown for currently loaded archive
     const digitDistribution = useMemo(() => {
         const map = new Map<number, number>();
         for (const r of rows) {
@@ -655,7 +922,6 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
             .sort((a, b) => b.count - a.count);
     }, [rows]);
 
-    // Filter + Sort Rows
     const filteredRows = useMemo(() => {
         const q = rowSearch.trim().toLowerCase();
         const qDigits = q.replace(/\D+/g, '');
@@ -664,7 +930,6 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
             if (tierFilter === 'PREMIUM' && !r.is_premium) return false;
             if (tierFilter === 'REGULAR' && r.is_premium) return false;
 
-            // Gacha Filter
             const gStatus = r.gacha?.status || 'never';
             if (gachaFilter === 'FRESH' && gStatus !== 'never') return false;
             if (gachaFilter === 'TRIED_NO_OTP' && gStatus !== 'tried' && gStatus !== 'pending') return false;
@@ -672,7 +937,6 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
             if (gachaFilter === 'ANY_TOUCHED' && gStatus === 'never') return false;
             if (gachaFilter === 'NOT_COPIED_ADMIN' && r.phone_digits && copiedPhones.has(r.phone_digits)) return false;
 
-            // Prefix Tracker Filter
             const tm = r.tracker_match;
             if (trackerFilter === 'TG_MATCH' && (!tm || !tm.has_telegram)) return false;
             if (trackerFilter === 'ANY_MATCH' && !tm) return false;
@@ -684,7 +948,6 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                 }
             }
 
-            // Last Seen Filter
             if (lastSeenFilter !== 'ALL') {
                 const ls = getLastSeenRank(r.last_seen);
                 if (lastSeenFilter === 'INACTIVE_ALL') {
@@ -694,7 +957,6 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                 }
             }
 
-            // ID Digit Filter
             if (digitFilter !== 'ALL') {
                 const d = r.id_digits;
                 if (d <= 0) return false;
@@ -709,7 +971,6 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                 if (digitFilter === 'EXACT_10' && d !== 10) return false;
             }
 
-            // ID Leading Digit Filter
             if (idLeadFilter !== 'ALL') {
                 const fd = r.id_first_digit;
                 if (fd <= 0) return false;
@@ -719,11 +980,10 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                 if (['1', '2', '3', '4', '5'].includes(idLeadFilter) && String(fd) !== idLeadFilter) return false;
             }
 
-            // Username & Mutual & Country Filter
             if (usernameFilter === 'HAS_USERNAME' && (!r.username || r.username === '-')) return false;
             if (usernameFilter === 'NO_USERNAME' && r.username && r.username !== '-') return false;
-            if (mutualFilter === 'MUTUAL' && r.mutual_status.toUpperCase() !== 'MUTUAL') return false;
-            if (mutualFilter === 'NON_MUTUAL' && r.mutual_status.toUpperCase() === 'MUTUAL') return false;
+            if (mutualFilter === 'MUTUAL' && r.mutual_status !== 'MUTUAL') return false;
+            if (mutualFilter === 'NON_MUTUAL' && r.mutual_status === 'MUTUAL') return false;
             if (contactCountryFilter !== 'ALL' && r.contact_country_code !== contactCountryFilter) return false;
 
             if (!q) return true;
@@ -937,7 +1197,7 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
         const blob = new Blob([header + body + '\n'], { type: 'text/plain;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
-        const tag = selectedFile === ALL_LATEST_KEY ? 'gabungan_terbaru' : selectedFile.replace(/\.txt$/i, '');
+        const tag = selectedFile === ALL_LATEST_KEY ? 'gabungan_arsip' : selectedFile.replace(/\.txt$/i, '');
         a.href = url;
         a.download = `filtered_${tag}_${filteredRows.length}rows.txt`;
         document.body.appendChild(a);
@@ -945,6 +1205,21 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
     };
+
+    const mergedScopeTitle = useMemo(() => {
+        if (archiveDatePreset === 'TODAY') return t('Gabungkan Arsip Hari Ini', "Merge Today's Archives");
+        if (archiveDatePreset === 'YESTERDAY') return t('Gabungkan Arsip Kemarin', "Merge Yesterday's Archives");
+        if (archiveDatePreset === '3D') return t('Gabungkan Arsip 3 Hari Terakhir', 'Merge Last 3 Days Archives');
+        if (archiveDatePreset === '7D') return t('Gabungkan Arsip 7 Hari Terakhir', 'Merge Last 7 Days Archives');
+        if (archiveDatePreset === 'CUSTOM' && (customDateFrom || customDateTo)) {
+            const label =
+                customDateFrom && customDateTo && customDateFrom === customDateTo
+                    ? customDateFrom
+                    : `${customDateFrom || '...'} - ${customDateTo || '...'}`;
+            return t(`Gabungkan Arsip (${label})`, `Merge Archives (${label})`);
+        }
+        return t('Gabungkan Semua Arsip (100% Tanpa Batas)', 'Merge All Archives (100% Uncapped)');
+    }, [archiveDatePreset, customDateFrom, customDateTo, t]);
 
     return (
         <AuthenticatedLayout
@@ -960,12 +1235,12 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                     {t('Arsip & Sniper TG Extractor (Admin)', 'TG Extractor Sniper & Archives (Admin)')}
                                 </h2>
                                 <span className="px-2 py-0.5 rounded bg-lime-500 text-neutral-950 text-[10px] font-black uppercase tracking-wider">
-                                    AUTO-SAVE STATE
+                                    TURBO CACHE
                                 </span>
                             </div>
                             <p className="text-[11px] font-mono text-neutral-500 dark:text-neutral-400">
-                                storage/app/extractor_archives • {files.length} {t('file', 'files')} • ~{totalAllRowsEstimate}{' '}
-                                {t('total kontak', 'total contacts')}
+                                storage/app/extractor_archives • {files.length} {t('file', 'files')} •{' '}
+                                {totalAllRowsEstimate.toLocaleString()} {t('baris mentah', 'total raw rows')}
                             </p>
                         </div>
                     </div>
@@ -997,13 +1272,13 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
 
             <div className="max-w-[1600px] mx-auto px-3 sm:px-5 py-4 sm:py-5">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                    {/* Left: Folder & Latest Archives Browser */}
+                    {/* Left: Folder, Date Filter & Latest Archives Browser */}
                     {!folderCollapsed && (
                         <div className="lg:col-span-4 xl:col-span-3 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-3.5 space-y-3 h-fit">
                             <div className="flex items-center justify-between gap-2">
                                 <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-neutral-700 dark:text-neutral-200">
                                     <Folder size={15} className="text-lime-500" />
-                                    {t('Arsip Terbaru', 'Latest Archives')}
+                                    {t('Filter Tanggal & Arsip', 'Date Filter & Archives')}
                                 </div>
                                 <select
                                     value={fileSort}
@@ -1017,8 +1292,105 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                 </select>
                             </div>
 
-                            {/* Combined All Latest Archives Card */}
-                            {files.length > 0 && (
+                            {/* Archive Date Filter Presets (Semua, Hari Ini, Kemarin, 3H, 7H, Pilih Tanggal) */}
+                            <div className="rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/80 dark:bg-neutral-950/70 p-2.5 space-y-2">
+                                <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-neutral-500">
+                                    <span className="inline-flex items-center gap-1">
+                                        <Calendar size={12} className="text-lime-500" />
+                                        {t('Tanggal Arsip:', 'Archive Date:')}
+                                    </span>
+                                    <span className="font-mono text-lime-500">
+                                        {dateFilteredFiles.length} {t('file', 'files')}
+                                    </span>
+                                </div>
+
+                                <div className="grid grid-cols-3 gap-1">
+                                    {(
+                                        [
+                                            ['ALL', `${t('Semua', 'All')} (${files.length})`],
+                                            ['TODAY', `${t('Hari Ini', 'Today')} (${archiveDatesBreakdown.todayFiles})`],
+                                            ['YESTERDAY', `${t('Kemarin', 'Yesterday')} (${archiveDatesBreakdown.yesterdayFiles})`],
+                                            ['3D', t('3 Hari', '3 Days')],
+                                            ['7D', t('7 Hari', '7 Days')],
+                                            ['CUSTOM', t('Pilih Tgl', 'Pick Date')],
+                                        ] as [ArchiveDatePreset, string][]
+                                    ).map(([key, label]) => (
+                                        <button
+                                            key={key}
+                                            type="button"
+                                            onClick={() => handleDatePresetChange(key)}
+                                            className={`px-2 py-1.5 rounded text-[10px] font-black transition-all truncate ${
+                                                archiveDatePreset === key
+                                                    ? 'bg-lime-500 text-neutral-950 shadow-sm'
+                                                    : 'bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-300 border border-neutral-200/80 dark:border-neutral-800 hover:border-lime-500/50'
+                                            }`}
+                                        >
+                                            {label}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                {archiveDatePreset === 'CUSTOM' && (
+                                    <div className="space-y-2 pt-1">
+                                        <div className="grid grid-cols-2 gap-1.5">
+                                            <div>
+                                                <label className="block text-[9px] font-bold uppercase text-neutral-400 mb-0.5">
+                                                    {t('Dari Tanggal', 'From Date')}
+                                                </label>
+                                                <input
+                                                    type="date"
+                                                    value={customDateFrom}
+                                                    onChange={(e) =>
+                                                        handleDatePresetChange('CUSTOM', e.target.value, customDateTo || e.target.value)
+                                                    }
+                                                    className="w-full px-2 py-1 rounded bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 text-[10px] font-mono text-neutral-800 dark:text-neutral-200 outline-none"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-[9px] font-bold uppercase text-neutral-400 mb-0.5">
+                                                    {t('Sampai Tanggal', 'To Date')}
+                                                </label>
+                                                <input
+                                                    type="date"
+                                                    value={customDateTo}
+                                                    onChange={(e) =>
+                                                        handleDatePresetChange('CUSTOM', customDateFrom || e.target.value, e.target.value)
+                                                    }
+                                                    className="w-full px-2 py-1 rounded bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 text-[10px] font-mono text-neutral-800 dark:text-neutral-200 outline-none"
+                                                />
+                                            </div>
+                                        </div>
+
+                                        {archiveDatesBreakdown.datesList.length > 0 && (
+                                            <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto pt-0.5">
+                                                {archiveDatesBreakdown.datesList.map((dItem) => {
+                                                    const isExact =
+                                                        customDateFrom === dItem.date && customDateTo === dItem.date;
+                                                    return (
+                                                        <button
+                                                            key={dItem.date}
+                                                            type="button"
+                                                            onClick={() =>
+                                                                handleDatePresetChange('CUSTOM', dItem.date, dItem.date)
+                                                            }
+                                                            className={`px-2 py-0.5 rounded font-mono text-[9px] font-bold border ${
+                                                                isExact
+                                                                    ? 'bg-lime-500 text-neutral-950 border-lime-500'
+                                                                    : 'bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-300 border-neutral-200 dark:border-neutral-800'
+                                                            }`}
+                                                        >
+                                                            {dItem.date} ({dItem.filesCount})
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Combined All Matching Archives Card (100% Uncapped!) */}
+                            {scopedFilesForMerge.length > 0 && (
                                 <button
                                     type="button"
                                     onClick={() => loadArchive(ALL_LATEST_KEY, { resetPage: true })}
@@ -1029,20 +1401,20 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                     }`}
                                 >
                                     <div className="flex items-center justify-between gap-2">
-                                        <div className="flex items-center gap-1.5">
-                                            <Flame size={14} className="text-lime-500" />
-                                            <span className="text-xs font-black text-neutral-900 dark:text-white">
-                                                {t('Gabungan Semua Arsip Terbaru', 'All Latest Archives (Merged)')}
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                            <Flame size={14} className="text-lime-500 flex-shrink-0" />
+                                            <span className="text-xs font-black text-neutral-900 dark:text-white truncate">
+                                                {mergedScopeTitle}
                                             </span>
                                         </div>
-                                        <span className="px-1.5 py-0.5 rounded bg-lime-500 text-neutral-950 font-mono text-[9px] font-black">
-                                            ALL
+                                        <span className="px-1.5 py-0.5 rounded bg-lime-500 text-neutral-950 font-mono text-[9px] font-black flex-shrink-0">
+                                            {scopedFilesForMerge.length} FILE
                                         </span>
                                     </div>
                                     <p className="text-[10px] text-neutral-500 dark:text-neutral-400 mt-1">
                                         {t(
-                                            `Gabung unik dari ${files.length} file terbaru (otomatis hapus duplikat nomor)`,
-                                            `Deduplicated merge across ${files.length} latest files`
+                                            `Gabung penuh ~${scopedRowsEstimate.toLocaleString()} baris tanpa batas 20rb (otomatis hapus duplikat)`,
+                                            `Full uncapped merge across ~${scopedRowsEstimate.toLocaleString()} rows (deduplicated)`
                                         )}
                                     </p>
                                 </button>
@@ -1055,7 +1427,7 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                     type="text"
                                     value={fileSearch}
                                     onChange={(e) => setFileSearch(e.target.value)}
-                                    placeholder={t('Cari user, +kode negara, nama file...', 'Search user, +country, filename...')}
+                                    placeholder={t('Cari user, +kode negara, tanggal, file...', 'Search user, +country, date, file...')}
                                     className="w-full pl-8 pr-3 py-2 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-xs outline-none focus:ring-2 focus:ring-lime-500"
                                 />
                             </div>
@@ -1064,20 +1436,22 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                             <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
                                 <button
                                     type="button"
-                                    onClick={() => setFolderFilter('ALL')}
+                                    onClick={() => handleFolderFilterChange('ALL')}
                                     className={`px-2 py-1 rounded-md text-[10px] font-black uppercase tracking-wider transition-all ${
                                         folderFilter === 'ALL'
                                             ? 'bg-lime-500 text-neutral-950'
                                             : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-lime-400'
                                     }`}
                                 >
-                                    ALL ({files.length})
+                                    ALL ({dateFilteredFiles.length})
                                 </button>
                                 {userFolders.map((uf) => (
                                     <button
                                         key={uf.username}
                                         type="button"
-                                        onClick={() => setFolderFilter(folderFilter === uf.username ? 'ALL' : uf.username)}
+                                        onClick={() =>
+                                            handleFolderFilterChange(folderFilter === uf.username ? 'ALL' : uf.username)
+                                        }
                                         className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold transition-all ${
                                             folderFilter === uf.username
                                                 ? 'bg-lime-500 text-neutral-950'
@@ -1092,11 +1466,11 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                             </div>
 
                             {/* File list */}
-                            <div className="space-y-1.5 max-h-[580px] overflow-y-auto pr-1">
+                            <div className="space-y-1.5 max-h-[520px] overflow-y-auto pr-1">
                                 {filteredFiles.length > 0 ? (
                                     filteredFiles.map((f, idx) => {
                                         const isActive = selectedFile === f.filename;
-                                        const age = formatRelativeAge(f.mtime, t);
+                                        const age = formatRelativeAge(f.captured_ts ?? f.mtime, t);
                                         return (
                                             <div
                                                 key={f.filename}
@@ -1132,7 +1506,7 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                                             <span>{f.captured_at}</span>
                                                             <span>•</span>
                                                             <span className="text-lime-600 dark:text-lime-400 font-bold">
-                                                                {f.row_count} {t('kontak', 'contacts')}
+                                                                {f.row_count.toLocaleString()} {t('kontak', 'contacts')}
                                                             </span>
                                                             <span>•</span>
                                                             <span>{formatBytes(f.size_bytes)}</span>
@@ -1166,7 +1540,7 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                     })
                                 ) : (
                                     <div className="py-10 text-center text-xs text-neutral-500 dark:text-neutral-400">
-                                        {t('Belum ada file arsip extractor.', 'No extractor archive files yet.')}
+                                        {t('Tidak ada file arsip pada filter tanggal ini.', 'No archive files match this date filter.')}
                                     </div>
                                 )}
                             </div>
@@ -1226,7 +1600,7 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                         {gachaTriedCount.toLocaleString()}
                                     </div>
                                     <div className="text-[10px] text-neutral-500 font-mono">
-                                        {gachaSuccessCount} {t('sudah tembus OTP', 'already got OTP')}
+                                        {gachaSuccessCount.toLocaleString()} {t('sudah tembus OTP', 'already got OTP')}
                                     </div>
                                 </button>
 
@@ -1249,7 +1623,7 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                     </div>
                                     <div className="text-xl font-black font-mono text-neutral-900 dark:text-white mt-0.5">
                                         {trackerTgMatchCount.toLocaleString()}{' '}
-                                        <span className="text-xs font-bold text-neutral-400">/ {trackerAnyMatchCount}</span>
+                                        <span className="text-xs font-bold text-neutral-400">/ {trackerAnyMatchCount.toLocaleString()}</span>
                                     </div>
                                     <div className="text-[10px] text-neutral-500 font-mono">
                                         {matchedPrefixes.length} {t('prefix aktif cocok', 'tracked prefixes matched')}
@@ -1270,14 +1644,16 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                 >
                                     <div className="text-[10px] font-black uppercase tracking-wider text-yellow-500 flex items-center gap-1">
                                         <Crown size={12} />
-                                        {t('Akun Premium / Total', 'Premium / Total')}
+                                        {t('Akun Premium / Total Unik', 'Premium / Total Unique')}
                                     </div>
                                     <div className="text-xl font-black font-mono text-neutral-900 dark:text-white mt-0.5">
                                         {premiumCount.toLocaleString()}{' '}
                                         <span className="text-xs font-bold text-neutral-400">/ {rows.length.toLocaleString()}</span>
                                     </div>
                                     <div className="text-[10px] text-neutral-500 font-mono">
-                                        {regularCount.toLocaleString()} {t('akun biasa', 'regular accounts')}
+                                        {rawRowsScanned > rows.length
+                                            ? `${rawRowsScanned.toLocaleString()} ${t('baris sebelum dedup', 'raw rows scanned')}`
+                                            : `${regularCount.toLocaleString()} ${t('akun biasa', 'regular accounts')}`}
                                     </div>
                                 </button>
                             </div>
@@ -1293,14 +1669,14 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                             <span className="text-sm font-black text-neutral-900 dark:text-white truncate">
                                                 {activeMeta
                                                     ? activeMeta.filename === ALL_LATEST_KEY
-                                                        ? t('Gabungan Semua Arsip Terbaru', 'All Latest Archives Merged')
+                                                        ? mergedScopeTitle
                                                         : activeMeta.filename
                                                     : t('Pilih file dari folder', 'Select a file from the folder')}
                                             </span>
                                             {activeMeta && (
                                                 <span className="px-2 py-0.5 rounded bg-lime-500/15 text-lime-600 dark:text-lime-400 font-mono text-[11px] font-black">
                                                     {filteredRows.length.toLocaleString()} / {rows.length.toLocaleString()}{' '}
-                                                    {t('ditampilkan', 'shown')}
+                                                    {t('kontak ditampilkan', 'contacts shown')}
                                                 </span>
                                             )}
                                         </div>
@@ -1354,7 +1730,7 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                                 {copiedKey === 'copy-filtered-phones' ? <Check size={13} /> : <Copy size={13} />}
                                                 {copiedKey === 'copy-filtered-phones'
                                                     ? t('Tersalin!', 'Copied!')
-                                                    : `${t('Salin Nomor', 'Copy Numbers')} (${filteredValidPhones.length})`}
+                                                    : `${t('Salin Nomor', 'Copy Numbers')} (${filteredValidPhones.length.toLocaleString()})`}
                                             </button>
 
                                             <button
@@ -1381,9 +1757,30 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                     )}
                                 </div>
 
+                                {/* Active Filter Clarity Banner so Admin immediately sees when filters narrow X / Total */}
+                                {activeMeta && activeFilterCount > 0 && (
+                                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-xs">
+                                        <span className="inline-flex items-center gap-1.5 font-bold text-amber-600 dark:text-amber-400">
+                                            <Filter size={13} />
+                                            {t(
+                                                `Filter aktif (${activeFilterCount} kriteria) menyaring ${filteredRows.length.toLocaleString()} dari ${rows.length.toLocaleString()} total kontak.`,
+                                                `Active filters (${activeFilterCount}) showing ${filteredRows.length.toLocaleString()} of ${rows.length.toLocaleString()} total contacts.`
+                                            )}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={resetAllSniperFilters}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-500 text-neutral-950 font-black text-[11px] hover:bg-amber-400 transition-colors"
+                                        >
+                                            <RotateCcw size={11} />
+                                            {t(`Tampilkan Semua (${rows.length.toLocaleString()})`, `Show All (${rows.length.toLocaleString()})`)}
+                                        </button>
+                                    </div>
+                                )}
+
                                 {/* Sniper Quick Presets */}
                                 {activeMeta && (
-                                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                                         <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-neutral-400 mr-1">
                                             <Target size={12} className="text-lime-500" />
                                             Preset:
@@ -1420,16 +1817,6 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                             <Crown size={11} />
                                             <span>{t('Premium + Fresh', 'Premium + Fresh')}</span>
                                         </button>
-                                        {activeFilterCount > 0 && (
-                                            <button
-                                                type="button"
-                                                onClick={resetAllSniperFilters}
-                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-black bg-red-500/15 text-red-500 hover:bg-red-500 hover:text-white transition-colors"
-                                            >
-                                                <RotateCcw size={11} />
-                                                {t('Reset Filter', 'Reset Filters')} ({activeFilterCount})
-                                            </button>
-                                        )}
                                     </div>
                                 )}
 
@@ -1547,7 +1934,7 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                                             : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300'
                                                     }`}
                                                 >
-                                                    {dd.digits}D ({dd.count})
+                                                    {dd.digits}D ({dd.count.toLocaleString()})
                                                 </button>
                                             );
                                         })}
@@ -1597,7 +1984,6 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                         </div>
 
                                         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                                            {/* Prefix Tracker Filter */}
                                             <select
                                                 value={trackerFilter}
                                                 onChange={(e) => {
@@ -1613,7 +1999,6 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                                 <option value="NO_MATCH">{t('Tidak Ada di Tracker', 'Not in Tracker')}</option>
                                             </select>
 
-                                            {/* Gacha V3RNET Filter */}
                                             <select
                                                 value={gachaFilter}
                                                 onChange={(e) => {
@@ -1630,7 +2015,6 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                                 <option value="ANY_TOUCHED">{t('Semua Pernah Gacha', 'Any Gacha History')}</option>
                                             </select>
 
-                                            {/* Last Seen Filter */}
                                             <select
                                                 value={lastSeenFilter}
                                                 onChange={(e) => {
@@ -1648,7 +2032,6 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                                 <option value="ONLINE">Online</option>
                                             </select>
 
-                                            {/* ID Digit Filter */}
                                             <select
                                                 value={digitFilter}
                                                 onChange={(e) => {
@@ -1658,16 +2041,15 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                                 className="px-2.5 py-1.5 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[11px] font-bold text-neutral-700 dark:text-neutral-200 outline-none"
                                             >
                                                 <option value="ALL">{t('Digit ID: Semua', 'ID Digits: All')}</option>
-                                                <option value="LE_7">{t('≤ 7 Digit (Ultra Tua)', '≤ 7 Digits (Ultra Old)')}</option>
-                                                <option value="LE_8">{t('≤ 8 Digit (Akun Tua)', '≤ 8 Digits (Old)')}</option>
-                                                <option value="LE_9">{t('≤ 9 Digit', '≤ 9 Digits')}</option>
+                                                <option value="LE_7">{t('<= 7 Digit (Ultra Tua)', '<= 7 Digits (Ultra Old)')}</option>
+                                                <option value="LE_8">{t('<= 8 Digit (Akun Tua)', '<= 8 Digits (Old)')}</option>
+                                                <option value="LE_9">{t('<= 9 Digit', '<= 9 Digits')}</option>
                                                 <option value="EXACT_7">{t('Tepat 7 Digit', 'Exact 7 Digits')}</option>
                                                 <option value="EXACT_8">{t('Tepat 8 Digit', 'Exact 8 Digits')}</option>
                                                 <option value="EXACT_9">{t('Tepat 9 Digit', 'Exact 9 Digits')}</option>
                                                 <option value="EXACT_10">{t('Tepat 10 Digit', 'Exact 10 Digits')}</option>
                                             </select>
 
-                                            {/* ID First Digit Filter */}
                                             <select
                                                 value={idLeadFilter}
                                                 onChange={(e) => {
@@ -1687,7 +2069,6 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                                 <option value="6_PLUS">{t('ID Awal 6 - 9', 'ID Starts 6 - 9')}</option>
                                             </select>
 
-                                            {/* Contact Country / Tier / Username Quick Filter */}
                                             <select
                                                 value={contactCountryFilter}
                                                 onChange={(e) => {
@@ -1701,7 +2082,7 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                                 </option>
                                                 {contactCountries.map((cc) => (
                                                     <option key={cc.code} value={cc.code}>
-                                                        +{cc.code} ({cc.count})
+                                                        +{cc.code} ({cc.count.toLocaleString()})
                                                     </option>
                                                 ))}
                                             </select>
@@ -1785,7 +2166,7 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                             {loadingView ? (
                                 <div className="py-16 flex items-center justify-center gap-2 text-xs font-bold text-neutral-500">
                                     <Loader2 size={16} className="animate-spin text-lime-500" />
-                                    {t('Memuat arsip & mencocokkan Prefix Tracker + Gacha DB...', 'Loading archive & matching Prefix Tracker + Gacha DB...')}
+                                    {t('Memuat & mencocokkan arsip (Turbo Cache)...', 'Loading & matching archives (Turbo Cache)...')}
                                 </div>
                             ) : viewError ? (
                                 <div className="py-14 text-center text-xs font-bold text-red-400">{viewError}</div>
@@ -1868,7 +2249,7 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                                                             {tm.has_telegram ? (
                                                                                 <span>• TG {tm.telegram_hits}h</span>
                                                                             ) : (
-                                                                                <span>• {tm.services[0] || ' Hit'} ({tm.total_hits})</span>
+                                                                                <span>• {tm.services[0] || 'Hit'} ({tm.total_hits})</span>
                                                                             )}
                                                                         </button>
                                                                         <span className="text-[10px] text-neutral-400 truncate max-w-[140px]">
@@ -1879,7 +2260,7 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                                                     selectedFile === ALL_LATEST_KEY &&
                                                                     row.source_user && (
                                                                         <div className="text-[9px] font-mono text-neutral-400 mt-0.5">
-                                                                            src: {row.source_user}
+                                                                            {row.source_user} • {(row.source_captured_at || '').slice(0, 10)}
                                                                         </div>
                                                                     )
                                                                 )}
@@ -2094,8 +2475,8 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                                 <div className="py-16 text-center text-xs text-neutral-500 dark:text-neutral-400">
                                     {rows.length > 0
                                         ? t(
-                                              'Tidak ada kontak yang cocok dengan filter sniper saat ini. Klik Reset Filter untuk melihat semua.',
-                                              'No contacts match the current sniper filters. Click Reset Filters to see all.'
+                                              'Tidak ada kontak yang cocok dengan filter sniper saat ini. Klik Tampilkan Semua di atas untuk reset filter.',
+                                              'No contacts match the current sniper filters. Click Show All above to reset filters.'
                                           )
                                         : t('Tidak ada data untuk ditampilkan.', 'No data to display.')}
                                 </div>
