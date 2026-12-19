@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePage } from '@inertiajs/react';
+import { syncRealtimeChannelToNavStore } from './realtimeNav';
 
 export type RealtimeChannel =
     | 'monitoring'
@@ -109,6 +110,7 @@ export function useRealtimeStream<T = any>({
                 setStatus('live');
                 try {
                     const parsed = JSON.parse(ev.data);
+                    syncRealtimeChannelToNavStore(channel, parsed);
                     onMessageRef.current(parsed);
                 } catch {
                     // Ignore malformed frame

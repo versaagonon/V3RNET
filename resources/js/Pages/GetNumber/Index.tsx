@@ -4,6 +4,7 @@ import { Head, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import { useLang } from '@/lib/i18n';
 import { useRealtimeStream } from '@/lib/useRealtimeStream';
+import { classifyGachaErrorReason, recordClientGachaProbe } from '@/lib/gachaArchiveSync';
 import FloatingToastStack, { FloatingToastItem } from '@/Components/FloatingToast';
 import {
     AlertCircle,
@@ -214,6 +215,16 @@ export default function GetNumberIndex() {
 
     const [inputMode, setInputMode] = useState<'single' | 'bulk'>('single');
     const [rangeInput, setRangeInput] = useState<string>(prefillRange || '');
+    const actorUsername = String(
+        pageProps?.auth?.user?.username || pageProps?.auth?.user?.name || ''
+    ).trim() || null;
+
+    useEffect(() => {
+        if (prefillRange) {
+            setInputMode('single');
+            setRangeInput(prefillRange);
+        }
+    }, [prefillRange]);
     const [bulkInput, setBulkInput] = useState<string>('');
     const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
     const [provisioning, setProvisioning] = useState<boolean>(false);
@@ -600,6 +611,18 @@ export default function GetNumberIndex() {
                 const savedItem = resp.data?.queue_item as ProvisionedNumber | undefined;
                 if (resp.data?.ok && resp.data?.data) {
                     if (savedItem) {
+                        const reqDigits = cleanRange.replace(/\D+/g, '');
+                        const gotDigits = String(savedItem.full_number || savedItem.number || '').replace(/\D+/g, '');
+                        if (!/x/i.test(cleanRange) && reqDigits.length >= 8) {
+                            if (gotDigits && gotDigits !== reqDigits) {
+                                recordClientGachaProbe(cleanRange, 'out_of_stock', actorUsername);
+                                recordClientGachaProbe(gotDigits, 'pending', actorUsername);
+                            } else {
+                                recordClientGachaProbe(cleanRange, 'pending', actorUsername);
+                            }
+                        } else if (gotDigits.length >= 8) {
+                            recordClientGachaProbe(gotDigits, 'pending', actorUsername);
+                        }
                         setQueue((prev) => [savedItem, ...prev.filter((x) => x.id !== savedItem.id)]);
                         pushToast({
                             type: 'success',
@@ -616,6 +639,9 @@ export default function GetNumberIndex() {
                 if (attempt < maxAttempts && isRateLimitResponse(apiStatus, msg)) {
                     await new Promise((r) => setTimeout(r, 2000 * attempt));
                     continue;
+                }
+                if (![429, 502, 503, 504].includes(apiStatus) && !isRateLimitResponse(apiStatus, msg)) {
+                    recordClientGachaProbe(cleanRange, classifyGachaErrorReason(msg), actorUsername);
                 }
                 if (inputMode === 'single') setProvError(msg);
                 pushToast({
@@ -635,6 +661,9 @@ export default function GetNumberIndex() {
                 if (attempt < maxAttempts && isRateLimitResponse(httpStatus, msg)) {
                     await new Promise((r) => setTimeout(r, 2000 * attempt));
                     continue;
+                }
+                if (httpStatus > 0 && ![429, 502, 503, 504].includes(httpStatus) && !isRateLimitResponse(httpStatus, msg)) {
+                    recordClientGachaProbe(cleanRange, classifyGachaErrorReason(msg), actorUsername);
                 }
                 if (inputMode === 'single') setProvError(msg);
                 pushToast({

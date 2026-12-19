@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\PrefixTrackerEntry;
 use App\Models\UserNumber;
 use App\Models\UserOtp;
+use App\Support\GachaProbeLedger;
+use App\Support\RealtimeBridge;
 use App\Support\UserTimezone;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -780,7 +782,7 @@ class ExtractorController extends Controller
     /**
      * Ultra-fast cached metadata listing across 100s of archive files (~1ms after initial index).
      */
-    private function listAllArchiveFilesMeta(string $displayTz = UserTimezone::DEFAULT_TZ): array
+    public function listAllArchiveFilesMeta(string $displayTz = UserTimezone::DEFAULT_TZ): array
     {
         $dir = $this->archiveBaseDir();
         if (!File::isDirectory($dir)) {
@@ -1046,6 +1048,47 @@ class ExtractorController extends Controller
                         $tuple[0] = 1; // tried
                     }
                     $result[$d] = $tuple;
+                }
+
+                // Backfill historical exact-phone range_used requests where wildcard substituted another number
+                $exactRanges = DB::table('user_numbers')
+                    ->leftJoin('users', 'users.id', '=', 'user_numbers.user_id')
+                    ->whereRaw("user_numbers.range_used NOT LIKE '%X%' AND user_numbers.range_used NOT LIKE '%x%' AND LENGTH(user_numbers.range_used) >= 8")
+                    ->selectRaw("
+                        user_numbers.range_used as raw_range,
+                        COUNT(*) as cnt,
+                        MAX(COALESCE(user_numbers.requested_at, user_numbers.created_at)) as last_at,
+                        MAX(COALESCE(users.username, users.name)) as last_user
+                    ")
+                    ->groupBy('user_numbers.range_used')
+                    ->get();
+
+                foreach ($exactRanges as $er) {
+                    $d = preg_replace('/\D+/', '', (string) $er->raw_range) ?? '';
+                    if (strlen($d) < 8 || isset($result[$d])) {
+                        continue;
+                    }
+                    $lastAt = $er->last_at ? substr((string) $er->last_at, 0, 16) : null;
+                    $who = trim((string) ($er->last_user ?? '')) ?: null;
+                    $result[$d] = [4, max(1, (int) $er->cnt), 0, 0, $lastAt, $who, 'out_of_stock'];
+                }
+
+                // Merge failed Gacha probes (Invalid Range / Out of stock / Route Unavailable) so they NEVER stay FRESH!
+                $probes = GachaProbeLedger::readAllMap();
+                foreach ($probes as $d => $probe) {
+                    if (! isset($result[$d])) {
+                        $result[$d] = [
+                            4, // 4 = invalid / out_of_stock (tried & rejected by upstream)
+                            max(1, (int) $probe['cnt']),
+                            0,
+                            0,
+                            $probe['last_at'],
+                            $probe['last_user'],
+                            $probe['result'],
+                        ];
+                    } else {
+                        $result[$d][1] = max((int) $result[$d][1], (int) $probe['cnt']);
+                    }
                 }
             } catch (\Throwable $err) {
                 Log::warning('Extractor archive fast gacha map warning: ' . $err->getMessage());
@@ -1446,6 +1489,7 @@ class ExtractorController extends Controller
         }
 
         @unlink($fullPath);
+        RealtimeBridge::notify('nav_refresh', ['scope' => 'archives']);
 
         return response()->json([
             'ok' => true,

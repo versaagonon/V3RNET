@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\UserNumber;
 use App\Models\UserOtp;
+use App\Support\GachaProbeLedger;
 use Carbon\Carbon;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Support\Facades\Cache;
@@ -273,6 +274,9 @@ class ZenexApiService
             return $this->provisionNumber($cleanRange, $isNational, $removePlus);
         }
 
+        $targetDigits = preg_replace('/\D+/', '', $cleanRange) ?? '';
+        $isExactPhoneTarget = ! str_contains(strtoupper($cleanRange), 'X') && strlen($targetDigits) >= 8;
+
         $res = $this->provisionWithSmartWildcard($cleanRange, $isNational, $removePlus);
 
         if ($res['ok'] && !empty($res['data'])) {
@@ -296,10 +300,39 @@ class ZenexApiService
                 'requested_at' => now(),
             ]);
 
+            if ($isExactPhoneTarget && $digits !== '' && $digits !== $targetDigits) {
+                GachaProbeLedger::record(
+                    $targetDigits,
+                    $userId,
+                    'out_of_stock',
+                    'Target exact number unavailable (wildcard fallback provisioned another number)'
+                );
+            } else {
+                Cache::forget('v3r_ext_global_gacha_v2');
+            }
+
             $res['queue_item'] = $this->formatUserNumber($record, []);
         } else {
-            // Do NOT persist Out of stock / Invalid Range / Route Unavailable into the queue log;
-            // the frontend displays a floating notification popup instead.
+            // Do NOT persist Out of stock / Invalid Range / Route Unavailable into the live OTP queue log;
+            // HOWEVER, DO record exact phone-number probes into GachaProbeLedger so Extractor Archives marks them as Already Gacha'd!
+            if (
+                $isExactPhoneTarget &&
+                ! GachaProbeLedger::isTransientOrRateLimit(
+                    (int) ($res['status'] ?? 0),
+                    (string) ($res['message'] ?? '')
+                )
+            ) {
+                $reasonKind = GachaProbeLedger::classifyFailureReason((string) ($res['message'] ?? ''));
+                GachaProbeLedger::record(
+                    $targetDigits,
+                    $userId,
+                    $reasonKind,
+                    (string) ($res['message'] ?? '')
+                );
+                $res['probed_digits'] = $targetDigits;
+                $res['probed_reason'] = $reasonKind;
+            }
+
             $res['skip_queue'] = true;
             $res['range_used'] = $cleanRange;
         }

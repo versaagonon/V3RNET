@@ -5,6 +5,12 @@ import axios from 'axios';
 import { useLang } from '@/lib/i18n';
 import { DEFAULT_USER_TIMEZONE, getStoredClientTimezone } from '@/lib/timezone';
 import {
+    ClientGachaProbeOverlay,
+    getAllClientGachaProbes,
+    getClientGachaProbe,
+} from '@/lib/gachaArchiveSync';
+import {
+    AlertCircle,
     Calendar,
     Check,
     ChevronLeft,
@@ -76,7 +82,8 @@ interface MatchedPrefixSummary {
 }
 
 interface GachaHistoryInfo {
-    status: 'never' | 'tried' | 'pending' | 'success';
+    status: 'never' | 'tried' | 'pending' | 'success' | 'invalid_stock';
+    reason?: 'out_of_stock' | 'invalid' | string | null;
     count: number;
     success_count: number;
     pending_count: number;
@@ -122,7 +129,14 @@ interface CachedViewPayload {
 type ArchiveDatePreset = 'ALL' | 'TODAY' | 'YESTERDAY' | '3D' | '7D' | 'CUSTOM';
 type FileSortOption = 'newest' | 'most_rows' | 'country' | 'username';
 type TierFilter = 'ALL' | 'PREMIUM' | 'REGULAR';
-type GachaFilter = 'ALL' | 'FRESH' | 'TRIED_NO_OTP' | 'OTP_SUCCESS' | 'ANY_TOUCHED' | 'NOT_COPIED_ADMIN';
+type GachaFilter =
+    | 'ALL'
+    | 'FRESH'
+    | 'TRIED_NO_OTP'
+    | 'INVALID_STOCK'
+    | 'OTP_SUCCESS'
+    | 'ANY_TOUCHED'
+    | 'NOT_COPIED_ADMIN';
 type TrackerFilter = 'ALL' | 'TG_MATCH' | 'ANY_MATCH' | 'LIVE_MATCH' | 'NO_MATCH';
 type LastSeenFilter = 'ALL' | 'LONG_TIME_AGO' | 'INACTIVE_ALL' | 'WITHIN_MONTH' | 'WITHIN_WEEK' | 'RECENTLY' | 'ONLINE';
 type DigitFilter = 'ALL' | 'LE_7' | 'LE_8' | 'LE_9' | 'EXACT_5' | 'EXACT_6' | 'EXACT_7' | 'EXACT_8' | 'EXACT_9' | 'EXACT_10';
@@ -305,6 +319,7 @@ function unpackArchiveApiResponse(data: any): ArchiveRow[] {
         const uid = String(r[1] ?? '-');
         const numericId = isAllAsciiDigits(uid);
         const phone = String(r[2] ?? '-');
+        const phoneDigits = phone !== '-' ? extractPhoneDigitsFast(phone) : '';
         const flags = Number(r[5] || 0);
         const src = sources[Number(r[8])] || ['', '', ''];
         const pIdx = Number(r[9]);
@@ -315,7 +330,15 @@ function unpackArchiveApiResponse(data: any): ArchiveRow[] {
         if (Array.isArray(gRaw)) {
             const stCode = Number(gRaw[0]);
             gacha = {
-                status: stCode === 3 ? 'success' : stCode === 2 ? 'pending' : 'tried',
+                status:
+                    stCode === 3
+                        ? 'success'
+                        : stCode === 2
+                        ? 'pending'
+                        : stCode === 4
+                        ? 'invalid_stock'
+                        : 'tried',
+                reason: stCode === 4 && gRaw[6] ? String(gRaw[6]) : null,
                 count: Number(gRaw[1] || 1),
                 success_count: Number(gRaw[2] || 0),
                 pending_count: Number(gRaw[3] || 0),
@@ -324,13 +347,28 @@ function unpackArchiveApiResponse(data: any): ArchiveRow[] {
             };
         }
 
+        const localProbe = phoneDigits ? getClientGachaProbe(phoneDigits) : undefined;
+        if (localProbe && gacha.status !== 'success') {
+            if (gacha.status === 'never' || (localProbe.status === 'pending' && gacha.status !== 'pending')) {
+                gacha = {
+                    status: localProbe.status,
+                    reason: localProbe.reason,
+                    count: Math.max(gacha.count, localProbe.attempts),
+                    success_count: 0,
+                    pending_count: localProbe.status === 'pending' ? 1 : 0,
+                    last_at: localProbe.last_at,
+                    last_user: localProbe.last_user || gacha.last_user,
+                };
+            }
+        }
+
         out[i] = {
             no: Number(r[0] || i + 1),
             user_id: uid,
             id_digits: numericId ? uid.length : 0,
             id_first_digit: numericId ? uid.charCodeAt(0) - 48 : 0,
             phone,
-            phone_digits: phone !== '-' ? extractPhoneDigitsFast(phone) : '',
+            phone_digits: phoneDigits,
             contact_country_code: String(r[6] ?? '-'),
             username: String(r[3] ?? '-'),
             last_seen: String(r[4] ?? 'Long time ago'),
@@ -346,6 +384,59 @@ function unpackArchiveApiResponse(data: any): ArchiveRow[] {
     }
 
     return out;
+}
+
+function applyClientGachaProbesToPayload(
+    payload: CachedViewPayload,
+    probesMap: Map<string, ClientGachaProbeOverlay>
+): CachedViewPayload {
+    if (probesMap.size === 0 || payload.rows.length === 0) return payload;
+    let mutated = false;
+    let fresh = 0;
+    let tried = 0;
+    let succ = 0;
+
+    const nextRows = payload.rows.map((row) => {
+        let r = row;
+        const ov = row.phone_digits ? probesMap.get(row.phone_digits) : undefined;
+        if (ov && row.gacha.status !== 'success') {
+            const needsPatch =
+                row.gacha.status === 'never' ||
+                (ov.status === 'pending' && row.gacha.status !== 'pending') ||
+                ov.attempts > row.gacha.count;
+            if (needsPatch) {
+                mutated = true;
+                r = {
+                    ...row,
+                    gacha: {
+                        status: ov.status,
+                        reason: ov.reason,
+                        count: Math.max(row.gacha.count, ov.attempts),
+                        success_count: row.gacha.success_count,
+                        pending_count: ov.status === 'pending' ? Math.max(1, row.gacha.pending_count) : row.gacha.pending_count,
+                        last_at: ov.last_at,
+                        last_user: ov.last_user || row.gacha.last_user,
+                    },
+                };
+            }
+        }
+        if (r.gacha.status === 'never') {
+            fresh++;
+        } else {
+            tried++;
+            if (r.gacha.status === 'success') succ++;
+        }
+        return r;
+    });
+
+    if (!mutated) return payload;
+    return {
+        ...payload,
+        rows: nextRows,
+        freshCount: fresh,
+        gachaTriedCount: tried,
+        gachaSuccessCount: succ,
+    };
 }
 
 function formatBytes(bytes: number): string {
@@ -627,7 +718,11 @@ export default function ExtractorArchives({
 
         const cached = spaArchiveCache.get(cacheKey);
         if (cached && !opts.forceNetwork) {
-            applyPayloadToState(cached);
+            const syncedCached = applyClientGachaProbesToPayload(cached, getAllClientGachaProbes());
+            if (syncedCached !== cached) {
+                spaArchiveCache.set(cacheKey, syncedCached);
+            }
+            applyPayloadToState(syncedCached);
             setViewError('');
             if (!opts.silentBackground) {
                 return;
@@ -686,9 +781,54 @@ export default function ExtractorArchives({
     };
 
     useEffect(() => {
+        const syncProbes = () => {
+            const probes = getAllClientGachaProbes();
+            if (probes.size === 0) return;
+            for (const [k, v] of Array.from(spaArchiveCache.entries())) {
+                const patched = applyClientGachaProbesToPayload(v, probes);
+                if (patched !== v) {
+                    spaArchiveCache.set(k, patched);
+                }
+            }
+            setRows((prevRows) => {
+                if (prevRows.length === 0) return prevRows;
+                const dummy: CachedViewPayload = {
+                    meta: activeMeta,
+                    rows: prevRows,
+                    rawRowsScanned,
+                    premiumCount,
+                    regularCount,
+                    freshCount,
+                    gachaTriedCount,
+                    gachaSuccessCount,
+                    trackerTgMatchCount,
+                    trackerAnyMatchCount,
+                    matchedPrefixes,
+                    fetchedAt: Date.now(),
+                };
+                const patched = applyClientGachaProbesToPayload(dummy, probes);
+                if (patched === dummy) return prevRows;
+                setFreshCount(patched.freshCount);
+                setGachaTriedCount(patched.gachaTriedCount);
+                setGachaSuccessCount(patched.gachaSuccessCount);
+                return patched.rows;
+            });
+        };
+
+        syncProbes();
+        window.addEventListener('v3rnet:gacha-probe-recorded', syncProbes);
+        return () => window.removeEventListener('v3rnet:gacha-probe-recorded', syncProbes);
+    }, []);
+
+    useEffect(() => {
         if (!initialTarget) return;
         if (spaArchiveCache.has(initialCacheKey)) {
-            applyPayloadToState(spaArchiveCache.get(initialCacheKey)!);
+            const synced = applyClientGachaProbesToPayload(
+                spaArchiveCache.get(initialCacheKey)!,
+                getAllClientGachaProbes()
+            );
+            spaArchiveCache.set(initialCacheKey, synced);
+            applyPayloadToState(synced);
             loadArchive(initialTarget, { resetPage: false, forceNetwork: true, silentBackground: true });
         } else {
             loadArchive(initialTarget, { resetPage: false, forceNetwork: true });
@@ -932,7 +1072,15 @@ export default function ExtractorArchives({
 
             const gStatus = r.gacha?.status || 'never';
             if (gachaFilter === 'FRESH' && gStatus !== 'never') return false;
-            if (gachaFilter === 'TRIED_NO_OTP' && gStatus !== 'tried' && gStatus !== 'pending') return false;
+            if (
+                gachaFilter === 'TRIED_NO_OTP' &&
+                gStatus !== 'tried' &&
+                gStatus !== 'pending' &&
+                gStatus !== 'invalid_stock'
+            ) {
+                return false;
+            }
+            if (gachaFilter === 'INVALID_STOCK' && gStatus !== 'invalid_stock') return false;
             if (gachaFilter === 'OTP_SUCCESS' && gStatus !== 'success') return false;
             if (gachaFilter === 'ANY_TOUCHED' && gStatus === 'never') return false;
             if (gachaFilter === 'NOT_COPIED_ADMIN' && r.phone_digits && copiedPhones.has(r.phone_digits)) return false;
@@ -1587,7 +1735,10 @@ export default function ExtractorArchives({
                                         setPage(1);
                                     }}
                                     className={`text-left rounded-xl border p-3 transition-all ${
-                                        gachaFilter === 'ANY_TOUCHED' || gachaFilter === 'OTP_SUCCESS' || gachaFilter === 'TRIED_NO_OTP'
+                                        gachaFilter === 'ANY_TOUCHED' ||
+                                        gachaFilter === 'OTP_SUCCESS' ||
+                                        gachaFilter === 'TRIED_NO_OTP' ||
+                                        gachaFilter === 'INVALID_STOCK'
                                             ? 'border-amber-500 bg-amber-500/15'
                                             : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 hover:border-amber-500/50'
                                     }`}
@@ -2011,6 +2162,7 @@ export default function ExtractorArchives({
                                                 <option value="FRESH">{t('Fresh (Belum Pernah Gacha)', 'Fresh (Never Gacha)')}</option>
                                                 <option value="NOT_COPIED_ADMIN">{t('Belum Disalin Admin', 'Not Copied by Admin')}</option>
                                                 <option value="TRIED_NO_OTP">{t('Pernah Gacha (Belum OTP)', 'Tried (No OTP Yet)')}</option>
+                                                <option value="INVALID_STOCK">{t('Pernah Gacha (Invalid / Out of Stock)', 'Tried (Invalid / Out of Stock)')}</option>
                                                 <option value="OTP_SUCCESS">{t('Sudah Pernah Tembus OTP', 'Already Got OTP')}</option>
                                                 <option value="ANY_TOUCHED">{t('Semua Pernah Gacha', 'Any Gacha History')}</option>
                                             </select>
@@ -2293,6 +2445,20 @@ export default function ExtractorArchives({
                                                                         {row.gacha.last_user && (
                                                                             <div className="text-[9px] font-mono text-neutral-400 mt-0.5">
                                                                                 by {row.gacha.last_user}
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
+                                                                ) : gStatus === 'invalid_stock' ? (
+                                                                    <div>
+                                                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-500 dark:text-rose-400 border border-rose-500/30 font-mono text-[10px] font-black">
+                                                                            <AlertCircle size={10} />
+                                                                            {row.gacha.reason === 'out_of_stock'
+                                                                                ? `${t('PERNAH GACHA • STOK KOSONG', 'TRIED • OUT OF STOCK')} (${row.gacha.count}x)`
+                                                                                : `${t('PERNAH GACHA • INVALID', 'TRIED • INVALID')} (${row.gacha.count}x)`}
+                                                                        </span>
+                                                                        {(row.gacha.last_user || row.gacha.last_at) && (
+                                                                            <div className="text-[9px] font-mono text-neutral-400 mt-0.5">
+                                                                                {row.gacha.last_user || '-'} • {row.gacha.last_at || ''}
                                                                             </div>
                                                                         )}
                                                                     </div>

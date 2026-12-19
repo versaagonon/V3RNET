@@ -2,9 +2,13 @@ import '../css/app.css';
 import './bootstrap';
 import { Component, ErrorInfo, ReactNode } from 'react';
 import { initPwaEngine } from './lib/pwa';
+import {
+    installInstantInertiaRouter,
+    registerPageGlob,
+    resolveCachedPageComponent,
+} from './lib/realtimeNav';
 
 import { createInertiaApp } from '@inertiajs/react';
-import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 import { createRoot } from 'react-dom/client';
 
 initPwaEngine();
@@ -64,12 +68,13 @@ class RootErrorBoundary extends Component<
 }
 
 const pages = import.meta.glob('./Pages/**/*.tsx');
+registerPageGlob(pages);
 
 createInertiaApp({
     title: (title) => `${title} - ${appName}`,
     resolve: async (name) => {
         try {
-            const mod = await resolvePageComponent(`./Pages/${name}.tsx`, pages);
+            const mod = await resolveCachedPageComponent(name);
             try {
                 sessionStorage.removeItem('v3rnet_chunk_reload');
             } catch {
@@ -91,6 +96,7 @@ createInertiaApp({
         }
     },
     setup({ el, App, props }) {
+        installInstantInertiaRouter(props.initialPage);
         const root = createRoot(el);
 
         root.render(

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use App\Models\UserNumber;
 use App\Models\UserOtp;
+use App\Support\RealtimeBridge;
 use App\Support\SiteSettings;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -17,7 +18,7 @@ use Inertia\Inertia;
 
 class UserController extends Controller
 {
-    public function index()
+    public static function buildAdminUsersPayload(int $excludeUserId): array
     {
         $websiteUsersQuery = User::where('is_admin', false);
 
@@ -44,7 +45,7 @@ class UserController extends Controller
                 ->orWhere('created_at', '>=', $todayStartUtc);
         })->count();
 
-        $users = User::where('id', '!=', auth()->id())
+        $users = User::where('id', '!=', $excludeUserId)
             ->select(['id', 'name', 'username', 'email', 'phone_number', 'avatar_path', 'is_admin', 'role', 'expired_at', 'is_banned', 'banned_at', 'ban_reason', 'created_at'])
             ->withCount([
                 'numbers as total_requests_count',
@@ -57,7 +58,7 @@ class UserController extends Controller
             ->latest('id')
             ->get();
 
-        return Inertia::render('Users/Index', [
+        return [
             'users' => $users,
             'stats' => [
                 'total_users' => $totalUsers,
@@ -69,7 +70,12 @@ class UserController extends Controller
                 'today_success' => $todaySuccess,
                 'today_otps' => $todayOtps,
             ],
-        ]);
+        ];
+    }
+
+    public function index()
+    {
+        return Inertia::render('Users/Index', self::buildAdminUsersPayload((int) auth()->id()));
     }
 
     public function store(Request $request)
@@ -102,6 +108,7 @@ class UserController extends Controller
         ]);
         $user->is_admin = false;
         $user->save();
+        RealtimeBridge::notify('nav_refresh', ['scope' => 'users']);
 
         return redirect()->back()->with('success', 'User created successfully');
     }
@@ -178,6 +185,7 @@ class UserController extends Controller
         if ($shouldRevokeSessions) {
             DB::table('sessions')->where('user_id', $user->id)->delete();
         }
+        RealtimeBridge::notify('nav_refresh', ['scope' => 'users', 'uid' => (int) $user->id]);
 
         return redirect()->back()->with('success', 'User updated successfully');
     }
@@ -190,6 +198,7 @@ class UserController extends Controller
 
         DB::table('sessions')->where('user_id', $user->id)->delete();
         $user->delete();
+        RealtimeBridge::notify('nav_refresh', ['scope' => 'users']);
         return redirect()->back()->with('success', 'User deleted successfully');
     }
 
@@ -329,6 +338,7 @@ class UserController extends Controller
             $validated['community_url'],
             $validated['admin_username']
         );
+        RealtimeBridge::notify('nav_refresh', ['scope' => 'site_links']);
 
         return back();
     }

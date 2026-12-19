@@ -3,6 +3,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import { useLang } from '@/lib/i18n';
+import { patchExtractorJobInNavStore } from '@/lib/realtimeNav';
 import {
     AlertTriangle,
     Check,
@@ -122,6 +123,49 @@ export default function ExtractorIndex() {
             setCopiedKey((prev) => (prev === key ? '' : prev));
         }, 1600);
     };
+
+    // Keep Instant-Nav RAM Store synchronized with active Extractor job state across 0ms tab switches
+    useEffect(() => {
+        if (step === 'phone' && rows.length === 0 && !phone) {
+            patchExtractorJobInNavStore(null);
+            return;
+        }
+        patchExtractorJobInNavStore({
+            job_id: pageProps.initialJob?.job_id || 'active',
+            phone,
+            step,
+            account,
+            scrape,
+            rows,
+        });
+    }, [step, phone, account, scrape, rows]);
+
+    // Non-blocking background check on mount if entered via 0ms Instant Nav while a server job was active
+    useEffect(() => {
+        if (pageProps.initialJob) return;
+        let alive = true;
+        axios
+            .get(route('v3rnet.api.extractor.status'), { params: { after: 0 } })
+            .then((resp) => {
+                if (!alive || !resp.data?.active || !resp.data?.job) return;
+                const job = resp.data.job as ExtractorJobState;
+                setStep((job.step as any) || 'scraping');
+                if (job.phone) setPhone(job.phone);
+                if (job.account) setAccount(job.account);
+                if (job.scrape) setScrape(job.scrape);
+                if (Array.isArray(job.rows) && job.rows.length > 0) {
+                    seenRowKeysRef.current = new Set(
+                        job.rows.map((r) => `${r.user_id || ''}|${r.digits || r.phone || ''}`)
+                    );
+                    lastRowNoRef.current = job.rows[job.rows.length - 1].no;
+                    setRows(job.rows);
+                }
+            })
+            .catch(() => {});
+        return () => {
+            alive = false;
+        };
+    }, []);
 
     // Real-time incremental polling while scraping is active (overlap-safe & strictly deduplicated)
     useEffect(() => {

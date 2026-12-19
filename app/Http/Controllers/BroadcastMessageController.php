@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\BroadcastMessage;
 use App\Models\BroadcastMessageRead;
 use App\Models\User;
+use App\Support\RealtimeBridge;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -79,7 +80,7 @@ class BroadcastMessageController extends Controller
         }
     }
 
-    public function index(): Response
+    public static function buildAdminAnnouncementsPayload(): array
     {
         $totalRecipients = User::count();
 
@@ -101,16 +102,22 @@ class BroadcastMessageController extends Controller
                 'sender_name' => $m->sender?->name ?? 'Admin',
                 'created_at_iso' => $m->created_at?->toIso8601String(),
                 'created_ts' => $m->created_at ? ($m->created_at->getTimestamp() * 1000) : 0,
-            ]);
+            ])
+            ->values();
 
-        return Inertia::render('Announcements/Index', [
-            'messages' => $messages,
+        return [
+            'messages' => $messages->all(),
             'stats' => [
                 'total_messages' => $messages->count(),
                 'pinned_messages' => $messages->where('is_pinned', true)->count(),
                 'total_recipients' => $totalRecipients,
             ],
-        ]);
+        ];
+    }
+
+    public function index(): Response
+    {
+        return Inertia::render('Announcements/Index', self::buildAdminAnnouncementsPayload());
     }
 
     public function store(Request $request): RedirectResponse
@@ -131,6 +138,7 @@ class BroadcastMessageController extends Controller
             'target_audience' => $validated['target_audience'],
             'is_pinned' => (bool) ($validated['is_pinned'] ?? false),
         ]);
+        RealtimeBridge::notify('nav_refresh', ['scope' => 'announcements']);
 
         return redirect()->route('announcements.index');
     }
@@ -138,6 +146,7 @@ class BroadcastMessageController extends Controller
     public function destroy(BroadcastMessage $broadcastMessage): RedirectResponse
     {
         $broadcastMessage->delete();
+        RealtimeBridge::notify('nav_refresh', ['scope' => 'announcements']);
 
         return redirect()->route('announcements.index');
     }

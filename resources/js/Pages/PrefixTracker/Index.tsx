@@ -632,7 +632,6 @@ export default function PrefixTrackerIndex() {
          </span>
          <Link
           href={buildAnalyticsUrl(selectedService)}
-          prefetch
           className="px-3 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider text-neutral-600 dark:text-neutral-300 hover:text-lime-500 dark:hover:text-lime-400 transition-colors flex items-center gap-1.5"
          >
           <BarChart3 size={12} className="text-lime-500" />

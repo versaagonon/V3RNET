@@ -577,6 +577,9 @@ export const ZH_DICTIONARY: Record<string, string> = {
     'Copy Numbers': '复制号码',
     'Lines': '按行',
     'Comma (,)': '逗号 (,)',
+    'Tried (Invalid / Out of Stock)': '已抽过（无效号段 / 无库存）',
+    'TRIED • OUT OF STOCK': '已抽过 • 无库存',
+    'TRIED • INVALID': '已抽过 • 无效号码',
 };
 
 export function translateToZh(enText: string, idText?: string): string {

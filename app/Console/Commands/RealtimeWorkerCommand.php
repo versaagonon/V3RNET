@@ -2,10 +2,17 @@
 
 namespace App\Console\Commands;
 
+use App\Http\Controllers\BroadcastMessageController;
+use App\Http\Controllers\ExtractorController;
+use App\Http\Controllers\LeaderboardController;
+use App\Http\Controllers\UserController;
+use App\Models\User;
 use App\Services\AccessMonitorService;
 use App\Services\PrefixTrackerService;
 use App\Services\ZenexApiService;
+use App\Support\SiteSettings;
 use App\Support\UserTimezone;
+use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -21,7 +28,8 @@ class RealtimeWorkerCommand extends Command
     public function handle(
         AccessMonitorService $accessMonitor,
         PrefixTrackerService $prefixTracker,
-        ZenexApiService $zenex
+        ZenexApiService $zenex,
+        ExtractorController $extractor
     ): int {
         // Prevent memory growth from Eloquent query logs in long-running CLI daemon
         DB::disableQueryLog();
@@ -129,6 +137,101 @@ class RealtimeWorkerCommand extends Command
                         $service = (string) ($spec['service'] ?? 'ALL');
                         $tz = UserTimezone::normalize((string) ($spec['tz'] ?? UserTimezone::DEFAULT_TZ));
                         $results[$key] = $prefixTracker->getTimePatternAnalytics($days, $service, true, $tz);
+                    }
+                    $response['data'] = $results;
+                } elseif ($op === 'nav_global') {
+                    $scopes = is_array($cmd['scopes'] ?? null) ? $cmd['scopes'] : ['base'];
+                    $scopeMap = array_flip($scopes);
+                    $tzList = is_array($cmd['tzs'] ?? null) && ! empty($cmd['tzs'])
+                        ? array_values(array_unique(array_map(static fn ($z) => UserTimezone::normalize((string) $z), $cmd['tzs'])))
+                        : [UserTimezone::DEFAULT_TZ];
+                    $includeVvip = ! empty($cmd['include_vvip']);
+                    $includeAdmin = ! empty($cmd['include_admin']);
+                    $adminUid = (int) ($cmd['admin_uid'] ?? 0);
+
+                    $out = [];
+                    if (isset($scopeMap['all']) || isset($scopeMap['base'])) {
+                        $out['console'] = $zenex->buildConsoleSnapshot(false, true);
+                        $out['ranges'] = $zenex->buildMasterRangeDirectory(false, true);
+                        $out['leaderboard'] = LeaderboardController::buildAllRankedRows('all');
+                        $out['site_links'] = SiteSettings::all();
+                    } elseif (isset($scopeMap['site_links'])) {
+                        $out['site_links'] = SiteSettings::all();
+                    }
+
+                    if (($includeVvip || $includeAdmin) && (isset($scopeMap['all']) || isset($scopeMap['tracker']))) {
+                        $trackerByTz = [];
+                        foreach ($tzList as $tz) {
+                            $trackerByTz[$tz] = $prefixTracker->getDailySnapshot(null, $tz);
+                        }
+                        $out['tracker_by_tz'] = $trackerByTz;
+                    }
+
+                    if ($includeAdmin) {
+                        if (isset($scopeMap['all']) || isset($scopeMap['tracker'])) {
+                            $analyticsByTz = [];
+                            foreach ($tzList as $tz) {
+                                $analyticsByTz[$tz] = $prefixTracker->getTimePatternAnalytics(7, 'ALL', true, $tz);
+                            }
+                            $out['analytics_by_tz'] = $analyticsByTz;
+                        }
+                        if (isset($scopeMap['all']) || isset($scopeMap['monitoring'])) {
+                            $monByTz = [];
+                            foreach ($tzList as $tz) {
+                                $monByTz[$tz] = $accessMonitor->buildAdminSnapshot($tz, ['category' => 'all']);
+                            }
+                            $out['monitoring_by_tz'] = $monByTz;
+                        }
+                        if (isset($scopeMap['all']) || isset($scopeMap['archives'])) {
+                            $archByTz = [];
+                            foreach ($tzList as $tz) {
+                                $archByTz[$tz] = [
+                                    'files' => $extractor->listAllArchiveFilesMeta($tz),
+                                    'tz_meta' => UserTimezone::meta($tz),
+                                    'today_local' => Carbon::now($tz)->format('Y-m-d'),
+                                ];
+                            }
+                            $out['archives_by_tz'] = $archByTz;
+                        }
+                        if (isset($scopeMap['all']) || isset($scopeMap['users'])) {
+                            $out['users_admin'] = UserController::buildAdminUsersPayload($adminUid);
+                        }
+                        if (isset($scopeMap['all']) || isset($scopeMap['announcements'])) {
+                            $out['announcements_admin'] = BroadcastMessageController::buildAdminAnnouncementsPayload();
+                        }
+                    }
+
+                    $response['data'] = $out;
+                } elseif ($op === 'nav_user') {
+                    $users = is_array($cmd['users'] ?? null) ? $cmd['users'] : [];
+                    $uids = array_values(array_unique(array_filter(array_map(static fn ($x) => (int) ($x['uid'] ?? 0), $users))));
+                    $userModels = ! empty($uids)
+                        ? User::whereIn('id', $uids)->get()->keyBy('id')
+                        : collect();
+
+                    $results = [];
+                    foreach ($users as $uSpec) {
+                        $key = (string) ($uSpec['key'] ?? '');
+                        $uid = (int) ($uSpec['uid'] ?? 0);
+                        if ($key === '' || $uid <= 0) {
+                            continue;
+                        }
+                        $tz = UserTimezone::normalize((string) ($uSpec['tz'] ?? UserTimezone::DEFAULT_TZ));
+                        $isAdmin = (bool) ($uSpec['adm'] ?? false);
+                        /** @var User|null $uModel */
+                        $uModel = $userModels->get($uid);
+
+                        $results[$key] = [
+                            'otps' => $zenex->getUserQueueAndOtps($uid, true, null, $tz, $isAdmin),
+                            'notifications' => BroadcastMessageController::buildPayloadForUser($uModel),
+                            'account' => $uModel ? [
+                                'is_banned' => (bool) $uModel->is_banned,
+                                'ban_reason' => $uModel->ban_reason,
+                                'role' => $uModel->is_admin ? 'admin' : ($uModel->role ?: 'user'),
+                                'is_admin' => (bool) $uModel->is_admin,
+                                'name' => (string) $uModel->name,
+                            ] : null,
+                        ];
                     }
                     $response['data'] = $results;
                 } else {

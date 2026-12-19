@@ -93,6 +93,7 @@ class AccessMonitorController extends Controller
         }
         $user->save();
         RealtimeBridge::notify('monitoring', ['uid' => $user->id]);
+        RealtimeBridge::notify('nav_refresh', ['scope' => 'users', 'uid' => (int) $user->id]);
 
         return response()->json([
             'ok' => true,

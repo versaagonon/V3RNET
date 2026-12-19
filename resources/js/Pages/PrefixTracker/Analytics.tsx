@@ -606,7 +606,6 @@ export default function PrefixTimePatternAnalytics() {
                         <div className="inline-flex items-center p-1 rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 gap-1">
                             <Link
                                 href="/prefix-tracker"
-                                prefetch
                                 className="px-3 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider text-neutral-600 dark:text-neutral-300 hover:text-lime-500 dark:hover:text-lime-400 transition-colors flex items-center gap-1.5"
                             >
                                 <Radar size={12} className="text-lime-500" />

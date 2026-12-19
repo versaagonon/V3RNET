@@ -36,6 +36,7 @@ import LanguageSwitcher from '@/Components/LanguageSwitcher';
 import { LiquidGlass } from '@liquidglass/react';
 import { useLang } from '@/lib/i18n';
 import { syncThemeColorMeta } from '@/lib/pwa';
+import { useRealtimeNavEngine } from '@/lib/realtimeNav';
 
 function cn(...inputs: ClassValue[]) {
     return twMerge(clsx(inputs));
@@ -76,6 +77,16 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
             : null
     );
 
+    // Persistent Node.js realtime.js SSE connection powering 0ms instant navigation & live ban/notification push
+    const { isNavRealtimeLive } = useRealtimeNavEngine({
+        onBanned: (reason?: string) => {
+            setBannedNotice({
+                reason: reason || t('Akun Anda telah dibanned oleh Administrator.', 'Your account has been banned by an Administrator.'),
+                banned_at: null,
+            });
+        },
+    });
+
     useEffect(() => {
         if (!user?.id) return;
 
@@ -89,6 +100,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
         };
 
         const checkAccountStatus = async () => {
+            if (isNavRealtimeLive) return;
             try {
                 await axios.get(route('v3rnet.api.account-status'));
             } catch (err: any) {
@@ -111,13 +123,19 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
         );
 
         const interval = setInterval(() => {
-            if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+            if (
+                !isNavRealtimeLive &&
+                (typeof document === 'undefined' || document.visibilityState === 'visible')
+            ) {
                 checkAccountStatus();
             }
-        }, 20000);
+        }, 25000);
 
         const onWake = () => {
-            if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+            if (
+                !isNavRealtimeLive &&
+                (typeof document === 'undefined' || document.visibilityState === 'visible')
+            ) {
                 checkAccountStatus();
             }
         };
@@ -131,7 +149,7 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
             document.removeEventListener('visibilitychange', onWake);
             window.removeEventListener('focus', onWake);
         };
-    }, [user?.id]);
+    }, [user?.id, isNavRealtimeLive]);
 
     useEffect(() => {
         setIsMounted(true);
@@ -452,8 +470,6 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                             <div className="space-y-1">
                                 <Link
                                     href={route('extractor')}
-                                    prefetch={['mount', 'hover']}
-                                    cacheFor="30s"
                                     onClick={() => setShowMobileAccount(false)}
                                     className={cn(
                                         'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
@@ -468,8 +484,6 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
 
                                 <Link
                                     href={route('profile.edit')}
-                                    prefetch={['mount', 'hover']}
-                                    cacheFor="30s"
                                     onClick={() => setShowMobileAccount(false)}
                                     className={cn(
                                         'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
@@ -486,8 +500,6 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                     <>
                                         <Link
                                             href={route('admin.monitoring')}
-                                            prefetch={['mount', 'hover']}
-                                            cacheFor="15s"
                                             onClick={() => setShowMobileAccount(false)}
                                             className={cn(
                                                 'flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
@@ -507,8 +519,6 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
 
                                         <Link
                                             href={route('users.index')}
-                                            prefetch={['mount', 'hover']}
-                                    cacheFor="30s"
                                             onClick={() => setShowMobileAccount(false)}
                                             className={cn(
                                                 'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
@@ -523,8 +533,6 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
 
                                         <Link
                                             href={route('announcements.index')}
-                                            prefetch={['mount', 'hover']}
-                                    cacheFor="30s"
                                             onClick={() => setShowMobileAccount(false)}
                                             className={cn(
                                                 'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors',
@@ -632,8 +640,6 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                     <div key={item.name} className="relative flex flex-col items-center justify-center">
                                         <Link
                                             href={item.href}
-                                            prefetch={['mount', 'hover']}
-                                    cacheFor="30s"
                                             onClick={() => setMobileBranchGroup(null)}
                                             className={cn(
                                                 '-mt-6 flex flex-col items-center justify-center w-[62px] h-[62px] rounded-full transition-all duration-200 active:scale-95 ring-4 ring-white/95 dark:ring-neutral-950/95 shadow-xl',
@@ -691,8 +697,6 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                 <Link
                                     key={item.name}
                                     href={item.href}
-                                    prefetch={['mount', 'hover']}
-                                    cacheFor="30s"
                                     onClick={() => setMobileBranchGroup(null)}
                                     className={cn(
                                         'relative flex flex-col items-center justify-center gap-1 h-[58px] rounded-[24px] transition-all duration-200 active:scale-95',
@@ -813,8 +817,6 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                                             <Link
                                                                 key={sub.name}
                                                                 href={sub.href}
-                                                                prefetch={['mount', 'hover']}
-                                    cacheFor="30s"
                                                                 className={cn(
                                                                     'flex items-center justify-between px-3 py-2.5 rounded-md transition-all duration-200',
                                                                     sub.active
@@ -854,8 +856,6 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                 <Link
                                     key={item.name}
                                     href={item.href}
-                                    prefetch={['mount', 'hover']}
-                                    cacheFor="30s"
                                     className={cn(
                                         'relative flex items-center justify-between px-3.5 py-3.5 rounded-md transition-all duration-200 group',
                                         item.active
@@ -997,8 +997,6 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                                     <Link
                                                         key={sub.name}
                                                         href={sub.href}
-                                                        prefetch={['mount', 'hover']}
-                                    cacheFor="30s"
                                                         onClick={() => setMobileBranchGroup(null)}
                                                         className={cn(
                                                             'flex items-center justify-between gap-3 px-3.5 py-3 rounded-2xl transition-all active:scale-[0.98]',
@@ -1083,8 +1081,6 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
                                             <Link
                                                 key={sub.name}
                                                 href={sub.href}
-                                                prefetch={['mount', 'hover']}
-                                    cacheFor="30s"
                                                 onClick={() => setCollapsedPopupGroup(null)}
                                                 className={cn(
                                                     'flex items-center justify-between px-3 py-2.5 rounded-xl transition-all',

@@ -276,6 +276,168 @@ let nextClientId = 1;
 const clients = new Map();
 const lastHashes = new Map();
 
+/**
+ * In-Memory Warm Page Props Store (0ms Navigation Engine)
+ * Keeps pre-built Inertia page props warm in Node.js RAM so switching pages has 0ms latency.
+ */
+const navRamStore = {
+    console: null,
+    ranges: null,
+    leaderboard: null,
+    siteLinks: null,
+    trackerByTz: new Map(),
+    analyticsByTz: new Map(),
+    monitoringByTz: new Map(),
+    archivesByTz: new Map(),
+    usersAdmin: null,
+    announcementsAdmin: null,
+    perUser: new Map(), // `${uid}|${tz}` -> { otps, notifications, account, ts }
+};
+
+function buildUserLeaderboardFromRam(lbRaw, user, limit = 20) {
+    if (!lbRaw || !Array.isArray(lbRaw.ranked)) return null;
+    const entries = [];
+    let meEntry = null;
+
+    for (let i = 0; i < lbRaw.ranked.length; i++) {
+        const src = lbRaw.ranked[i];
+        const isMe = src.id === user.uid;
+        if (i < limit || isMe) {
+            const item = { ...src, is_me: isMe };
+            if (isMe) meEntry = item;
+            if (i < limit) entries.push(item);
+        }
+    }
+
+    if (!meEntry && !user.adm && user.role !== 'admin') {
+        meEntry = {
+            id: user.uid,
+            rank: lbRaw.ranked.length + 1,
+            name: 'You',
+            avatar_url: null,
+            role: user.role || 'user',
+            total_hits: 0,
+            total_numbers: 0,
+            hit_rate: 0,
+            is_me: true,
+        };
+    }
+
+    return {
+        period: lbRaw.period || 'all',
+        total_participants: lbRaw.total_participants ?? lbRaw.ranked.length,
+        entries,
+        me: meEntry,
+        generated_at: lbRaw.generated_at,
+    };
+}
+
+function assembleUserNavSnapshot(user, tz) {
+    const uEntry = navRamStore.perUser.get(`${user.uid}|${tz}`) || null;
+    const otps = uEntry?.otps || null;
+    const pages = {};
+
+    if (navRamStore.console && otps && navRamStore.leaderboard) {
+        pages['dashboard'] = {
+            component: 'Dashboard',
+            props: {
+                initialConsole: navRamStore.console,
+                initialOtps: otps,
+                initialLeaderboard: buildUserLeaderboardFromRam(navRamStore.leaderboard, user, 5),
+            },
+        };
+    }
+    if (navRamStore.console) {
+        pages['console'] = {
+            component: 'Console/Index',
+            props: { initialConsole: navRamStore.console },
+        };
+    }
+    if (otps) {
+        pages['get-number'] = {
+            component: 'GetNumber/Index',
+            props: { prefillRange: '', initialOtps: otps },
+        };
+    }
+    if (navRamStore.ranges) {
+        pages['ranges'] = {
+            component: 'Ranges/Index',
+            props: { initialDirectory: navRamStore.ranges },
+        };
+    }
+    if (navRamStore.leaderboard) {
+        pages['leaderboard'] = {
+            component: 'Leaderboard/Index',
+            props: {
+                initialLeaderboard: buildUserLeaderboardFromRam(navRamStore.leaderboard, user, 20),
+            },
+        };
+    }
+
+    pages['extractor'] = {
+        component: 'Extractor/Index',
+        props: { initialJob: null },
+    };
+    pages['profile'] = {
+        component: 'Profile/Edit',
+        props: { mustVerifyEmail: false, status: null },
+    };
+
+    if (user.adm || user.role === 'vvip') {
+        const trk = navRamStore.trackerByTz.get(tz);
+        if (trk) {
+            pages['prefix-tracker'] = {
+                component: 'PrefixTracker/Index',
+                props: { initialTracker: trk },
+            };
+        }
+    }
+
+    if (user.adm) {
+        const ana = navRamStore.analyticsByTz.get(tz);
+        if (ana) {
+            pages['prefix-analytics'] = {
+                component: 'PrefixTracker/Analytics',
+                props: { initialAnalytics: ana, initialSearch: '' },
+            };
+        }
+        const arch = navRamStore.archivesByTz.get(tz);
+        if (arch) {
+            pages['extractor-archives'] = {
+                component: 'Extractor/Archives',
+                props: arch,
+            };
+        }
+        const mon = navRamStore.monitoringByTz.get(tz);
+        if (mon) {
+            pages['monitoring'] = {
+                component: 'Admin/Monitoring',
+                props: { initialMonitoring: mon },
+            };
+        }
+        if (navRamStore.usersAdmin) {
+            pages['users'] = {
+                component: 'Users/Index',
+                props: navRamStore.usersAdmin,
+            };
+        }
+        if (navRamStore.announcementsAdmin) {
+            pages['announcements'] = {
+                component: 'Announcements/Index',
+                props: navRamStore.announcementsAdmin,
+            };
+        }
+    }
+
+    const shared = {
+        notifications: uEntry?.notifications || undefined,
+        site_links: navRamStore.siteLinks || undefined,
+        account: uEntry?.account || undefined,
+    };
+
+    return { pages, shared };
+}
+
 function sendSse(res, eventName, dataObj) {
     if (res.writableEnded || res.destroyed) return false;
     try {
@@ -322,6 +484,9 @@ async function pushMonitoringChannel(forceAll = false) {
             const key = `${c.params.tz}|${c.params.category}`;
             const snap = res.data[key];
             if (!snap) continue;
+            if (c.params.category === 'all') {
+                navRamStore.monitoringByTz.set(c.params.tz, snap);
+            }
 
             // Hash meaningful fields (exclude now_local clock so we push immediately on real changes, and every ~8s for clock)
             const coreHash = sha1Json({ s: snap.summary, u: snap.users, l: snap.logs?.[0]?.id });
@@ -379,6 +544,13 @@ async function pushOtpsChannel(targetUid = null, forceSend = false) {
             const key = `${c.user.uid}|${c.params.date || ''}|${c.params.tz}`;
             const snap = res.data[key];
             if (!snap) continue;
+            if (!c.params.date) {
+                const existing = navRamStore.perUser.get(`${c.user.uid}|${c.params.tz}`);
+                if (existing) {
+                    existing.otps = snap;
+                    existing.ts = Date.now();
+                }
+            }
 
             const coreHash = sha1Json({
                 q: snap.queue,
@@ -414,6 +586,7 @@ async function pushConsoleChannel(forceAll = false) {
         if (!res?.ok || !res.data) return;
 
         const snap = res.data;
+        navRamStore.console = snap;
         const coreHash = sha1Json({
             stats: snap.stats,
             top: snap.top_apps,
@@ -476,6 +649,9 @@ async function pushPrefixTrackerChannel(forceAll = false) {
             const key = `${c.params.date || 'today'}|${c.params.tz}`;
             const snap = res.data[key];
             if (!snap) continue;
+            if (!c.params.date || c.params.date === 'today') {
+                navRamStore.trackerByTz.set(c.params.tz, snap);
+            }
 
             const coreHash = sha1Json({
                 cycle: snap.engine?.cycle_count,
@@ -527,6 +703,9 @@ async function pushPrefixAnalyticsChannel(forceAll = false) {
             const key = `${c.params.days}|${c.params.service}|${c.params.tz}`;
             const snap = res.data[key];
             if (!snap) continue;
+            if (c.params.days === 7 && c.params.service === 'ALL') {
+                navRamStore.analyticsByTz.set(c.params.tz, snap);
+            }
 
             const coreHash = sha1Json({
                 hr: snap.current_hour_wib,
@@ -548,12 +727,192 @@ async function pushPrefixAnalyticsChannel(forceAll = false) {
     }
 }
 
+let navBusy = false;
+let navPendingRerun = false;
+async function refreshNavRamAndPush({
+    scopes = ['all'],
+    targetUid = null,
+    refreshUsers = true,
+    forceTzs = [],
+    forceAdminUid = 0,
+    forceIncludeAdmin = false,
+    forceIncludeVvip = false,
+} = {}) {
+    const subs = getClientsByChannel('nav');
+    if (subs.length === 0 && forceTzs.length === 0) return;
+    if (navBusy) {
+        navPendingRerun = true;
+        return;
+    }
+    navBusy = true;
+
+    try {
+        const tzSet = new Set(forceTzs);
+        let includeVvip = forceIncludeVvip;
+        let includeAdmin = forceIncludeAdmin;
+        let adminUid = forceAdminUid;
+
+        for (const c of subs) {
+            tzSet.add(c.params.tz);
+            if (c.user.role === 'vvip') includeVvip = true;
+            if (c.user.adm) {
+                includeAdmin = true;
+                if (!adminUid) adminUid = c.user.uid;
+            }
+        }
+
+        if (scopes && scopes.length > 0) {
+            const effectiveScopes =
+                !navRamStore.console || !navRamStore.ranges ? ['all'] : scopes;
+            const gRes = await worker.call('nav_global', {
+                scopes: effectiveScopes,
+                tzs: Array.from(tzSet),
+                include_vvip: includeVvip,
+                include_admin: includeAdmin,
+                admin_uid: adminUid,
+            });
+            if (gRes?.ok && gRes.data) {
+                const d = gRes.data;
+                if (d.console) navRamStore.console = d.console;
+                if (d.ranges) navRamStore.ranges = d.ranges;
+                if (d.leaderboard) navRamStore.leaderboard = d.leaderboard;
+                if (d.site_links) navRamStore.siteLinks = d.site_links;
+                if (d.tracker_by_tz) {
+                    for (const [z, v] of Object.entries(d.tracker_by_tz)) {
+                        navRamStore.trackerByTz.set(z, v);
+                    }
+                }
+                if (d.analytics_by_tz) {
+                    for (const [z, v] of Object.entries(d.analytics_by_tz)) {
+                        navRamStore.analyticsByTz.set(z, v);
+                    }
+                }
+                if (d.monitoring_by_tz) {
+                    for (const [z, v] of Object.entries(d.monitoring_by_tz)) {
+                        navRamStore.monitoringByTz.set(z, v);
+                    }
+                }
+                if (d.archives_by_tz) {
+                    for (const [z, v] of Object.entries(d.archives_by_tz)) {
+                        navRamStore.archivesByTz.set(z, v);
+                    }
+                }
+                if (d.users_admin) navRamStore.usersAdmin = d.users_admin;
+                if (d.announcements_admin) navRamStore.announcementsAdmin = d.announcements_admin;
+            }
+        }
+
+        if (refreshUsers && subs.length > 0) {
+            const userSpecsMap = new Map();
+            for (const c of subs) {
+                if (targetUid !== null && c.user.uid !== targetUid && c.sentInitial) {
+                    continue;
+                }
+                const uKey = `${c.user.uid}|${c.params.tz}`;
+                if (!userSpecsMap.has(uKey)) {
+                    userSpecsMap.set(uKey, {
+                        key: uKey,
+                        uid: c.user.uid,
+                        tz: c.params.tz,
+                        adm: c.user.adm,
+                    });
+                }
+            }
+
+            if (userSpecsMap.size > 0) {
+                const uRes = await worker.call('nav_user', {
+                    users: Array.from(userSpecsMap.values()),
+                });
+                if (uRes?.ok && uRes.data) {
+                    for (const [uKey, val] of Object.entries(uRes.data)) {
+                        navRamStore.perUser.set(uKey, { ...val, ts: Date.now() });
+                    }
+                }
+            }
+        }
+
+        // Push full initial bundle or smart delta patch to each connected nav client
+        for (const c of subs) {
+            if (targetUid !== null && c.user.uid !== targetUid && c.sentInitial) {
+                continue;
+            }
+            const { pages, shared } = assembleUserNavSnapshot(c.user, c.params.tz);
+            if (!c.pageHashes) c.pageHashes = new Map();
+
+            if (!c.sentInitial) {
+                for (const [pKey, pVal] of Object.entries(pages)) {
+                    c.pageHashes.set(pKey, sha1Json(pVal.props));
+                }
+                c.sharedHash = sha1Json(shared);
+                c.sentInitial = true;
+                c.lastSentAt = Date.now();
+                sendSse(c.res, 'nav_bundle', { pages, shared, ts: Date.now() });
+            } else {
+                const changedPages = {};
+                let hasChanges = false;
+                for (const [pKey, pVal] of Object.entries(pages)) {
+                    const h = sha1Json(pVal.props);
+                    if (c.pageHashes.get(pKey) !== h) {
+                        c.pageHashes.set(pKey, h);
+                        changedPages[pKey] = pVal;
+                        hasChanges = true;
+                    }
+                }
+                const sHash = sha1Json(shared);
+                const sharedChanged = c.sharedHash !== sHash;
+                if (sharedChanged) {
+                    c.sharedHash = sHash;
+                }
+                if (hasChanges || sharedChanged) {
+                    c.lastSentAt = Date.now();
+                    sendSse(c.res, 'nav_patch', {
+                        pages: hasChanges ? changedPages : undefined,
+                        shared: sharedChanged ? shared : undefined,
+                        ts: Date.now(),
+                    });
+                }
+            }
+        }
+    } catch {
+        // Silent during warm-up
+    } finally {
+        navBusy = false;
+        const hasUnsentNavClient = getClientsByChannel('nav').some((c) => !c.sentInitial);
+        if (navPendingRerun || hasUnsentNavClient) {
+            navPendingRerun = false;
+            setTimeout(() => {
+                refreshNavRamAndPush({ scopes: ['all'], refreshUsers: true });
+            }, 15);
+        }
+    }
+}
+
+let navDebounceTimer = null;
+function scheduleNavPush(opts = {}, delayMs = 80) {
+    if (getClientsByChannel('nav').length === 0) return;
+    clearTimeout(navDebounceTimer);
+    navDebounceTimer = setTimeout(() => {
+        refreshNavRamAndPush(opts);
+    }, delayMs);
+}
+
 // --- Background Push Loops (active only for subscribed channels) ---
 setInterval(() => pushOtpsChannel(null, false), 2200);
 setInterval(() => pushConsoleChannel(false), 3000);
 setInterval(() => pushPrefixTrackerChannel(false), 3500);
 setInterval(() => pushPrefixAnalyticsChannel(false), 4500);
 setInterval(() => pushMonitoringChannel(false), 6000);
+setInterval(() => refreshNavRamAndPush({ scopes: ['all'], refreshUsers: true }), 9000);
+
+// Prune idle perUser RAM entries older than 20 minutes
+setInterval(() => {
+    const cutoff = Date.now() - 20 * 60 * 1000;
+    for (const [k, v] of navRamStore.perUser.entries()) {
+        if (!v?.ts || v.ts < cutoff) {
+            navRamStore.perUser.delete(k);
+        }
+    }
+}, 60000);
 
 // Keepalive comment frame every 15s so Nginx / Cloudflare / Mobile NAT never drops SSE streams
 setInterval(() => {
@@ -572,6 +931,7 @@ setInterval(() => {
 
 // --- HTTP & SSE Server ---
 const VALID_CHANNELS = new Set([
+    'nav',
     'monitoring',
     'otps',
     'prefix_tracker',
@@ -653,17 +1013,80 @@ const server = http.createServer((req, res) => {
                 const topic = String(body?.topic || '');
                 if (topic === 'monitoring') {
                     scheduleInstantMonitoringPush();
+                    scheduleNavPush({ scopes: ['monitoring'], refreshUsers: false }, 220);
                 } else if (topic === 'otps') {
                     const uid = typeof body?.payload?.uid === 'number' ? body.payload.uid : null;
                     setTimeout(() => pushOtpsChannel(uid, true), 30);
+                    scheduleNavPush({ scopes: ['base'], targetUid: uid, refreshUsers: true }, 90);
                 } else if (topic === 'prefix_tracker') {
                     setTimeout(() => {
                         pushPrefixTrackerChannel(true);
                         pushPrefixAnalyticsChannel(true);
                     }, 30);
+                    scheduleNavPush({ scopes: ['tracker'], refreshUsers: false }, 120);
+                } else if (topic === 'nav_refresh') {
+                    const scope = String(body?.payload?.scope || 'all');
+                    const uid = typeof body?.payload?.uid === 'number' ? body.payload.uid : null;
+                    scheduleNavPush({ scopes: [scope], targetUid: uid, refreshUsers: true }, 45);
                 }
             } catch {}
         });
+        return;
+    }
+
+    // 2b. Direct Node RAM Page-Props Endpoint (Instant fallback before SSE bundle completes)
+    if (req.method === 'GET' && cleanPath === '/nav-page') {
+        const token = parsedUrl.searchParams.get('token') || '';
+        const pageKey = (parsedUrl.searchParams.get('page') || '').trim();
+        const user = verifyRealtimeToken(token);
+        if (!user) {
+            res.writeHead(401, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: 'Unauthorized token' }));
+            return;
+        }
+        const tz = (parsedUrl.searchParams.get('tz') || user.tz || 'Asia/Jakarta').trim();
+
+        (async () => {
+            try {
+                const uKey = `${user.uid}|${tz}`;
+                if (!navRamStore.console || !navRamStore.perUser.has(uKey)) {
+                    await refreshNavRamAndPush({
+                        scopes: ['all'],
+                        refreshUsers: false,
+                        forceTzs: [tz],
+                        forceAdminUid: user.adm ? user.uid : 0,
+                        forceIncludeAdmin: user.adm,
+                        forceIncludeVvip: user.role === 'vvip',
+                    });
+                    if (!navRamStore.perUser.has(uKey)) {
+                        const uRes = await worker.call('nav_user', {
+                            users: [{ key: uKey, uid: user.uid, tz, adm: user.adm }],
+                        });
+                        if (uRes?.ok && uRes.data?.[uKey]) {
+                            navRamStore.perUser.set(uKey, { ...uRes.data[uKey], ts: Date.now() });
+                        }
+                    }
+                }
+                const { pages, shared } = assembleUserNavSnapshot(user, tz);
+                const hit = pageKey ? pages[pageKey] || null : null;
+                res.writeHead(hit || !pageKey ? 200 : 404, {
+                    'Content-Type': 'application/json; charset=utf-8',
+                    'Cache-Control': 'no-store',
+                });
+                res.end(
+                    JSON.stringify({
+                        ok: Boolean(hit || !pageKey),
+                        page: hit,
+                        pages: !pageKey ? pages : undefined,
+                        shared,
+                        ts: Date.now(),
+                    })
+                );
+            } catch (err) {
+                res.writeHead(500, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ ok: false, error: 'Node nav error' }));
+            }
+        })();
         return;
     }
 
@@ -742,7 +1165,22 @@ const server = http.createServer((req, res) => {
         // Push initial live snapshot immediately on connect
         setTimeout(() => {
             if (!clients.has(clientId)) return;
-            if (channel === 'monitoring') pushMonitoringChannel(false);
+            if (channel === 'nav') {
+                // If RAM already has warm snapshot INCLUDING this user's isolated otps, push 0ms immediately!
+                const uKey = `${user.uid}|${params.tz}`;
+                const warm = assembleUserNavSnapshot(user, params.tz);
+                if (navRamStore.perUser.has(uKey) && Object.keys(warm.pages).length >= 7) {
+                    session.pageHashes = new Map();
+                    for (const [pKey, pVal] of Object.entries(warm.pages)) {
+                        session.pageHashes.set(pKey, sha1Json(pVal.props));
+                    }
+                    session.sharedHash = sha1Json(warm.shared);
+                    session.sentInitial = true;
+                    session.lastSentAt = Date.now();
+                    sendSse(res, 'nav_bundle', { pages: warm.pages, shared: warm.shared, ts: Date.now() });
+                }
+                refreshNavRamAndPush({ scopes: ['all'], targetUid: user.uid, refreshUsers: true });
+            } else if (channel === 'monitoring') pushMonitoringChannel(false);
             else if (channel === 'otps') pushOtpsChannel(user.uid, true);
             else if (channel === 'console') pushConsoleChannel(false);
             else if (channel === 'prefix_tracker') pushPrefixTrackerChannel(false);
