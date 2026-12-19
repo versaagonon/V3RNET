@@ -114,6 +114,9 @@ Route::middleware(['auth', 'verified', 'check.expiry'])->group(function () {
             ->name('v3rnet.api.prefix-analytics');
 
         Route::get('/extractor-archives', [ExtractorController::class, 'archivesIndex'])->name('extractor.archives');
+        Route::get('/v3rnet/api/extractor-archives/files', [ExtractorController::class, 'archivesFilesApi'])
+            ->middleware('throttle:90,1')
+            ->name('v3rnet.api.extractor-archives.files');
         Route::get('/v3rnet/api/extractor-archives/view', [ExtractorController::class, 'archiveView'])
             ->middleware('throttle:60,1')
             ->name('v3rnet.api.extractor-archives.view');

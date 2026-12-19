@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, router } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 import axios from 'axios';
 import { useLang } from '@/lib/i18n';
 import {
@@ -10,13 +10,25 @@ import {
     Copy,
     Crown,
     Download,
+    FileDown,
     FileText,
+    Filter,
+    Flame,
     Folder,
     FolderOpen,
+    Layers,
     Loader2,
+    PanelLeftClose,
+    PanelLeftOpen,
+    Radar,
+    RefreshCw,
+    RotateCcw,
     Search,
+    Sparkles,
+    Target,
     Trash2,
     User as UserIcon,
+    Zap,
 } from 'lucide-react';
 
 interface ArchiveFileMeta {
@@ -29,15 +41,183 @@ interface ArchiveFileMeta {
     row_count: number;
 }
 
+interface TrackerMatchInfo {
+    prefix: string;
+    digits: string;
+    has_telegram: boolean;
+    is_live: boolean;
+    telegram_hits: number;
+    total_hits: number;
+    country: string;
+    iso?: string;
+    operator: string;
+    services: string[];
+    last_detected_at?: string;
+}
+
+interface MatchedPrefixSummary {
+    prefix: string;
+    digits: string;
+    match_count: number;
+    has_telegram: boolean;
+    is_live: boolean;
+    telegram_hits: number;
+    total_hits: number;
+    country: string;
+    operator: string;
+    services: string[];
+}
+
+interface GachaHistoryInfo {
+    status: 'never' | 'tried' | 'pending' | 'success';
+    count: number;
+    success_count: number;
+    pending_count: number;
+    last_at: string | null;
+    last_user: string | null;
+}
+
 interface ArchiveRow {
     no: number;
     user_id: string;
+    id_digits: number;
+    id_first_digit: number;
     phone: string;
+    phone_digits: string;
+    contact_country_code: string;
     username: string;
     last_seen: string;
     is_premium: boolean;
     mutual_status: string;
     name: string;
+    source_file?: string;
+    source_user?: string;
+    source_captured_at?: string;
+    tracker_match: TrackerMatchInfo | null;
+    gacha: GachaHistoryInfo;
+}
+
+interface CachedViewPayload {
+    meta: ArchiveFileMeta | null;
+    rows: ArchiveRow[];
+    premiumCount: number;
+    regularCount: number;
+    freshCount: number;
+    gachaTriedCount: number;
+    gachaSuccessCount: number;
+    trackerTgMatchCount: number;
+    trackerAnyMatchCount: number;
+    matchedPrefixes: MatchedPrefixSummary[];
+    fetchedAt: number;
+}
+
+type FileSortOption = 'newest' | 'most_rows' | 'country' | 'username';
+type TierFilter = 'ALL' | 'PREMIUM' | 'REGULAR';
+type GachaFilter = 'ALL' | 'FRESH' | 'TRIED_NO_OTP' | 'OTP_SUCCESS' | 'ANY_TOUCHED' | 'NOT_COPIED_ADMIN';
+type TrackerFilter = 'ALL' | 'TG_MATCH' | 'ANY_MATCH' | 'LIVE_MATCH' | 'NO_MATCH';
+type LastSeenFilter = 'ALL' | 'LONG_TIME_AGO' | 'INACTIVE_ALL' | 'WITHIN_MONTH' | 'WITHIN_WEEK' | 'RECENTLY' | 'ONLINE';
+type DigitFilter = 'ALL' | 'LE_7' | 'LE_8' | 'LE_9' | 'EXACT_5' | 'EXACT_6' | 'EXACT_7' | 'EXACT_8' | 'EXACT_9' | 'EXACT_10';
+type IdLeadFilter = 'ALL' | 'LEAD_1_5' | 'LEAD_1_3' | '1' | '2' | '3' | '4' | '5' | '6_PLUS';
+type UsernameFilter = 'ALL' | 'HAS_USERNAME' | 'NO_USERNAME';
+type MutualFilter = 'ALL' | 'MUTUAL' | 'NON_MUTUAL';
+type RowSortOption =
+    | 'id_asc'
+    | 'last_seen_oldest'
+    | 'tracker_tg_hits'
+    | 'tracker_all_hits'
+    | 'fresh_id_asc'
+    | 'premium_first'
+    | 'last_seen_newest'
+    | 'id_desc'
+    | 'phone_asc'
+    | 'no_asc';
+
+interface PersistedArchivesUiState {
+    selectedFile: string;
+    folderFilter: string;
+    fileSearch: string;
+    fileSort: FileSortOption;
+    folderCollapsed: boolean;
+    rowSearch: string;
+    tierFilter: TierFilter;
+    gachaFilter: GachaFilter;
+    trackerFilter: TrackerFilter;
+    specificPrefix: string;
+    lastSeenFilter: LastSeenFilter;
+    digitFilter: DigitFilter;
+    idLeadFilter: IdLeadFilter;
+    usernameFilter: UsernameFilter;
+    mutualFilter: MutualFilter;
+    contactCountryFilter: string;
+    rowSort: RowSortOption;
+    copyDelimiter: 'newline' | 'comma';
+    page: number;
+}
+
+const ALL_LATEST_KEY = '__ALL_LATEST__';
+const UI_STATE_STORAGE_KEY = 'v3rnet_admin_extractor_archives_ui_v2';
+const COPIED_PHONES_STORAGE_KEY = 'v3rnet_admin_extractor_copied_phones_v1';
+
+// Module-level SPA memory cache: survives Inertia page switches with 0ms latency & zero reset
+const spaArchiveCache = new Map<string, CachedViewPayload>();
+let spaSavedScrollY = 0;
+let spaLastFilesList: ArchiveFileMeta[] | null = null;
+
+const DEFAULT_UI_STATE: PersistedArchivesUiState = {
+    selectedFile: '',
+    folderFilter: 'ALL',
+    fileSearch: '',
+    fileSort: 'newest',
+    folderCollapsed: false,
+    rowSearch: '',
+    tierFilter: 'ALL',
+    gachaFilter: 'ALL',
+    trackerFilter: 'ALL',
+    specificPrefix: 'ALL',
+    lastSeenFilter: 'ALL',
+    digitFilter: 'ALL',
+    idLeadFilter: 'ALL',
+    usernameFilter: 'ALL',
+    mutualFilter: 'ALL',
+    contactCountryFilter: 'ALL',
+    rowSort: 'id_asc',
+    copyDelimiter: 'newline',
+    page: 1,
+};
+
+function loadPersistedUiState(): PersistedArchivesUiState {
+    if (typeof window === 'undefined') return DEFAULT_UI_STATE;
+    try {
+        const raw = window.localStorage.getItem(UI_STATE_STORAGE_KEY);
+        if (!raw) return DEFAULT_UI_STATE;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object') return DEFAULT_UI_STATE;
+        return { ...DEFAULT_UI_STATE, ...parsed };
+    } catch {
+        return DEFAULT_UI_STATE;
+    }
+}
+
+function loadCopiedPhonesSet(): Set<string> {
+    if (typeof window === 'undefined') return new Set();
+    try {
+        const raw = window.localStorage.getItem(COPIED_PHONES_STORAGE_KEY);
+        if (!raw) return new Set();
+        const arr = JSON.parse(raw);
+        return Array.isArray(arr) ? new Set(arr.filter((x) => typeof x === 'string')) : new Set();
+    } catch {
+        return new Set();
+    }
+}
+
+function saveCopiedPhonesSet(set: Set<string>): void {
+    if (typeof window === 'undefined') return;
+    try {
+        const arr = Array.from(set).slice(-5000);
+        window.localStorage.setItem(COPIED_PHONES_STORAGE_KEY, JSON.stringify(arr));
+    } catch {
+        // Ignore quota errors
+    }
 }
 
 function formatBytes(bytes: number): string {
@@ -46,93 +226,330 @@ function formatBytes(bytes: number): string {
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function formatRelativeAge(mtimeSec: number, t: (id: string, en: string) => string): { label: string; isRecent: boolean } {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const diff = Math.max(0, nowSec - mtimeSec);
+    const isRecent = diff <= 6 * 3600;
+    if (diff < 60) return { label: t('Baru saja', 'Just now'), isRecent: true };
+    if (diff < 3600) return { label: `${Math.floor(diff / 60)}${t('m lalu', 'm ago')}`, isRecent: true };
+    if (diff < 86400) return { label: `${Math.floor(diff / 3600)}${t('j lalu', 'h ago')}`, isRecent };
+    return { label: `${Math.floor(diff / 86400)}${t('h lalu', 'd ago')}`, isRecent: false };
+}
+
+/**
+ * Ranks Last Seen from oldest/most inactive (1) to most recently active/online (6).
+ */
+function getLastSeenRank(lastSeen: string): { bucket: LastSeenFilter; rank: number; tsScore: number } {
+    const s = (lastSeen || '').trim().toLowerCase();
+    if (!s || s.includes('long time ago')) {
+        return { bucket: 'LONG_TIME_AGO', rank: 1, tsScore: 0 };
+    }
+    if (s.includes('within a month')) {
+        return { bucket: 'WITHIN_MONTH', rank: 2, tsScore: 1 };
+    }
+    if (s.includes('within a week')) {
+        return { bucket: 'WITHIN_WEEK', rank: 3, tsScore: 2 };
+    }
+    if (s === 'online') {
+        return { bucket: 'ONLINE', rank: 6, tsScore: Number.MAX_SAFE_INTEGER };
+    }
+    if (s.includes('recently')) {
+        return { bucket: 'RECENTLY', rank: 5, tsScore: Number.MAX_SAFE_INTEGER - 10 };
+    }
+    // Explicit timestamp like "2026-11-05 14:22:10 UTC" or "2025-04-12"
+    const parsedMs = Date.parse(lastSeen.replace(' UTC', 'Z'));
+    if (!Number.isNaN(parsedMs)) {
+        const ageDays = (Date.now() - parsedMs) / 86400000;
+        if (ageDays > 30) return { bucket: 'LONG_TIME_AGO', rank: 1, tsScore: parsedMs };
+        if (ageDays > 7) return { bucket: 'WITHIN_MONTH', rank: 2, tsScore: parsedMs };
+        if (ageDays > 1) return { bucket: 'WITHIN_WEEK', rank: 3, tsScore: parsedMs };
+        return { bucket: 'RECENTLY', rank: 4, tsScore: parsedMs };
+    }
+    return { bucket: 'RECENTLY', rank: 4, tsScore: 3 };
+}
+
+function compareNumericIdAsc(aId: string, aDigits: number, bId: string, bDigits: number): number {
+    const aValid = aDigits > 0 ? aDigits : 999;
+    const bValid = bDigits > 0 ? bDigits : 999;
+    if (aValid !== bValid) return aValid - bValid;
+    return aId.localeCompare(bId);
+}
+
 export default function ExtractorArchives({ files: initialFiles }: { files: ArchiveFileMeta[] }) {
     const { t } = useLang();
-    const [files, setFiles] = useState<ArchiveFileMeta[]>(initialFiles || []);
-    const [folderFilter, setFolderFilter] = useState<string>('ALL');
-    const [fileSearch, setFileSearch] = useState<string>('');
 
-    const [selectedFile, setSelectedFile] = useState<string>(initialFiles?.[0]?.filename ?? '');
+    const persistedRef = useRef<PersistedArchivesUiState>(loadPersistedUiState());
+    const initUi = persistedRef.current;
+
+    const [files, setFiles] = useState<ArchiveFileMeta[]>(() => {
+        if (initialFiles && initialFiles.length > 0) {
+            spaLastFilesList = initialFiles;
+            return initialFiles;
+        }
+        return spaLastFilesList || [];
+    });
+
+    // Resolve initial selected file without losing persisted selection
+    const resolveInitialTarget = (fileList: ArchiveFileMeta[], savedTarget: string): string => {
+        if (savedTarget === ALL_LATEST_KEY && fileList.length > 0) return ALL_LATEST_KEY;
+        if (savedTarget && fileList.some((f) => f.filename === savedTarget)) return savedTarget;
+        return fileList[0]?.filename ?? '';
+    };
+
+    const initialTarget = resolveInitialTarget(initialFiles || spaLastFilesList || [], initUi.selectedFile);
+    const initialCached = initialTarget ? spaArchiveCache.get(initialTarget) : undefined;
+
+    const [selectedFile, setSelectedFile] = useState<string>(initialTarget);
+    const [folderFilter, setFolderFilter] = useState<string>(initUi.folderFilter);
+    const [fileSearch, setFileSearch] = useState<string>(initUi.fileSearch);
+    const [fileSort, setFileSort] = useState<FileSortOption>(initUi.fileSort);
+    const [folderCollapsed, setFolderCollapsed] = useState<boolean>(initUi.folderCollapsed);
+
     const [loadingView, setLoadingView] = useState<boolean>(false);
+    const [refreshingFiles, setRefreshingFiles] = useState<boolean>(false);
     const [viewError, setViewError] = useState<string>('');
-    const [rows, setRows] = useState<ArchiveRow[]>([]);
-    const [activeMeta, setActiveMeta] = useState<ArchiveFileMeta | null>(initialFiles?.[0] ?? null);
-    const [premiumCount, setPremiumCount] = useState<number>(0);
-    const [regularCount, setRegularCount] = useState<number>(0);
 
-    const [rowSearch, setRowSearch] = useState<string>('');
-    const [tierFilter, setTierFilter] = useState<'ALL' | 'PREMIUM' | 'REGULAR'>('ALL');
-    const [page, setPage] = useState<number>(1);
+    const [rows, setRows] = useState<ArchiveRow[]>(() => initialCached?.rows ?? []);
+    const [activeMeta, setActiveMeta] = useState<ArchiveFileMeta | null>(() => initialCached?.meta ?? null);
+    const [premiumCount, setPremiumCount] = useState<number>(() => initialCached?.premiumCount ?? 0);
+    const [regularCount, setRegularCount] = useState<number>(() => initialCached?.regularCount ?? 0);
+    const [freshCount, setFreshCount] = useState<number>(() => initialCached?.freshCount ?? 0);
+    const [gachaTriedCount, setGachaTriedCount] = useState<number>(() => initialCached?.gachaTriedCount ?? 0);
+    const [gachaSuccessCount, setGachaSuccessCount] = useState<number>(() => initialCached?.gachaSuccessCount ?? 0);
+    const [trackerTgMatchCount, setTrackerTgMatchCount] = useState<number>(() => initialCached?.trackerTgMatchCount ?? 0);
+    const [trackerAnyMatchCount, setTrackerAnyMatchCount] = useState<number>(() => initialCached?.trackerAnyMatchCount ?? 0);
+    const [matchedPrefixes, setMatchedPrefixes] = useState<MatchedPrefixSummary[]>(() => initialCached?.matchedPrefixes ?? []);
+
+    // Sniper Filters & Sorting (all persisted!)
+    const [rowSearch, setRowSearch] = useState<string>(initUi.rowSearch);
+    const [tierFilter, setTierFilter] = useState<TierFilter>(initUi.tierFilter);
+    const [gachaFilter, setGachaFilter] = useState<GachaFilter>(initUi.gachaFilter);
+    const [trackerFilter, setTrackerFilter] = useState<TrackerFilter>(initUi.trackerFilter);
+    const [specificPrefix, setSpecificPrefix] = useState<string>(initUi.specificPrefix);
+    const [lastSeenFilter, setLastSeenFilter] = useState<LastSeenFilter>(initUi.lastSeenFilter);
+    const [digitFilter, setDigitFilter] = useState<DigitFilter>(initUi.digitFilter);
+    const [idLeadFilter, setIdLeadFilter] = useState<IdLeadFilter>(initUi.idLeadFilter);
+    const [usernameFilter, setUsernameFilter] = useState<UsernameFilter>(initUi.usernameFilter);
+    const [mutualFilter, setMutualFilter] = useState<MutualFilter>(initUi.mutualFilter);
+    const [contactCountryFilter, setContactCountryFilter] = useState<string>(initUi.contactCountryFilter);
+    const [rowSort, setRowSort] = useState<RowSortOption>(initUi.rowSort);
+    const [copyDelimiter, setCopyDelimiter] = useState<'newline' | 'comma'>(initUi.copyDelimiter);
+    const [page, setPage] = useState<number>(Math.max(1, Number(initUi.page) || 1));
+
     const [copiedKey, setCopiedKey] = useState<string>('');
     const [deletingFile, setDeletingFile] = useState<string>('');
+    const [copiedPhones, setCopiedPhones] = useState<Set<string>>(() => loadCopiedPhonesSet());
 
     const PAGE_SIZE = 50;
 
-    const handleCopy = (val: string, key: string) => {
-        if (!val) return;
-        navigator.clipboard?.writeText(val);
-        setCopiedKey(key);
-        setTimeout(() => setCopiedKey((prev) => (prev === key ? '' : prev)), 1500);
+    // Sync incoming server files list if updated without resetting user state
+    useEffect(() => {
+        if (initialFiles) {
+            setFiles(initialFiles);
+            spaLastFilesList = initialFiles;
+        }
+    }, [initialFiles]);
+
+    // Persist UI state continuously to localStorage so page switches & F5 never reset
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const stateToSave: PersistedArchivesUiState = {
+            selectedFile,
+            folderFilter,
+            fileSearch,
+            fileSort,
+            folderCollapsed,
+            rowSearch,
+            tierFilter,
+            gachaFilter,
+            trackerFilter,
+            specificPrefix,
+            lastSeenFilter,
+            digitFilter,
+            idLeadFilter,
+            usernameFilter,
+            mutualFilter,
+            contactCountryFilter,
+            rowSort,
+            copyDelimiter,
+            page,
+        };
+        try {
+            window.localStorage.setItem(UI_STATE_STORAGE_KEY, JSON.stringify(stateToSave));
+        } catch {
+            // Ignore storage quota errors
+        }
+    }, [
+        selectedFile,
+        folderFilter,
+        fileSearch,
+        fileSort,
+        folderCollapsed,
+        rowSearch,
+        tierFilter,
+        gachaFilter,
+        trackerFilter,
+        specificPrefix,
+        lastSeenFilter,
+        digitFilter,
+        idLeadFilter,
+        usernameFilter,
+        mutualFilter,
+        contactCountryFilter,
+        rowSort,
+        copyDelimiter,
+        page,
+    ]);
+
+    // Track & restore scroll position across Inertia page navigation
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        if (spaSavedScrollY > 0) {
+            const targetY = spaSavedScrollY;
+            requestAnimationFrame(() => {
+                window.scrollTo({ top: targetY, behavior: 'instant' as ScrollBehavior });
+            });
+        }
+        const onScroll = () => {
+            spaSavedScrollY = window.scrollY;
+        };
+        window.addEventListener('scroll', onScroll, { passive: true });
+        return () => {
+            window.removeEventListener('scroll', onScroll);
+        };
+    }, []);
+
+    const applyPayloadToState = (payload: CachedViewPayload) => {
+        setRows(payload.rows);
+        setActiveMeta(payload.meta);
+        setPremiumCount(payload.premiumCount);
+        setRegularCount(payload.regularCount);
+        setFreshCount(payload.freshCount);
+        setGachaTriedCount(payload.gachaTriedCount);
+        setGachaSuccessCount(payload.gachaSuccessCount);
+        setTrackerTgMatchCount(payload.trackerTgMatchCount);
+        setTrackerAnyMatchCount(payload.trackerAnyMatchCount);
+        setMatchedPrefixes(payload.matchedPrefixes);
     };
 
-    const userFolders = useMemo(() => {
-        const counts = new Map<string, number>();
-        for (const f of files) {
-            const u = f.username || '-';
-            counts.set(u, (counts.get(u) ?? 0) + 1);
-        }
-        return Array.from(counts.entries())
-            .map(([username, count]) => ({ username, count }))
-            .sort((a, b) => a.username.localeCompare(b.username));
-    }, [files]);
-
-    const filteredFiles = useMemo(() => {
-        const q = fileSearch.trim().toLowerCase();
-        return files.filter((f) => {
-            if (folderFilter !== 'ALL' && f.username !== folderFilter) return false;
-            if (!q) return true;
-            return (
-                f.filename.toLowerCase().includes(q) ||
-                f.username.toLowerCase().includes(q) ||
-                f.country_code.toLowerCase().includes(q)
-            );
-        });
-    }, [files, folderFilter, fileSearch]);
-
-    const loadArchive = async (filename: string) => {
-        if (!filename) {
+    const loadArchive = async (
+        targetFile: string,
+        opts: { resetPage?: boolean; forceNetwork?: boolean; silentBackground?: boolean } = {}
+    ) => {
+        if (!targetFile) {
             setRows([]);
             setActiveMeta(null);
             return;
         }
-        setSelectedFile(filename);
-        setLoadingView(true);
+
+        setSelectedFile(targetFile);
+        if (opts.resetPage) {
+            setPage(1);
+            setSpecificPrefix('ALL');
+        }
+
+        const cached = spaArchiveCache.get(targetFile);
+        if (cached && !opts.forceNetwork) {
+            applyPayloadToState(cached);
+            setViewError('');
+            if (!opts.silentBackground) {
+                return;
+            }
+        }
+
+        if (!opts.silentBackground) {
+            setLoadingView(true);
+        }
         setViewError('');
-        setPage(1);
+
         try {
-            const resp = await axios.get(route('v3rnet.api.extractor-archives.view', { file: filename }), {
-                timeout: 15000,
+            const resp = await axios.get(route('v3rnet.api.extractor-archives.view', { file: targetFile }), {
+                timeout: 25000,
             });
             if (resp.data?.ok) {
-                setRows(resp.data.rows || []);
-                setActiveMeta(resp.data.meta || null);
-                setPremiumCount(Number(resp.data.premium_count || 0));
-                setRegularCount(Number(resp.data.regular_count || 0));
-            } else {
+                const payload: CachedViewPayload = {
+                    meta: resp.data.meta || null,
+                    rows: resp.data.rows || [],
+                    premiumCount: Number(resp.data.premium_count || 0),
+                    regularCount: Number(resp.data.regular_count || 0),
+                    freshCount: Number(resp.data.fresh_count || 0),
+                    gachaTriedCount: Number(resp.data.gacha_tried_count || 0),
+                    gachaSuccessCount: Number(resp.data.gacha_success_count || 0),
+                    trackerTgMatchCount: Number(resp.data.tracker_tg_match_count || 0),
+                    trackerAnyMatchCount: Number(resp.data.tracker_any_match_count || 0),
+                    matchedPrefixes: resp.data.matched_prefixes || [],
+                    fetchedAt: Date.now(),
+                };
+                spaArchiveCache.set(targetFile, payload);
+                applyPayloadToState(payload);
+            } else if (!opts.silentBackground) {
                 setViewError(resp.data?.message || t('Gagal memuat arsip.', 'Failed to load archive.'));
             }
         } catch (err: any) {
-            setViewError(err?.response?.data?.message || t('Gagal memuat file arsip.', 'Failed to load archive file.'));
+            if (!opts.silentBackground) {
+                setViewError(err?.response?.data?.message || t('Gagal memuat file arsip.', 'Failed to load archive file.'));
+            }
         } finally {
-            setLoadingView(false);
+            if (!opts.silentBackground) {
+                setLoadingView(false);
+            }
         }
     };
 
+    // On mount: if already in SPA cache, render immediately (0ms) and refresh Gacha/PrefixTracker status silently in background!
     useEffect(() => {
-        if (initialFiles && initialFiles.length > 0) {
-            loadArchive(initialFiles[0].filename);
+        if (!initialTarget) return;
+        if (spaArchiveCache.has(initialTarget)) {
+            applyPayloadToState(spaArchiveCache.get(initialTarget)!);
+            loadArchive(initialTarget, { resetPage: false, forceNetwork: true, silentBackground: true });
+        } else {
+            loadArchive(initialTarget, { resetPage: false, forceNetwork: true });
         }
     }, []);
+
+    const handleRefreshAll = async () => {
+        setRefreshingFiles(true);
+        try {
+            const resp = await axios.get(route('v3rnet.api.extractor-archives.files'), { timeout: 10000 });
+            if (resp.data?.ok && Array.isArray(resp.data.files)) {
+                const nextFiles: ArchiveFileMeta[] = resp.data.files;
+                setFiles(nextFiles);
+                spaLastFilesList = nextFiles;
+                spaArchiveCache.delete(ALL_LATEST_KEY);
+                const nextTarget =
+                    selectedFile && (selectedFile === ALL_LATEST_KEY || nextFiles.some((f) => f.filename === selectedFile))
+                        ? selectedFile
+                        : (nextFiles[0]?.filename ?? '');
+                if (nextTarget) {
+                    await loadArchive(nextTarget, { resetPage: false, forceNetwork: true });
+                }
+            }
+        } finally {
+            setRefreshingFiles(false);
+        }
+    };
+
+    const markPhonesCopied = (digitsList: string[]) => {
+        if (digitsList.length === 0) return;
+        setCopiedPhones((prev) => {
+            const next = new Set(prev);
+            for (const d of digitsList) {
+                if (d) next.add(d);
+            }
+            saveCopiedPhonesSet(next);
+            return next;
+        });
+    };
+
+    const handleCopy = (val: string, key: string, phoneDigitsToMark?: string[]) => {
+        if (!val) return;
+        navigator.clipboard?.writeText(val);
+        setCopiedKey(key);
+        if (phoneDigitsToMark && phoneDigitsToMark.length > 0) {
+            markPhonesCopied(phoneDigitsToMark);
+        }
+        setTimeout(() => setCopiedKey((prev) => (prev === key ? '' : prev)), 1500);
+    };
 
     const handleDeleteFile = async (filename: string) => {
         if (!confirm(t(`Hapus arsip ${filename}?`, `Delete archive ${filename}?`))) return;
@@ -142,16 +559,21 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                 data: { file: filename },
             });
             if (resp.data?.ok) {
+                spaArchiveCache.delete(filename);
+                spaArchiveCache.delete(ALL_LATEST_KEY);
                 const next = files.filter((f) => f.filename !== filename);
                 setFiles(next);
+                spaLastFilesList = next;
                 if (selectedFile === filename) {
                     if (next.length > 0) {
-                        loadArchive(next[0].filename);
+                        loadArchive(next[0].filename, { resetPage: true, forceNetwork: true });
                     } else {
                         setSelectedFile('');
                         setRows([]);
                         setActiveMeta(null);
                     }
+                } else if (selectedFile === ALL_LATEST_KEY) {
+                    loadArchive(ALL_LATEST_KEY, { resetPage: false, forceNetwork: true });
                 }
             }
         } finally {
@@ -159,21 +581,239 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
         }
     };
 
+    const userFolders = useMemo(() => {
+        const counts = new Map<string, { count: number; totalRows: number; latestMtime: number }>();
+        for (const f of files) {
+            const u = f.username || '-';
+            const cur = counts.get(u) || { count: 0, totalRows: 0, latestMtime: 0 };
+            cur.count += 1;
+            cur.totalRows += f.row_count;
+            cur.latestMtime = Math.max(cur.latestMtime, f.mtime);
+            counts.set(u, cur);
+        }
+        return Array.from(counts.entries())
+            .map(([username, info]) => ({ username, ...info }))
+            .sort((a, b) => b.latestMtime - a.latestMtime);
+    }, [files]);
+
+    const filteredFiles = useMemo(() => {
+        const q = fileSearch.trim().toLowerCase();
+        const list = files.filter((f) => {
+            if (folderFilter !== 'ALL' && f.username !== folderFilter) return false;
+            if (!q) return true;
+            return (
+                f.filename.toLowerCase().includes(q) ||
+                f.username.toLowerCase().includes(q) ||
+                f.country_code.toLowerCase().includes(q) ||
+                (`+${f.country_code}`).includes(q)
+            );
+        });
+
+        return [...list].sort((a, b) => {
+            if (fileSort === 'most_rows') {
+                if (b.row_count !== a.row_count) return b.row_count - a.row_count;
+                return b.mtime - a.mtime;
+            }
+            if (fileSort === 'country') {
+                const cmp = a.country_code.localeCompare(b.country_code);
+                if (cmp !== 0) return cmp;
+                return b.mtime - a.mtime;
+            }
+            if (fileSort === 'username') {
+                const cmp = a.username.localeCompare(b.username);
+                if (cmp !== 0) return cmp;
+                return b.mtime - a.mtime;
+            }
+            return b.mtime - a.mtime;
+        });
+    }, [files, folderFilter, fileSearch, fileSort]);
+
+    const totalAllRowsEstimate = useMemo(() => files.reduce((acc, f) => acc + f.row_count, 0), [files]);
+
+    // Dynamic ID Digit Distribution & Contact Country Breakdown for currently loaded archive
+    const digitDistribution = useMemo(() => {
+        const map = new Map<number, number>();
+        for (const r of rows) {
+            if (r.id_digits > 0) {
+                map.set(r.id_digits, (map.get(r.id_digits) ?? 0) + 1);
+            }
+        }
+        return Array.from(map.entries())
+            .map(([digits, count]) => ({ digits, count }))
+            .sort((a, b) => a.digits - b.digits);
+    }, [rows]);
+
+    const contactCountries = useMemo(() => {
+        const map = new Map<string, number>();
+        for (const r of rows) {
+            if (r.contact_country_code && r.contact_country_code !== '-') {
+                map.set(r.contact_country_code, (map.get(r.contact_country_code) ?? 0) + 1);
+            }
+        }
+        return Array.from(map.entries())
+            .map(([code, count]) => ({ code, count }))
+            .sort((a, b) => b.count - a.count);
+    }, [rows]);
+
+    // Filter + Sort Rows
     const filteredRows = useMemo(() => {
         const q = rowSearch.trim().toLowerCase();
-        return rows.filter((r) => {
+        const qDigits = q.replace(/\D+/g, '');
+
+        const list = rows.filter((r) => {
             if (tierFilter === 'PREMIUM' && !r.is_premium) return false;
             if (tierFilter === 'REGULAR' && r.is_premium) return false;
+
+            // Gacha Filter
+            const gStatus = r.gacha?.status || 'never';
+            if (gachaFilter === 'FRESH' && gStatus !== 'never') return false;
+            if (gachaFilter === 'TRIED_NO_OTP' && gStatus !== 'tried' && gStatus !== 'pending') return false;
+            if (gachaFilter === 'OTP_SUCCESS' && gStatus !== 'success') return false;
+            if (gachaFilter === 'ANY_TOUCHED' && gStatus === 'never') return false;
+            if (gachaFilter === 'NOT_COPIED_ADMIN' && r.phone_digits && copiedPhones.has(r.phone_digits)) return false;
+
+            // Prefix Tracker Filter
+            const tm = r.tracker_match;
+            if (trackerFilter === 'TG_MATCH' && (!tm || !tm.has_telegram)) return false;
+            if (trackerFilter === 'ANY_MATCH' && !tm) return false;
+            if (trackerFilter === 'LIVE_MATCH' && (!tm || !tm.is_live)) return false;
+            if (trackerFilter === 'NO_MATCH' && tm !== null) return false;
+            if (specificPrefix !== 'ALL') {
+                if (!tm || tm.digits !== specificPrefix) {
+                    if (!r.phone_digits.startsWith(specificPrefix)) return false;
+                }
+            }
+
+            // Last Seen Filter
+            if (lastSeenFilter !== 'ALL') {
+                const ls = getLastSeenRank(r.last_seen);
+                if (lastSeenFilter === 'INACTIVE_ALL') {
+                    if (ls.bucket !== 'LONG_TIME_AGO' && ls.bucket !== 'WITHIN_MONTH') return false;
+                } else if (ls.bucket !== lastSeenFilter) {
+                    return false;
+                }
+            }
+
+            // ID Digit Filter
+            if (digitFilter !== 'ALL') {
+                const d = r.id_digits;
+                if (d <= 0) return false;
+                if (digitFilter === 'LE_7' && d > 7) return false;
+                if (digitFilter === 'LE_8' && d > 8) return false;
+                if (digitFilter === 'LE_9' && d > 9) return false;
+                if (digitFilter === 'EXACT_5' && d !== 5) return false;
+                if (digitFilter === 'EXACT_6' && d !== 6) return false;
+                if (digitFilter === 'EXACT_7' && d !== 7) return false;
+                if (digitFilter === 'EXACT_8' && d !== 8) return false;
+                if (digitFilter === 'EXACT_9' && d !== 9) return false;
+                if (digitFilter === 'EXACT_10' && d !== 10) return false;
+            }
+
+            // ID Leading Digit Filter
+            if (idLeadFilter !== 'ALL') {
+                const fd = r.id_first_digit;
+                if (fd <= 0) return false;
+                if (idLeadFilter === 'LEAD_1_5' && (fd < 1 || fd > 5)) return false;
+                if (idLeadFilter === 'LEAD_1_3' && (fd < 1 || fd > 3)) return false;
+                if (idLeadFilter === '6_PLUS' && fd < 6) return false;
+                if (['1', '2', '3', '4', '5'].includes(idLeadFilter) && String(fd) !== idLeadFilter) return false;
+            }
+
+            // Username & Mutual & Country Filter
+            if (usernameFilter === 'HAS_USERNAME' && (!r.username || r.username === '-')) return false;
+            if (usernameFilter === 'NO_USERNAME' && r.username && r.username !== '-') return false;
+            if (mutualFilter === 'MUTUAL' && r.mutual_status.toUpperCase() !== 'MUTUAL') return false;
+            if (mutualFilter === 'NON_MUTUAL' && r.mutual_status.toUpperCase() === 'MUTUAL') return false;
+            if (contactCountryFilter !== 'ALL' && r.contact_country_code !== contactCountryFilter) return false;
+
             if (!q) return true;
+
+            if (qDigits.length >= 3 && r.phone_digits.includes(qDigits)) return true;
             return (
                 r.phone.toLowerCase().includes(q) ||
                 r.username.toLowerCase().includes(q) ||
                 r.user_id.toLowerCase().includes(q) ||
                 r.name.toLowerCase().includes(q) ||
-                r.last_seen.toLowerCase().includes(q)
+                r.last_seen.toLowerCase().includes(q) ||
+                (r.source_user || '').toLowerCase().includes(q) ||
+                (r.tracker_match?.prefix || '').toLowerCase().includes(q) ||
+                (r.tracker_match?.country || '').toLowerCase().includes(q)
             );
         });
-    }, [rows, rowSearch, tierFilter]);
+
+        return [...list].sort((a, b) => {
+            if (rowSort === 'id_asc') {
+                return compareNumericIdAsc(a.user_id, a.id_digits, b.user_id, b.id_digits);
+            }
+            if (rowSort === 'id_desc') {
+                return compareNumericIdAsc(b.user_id, b.id_digits, a.user_id, a.id_digits);
+            }
+            if (rowSort === 'last_seen_oldest') {
+                const ra = getLastSeenRank(a.last_seen);
+                const rb = getLastSeenRank(b.last_seen);
+                if (ra.rank !== rb.rank) return ra.rank - rb.rank;
+                if (ra.tsScore !== rb.tsScore) return ra.tsScore - rb.tsScore;
+                return compareNumericIdAsc(a.user_id, a.id_digits, b.user_id, b.id_digits);
+            }
+            if (rowSort === 'last_seen_newest') {
+                const ra = getLastSeenRank(a.last_seen);
+                const rb = getLastSeenRank(b.last_seen);
+                if (rb.rank !== ra.rank) return rb.rank - ra.rank;
+                if (rb.tsScore !== ra.tsScore) return rb.tsScore - ra.tsScore;
+                return compareNumericIdAsc(a.user_id, a.id_digits, b.user_id, b.id_digits);
+            }
+            if (rowSort === 'tracker_tg_hits') {
+                const aTg = a.tracker_match?.has_telegram ? 1 : 0;
+                const bTg = b.tracker_match?.has_telegram ? 1 : 0;
+                if (bTg !== aTg) return bTg - aTg;
+                const aLive = a.tracker_match?.is_live ? 1 : 0;
+                const bLive = b.tracker_match?.is_live ? 1 : 0;
+                if (bLive !== aLive) return bLive - aLive;
+                const aHits = a.tracker_match?.telegram_hits ?? -1;
+                const bHits = b.tracker_match?.telegram_hits ?? -1;
+                if (bHits !== aHits) return bHits - aHits;
+                return compareNumericIdAsc(a.user_id, a.id_digits, b.user_id, b.id_digits);
+            }
+            if (rowSort === 'tracker_all_hits') {
+                const aLive = a.tracker_match?.is_live ? 1 : 0;
+                const bLive = b.tracker_match?.is_live ? 1 : 0;
+                if (bLive !== aLive) return bLive - aLive;
+                const aHits = a.tracker_match?.total_hits ?? -1;
+                const bHits = b.tracker_match?.total_hits ?? -1;
+                if (bHits !== aHits) return bHits - aHits;
+                return compareNumericIdAsc(a.user_id, a.id_digits, b.user_id, b.id_digits);
+            }
+            if (rowSort === 'fresh_id_asc') {
+                const aFresh = (a.gacha?.status || 'never') === 'never' ? 1 : 0;
+                const bFresh = (b.gacha?.status || 'never') === 'never' ? 1 : 0;
+                if (bFresh !== aFresh) return bFresh - aFresh;
+                return compareNumericIdAsc(a.user_id, a.id_digits, b.user_id, b.id_digits);
+            }
+            if (rowSort === 'premium_first') {
+                if (a.is_premium !== b.is_premium) return a.is_premium ? -1 : 1;
+                return compareNumericIdAsc(a.user_id, a.id_digits, b.user_id, b.id_digits);
+            }
+            if (rowSort === 'phone_asc') {
+                return a.phone.localeCompare(b.phone);
+            }
+            return a.no - b.no;
+        });
+    }, [
+        rows,
+        rowSearch,
+        tierFilter,
+        gachaFilter,
+        trackerFilter,
+        specificPrefix,
+        lastSeenFilter,
+        digitFilter,
+        idLeadFilter,
+        usernameFilter,
+        mutualFilter,
+        contactCountryFilter,
+        rowSort,
+        copiedPhones,
+    ]);
 
     const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
     const safePage = Math.min(page, totalPages);
@@ -182,14 +822,129 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
         return filteredRows.slice(start, start + PAGE_SIZE);
     }, [filteredRows, safePage]);
 
-    useEffect(() => {
-        setPage(1);
-    }, [rowSearch, tierFilter]);
+    const activeFilterCount = useMemo(() => {
+        let c = 0;
+        if (rowSearch.trim()) c++;
+        if (tierFilter !== 'ALL') c++;
+        if (gachaFilter !== 'ALL') c++;
+        if (trackerFilter !== 'ALL') c++;
+        if (specificPrefix !== 'ALL') c++;
+        if (lastSeenFilter !== 'ALL') c++;
+        if (digitFilter !== 'ALL') c++;
+        if (idLeadFilter !== 'ALL') c++;
+        if (usernameFilter !== 'ALL') c++;
+        if (mutualFilter !== 'ALL') c++;
+        if (contactCountryFilter !== 'ALL') c++;
+        return c;
+    }, [
+        rowSearch,
+        tierFilter,
+        gachaFilter,
+        trackerFilter,
+        specificPrefix,
+        lastSeenFilter,
+        digitFilter,
+        idLeadFilter,
+        usernameFilter,
+        mutualFilter,
+        contactCountryFilter,
+    ]);
 
-    const allFilteredPhones = useMemo(
-        () => filteredRows.map((r) => r.phone).filter((p) => p && p !== '-').join('\n'),
+    const resetAllSniperFilters = () => {
+        setRowSearch('');
+        setTierFilter('ALL');
+        setGachaFilter('ALL');
+        setTrackerFilter('ALL');
+        setSpecificPrefix('ALL');
+        setLastSeenFilter('ALL');
+        setDigitFilter('ALL');
+        setIdLeadFilter('ALL');
+        setUsernameFilter('ALL');
+        setMutualFilter('ALL');
+        setContactCountryFilter('ALL');
+        setRowSort('id_asc');
+        setPage(1);
+    };
+
+    const applyPreset = (preset: 'OLDEST_FRESH' | 'TRACKER_TG_FRESH' | 'TARGET_9D_1_5' | 'PREMIUM_FRESH') => {
+        setRowSearch('');
+        setSpecificPrefix('ALL');
+        setUsernameFilter('ALL');
+        setMutualFilter('ALL');
+        setContactCountryFilter('ALL');
+        setPage(1);
+
+        if (preset === 'OLDEST_FRESH') {
+            setTierFilter('ALL');
+            setGachaFilter('FRESH');
+            setTrackerFilter('ALL');
+            setLastSeenFilter('INACTIVE_ALL');
+            setDigitFilter('LE_9');
+            setIdLeadFilter('ALL');
+            setRowSort('id_asc');
+        } else if (preset === 'TRACKER_TG_FRESH') {
+            setTierFilter('ALL');
+            setGachaFilter('FRESH');
+            setTrackerFilter('TG_MATCH');
+            setLastSeenFilter('ALL');
+            setDigitFilter('ALL');
+            setIdLeadFilter('ALL');
+            setRowSort('tracker_tg_hits');
+        } else if (preset === 'TARGET_9D_1_5') {
+            setTierFilter('ALL');
+            setGachaFilter('FRESH');
+            setTrackerFilter('ALL');
+            setLastSeenFilter('ALL');
+            setDigitFilter('EXACT_9');
+            setIdLeadFilter('LEAD_1_5');
+            setRowSort('last_seen_oldest');
+        } else if (preset === 'PREMIUM_FRESH') {
+            setTierFilter('PREMIUM');
+            setGachaFilter('FRESH');
+            setTrackerFilter('ALL');
+            setLastSeenFilter('ALL');
+            setDigitFilter('ALL');
+            setIdLeadFilter('ALL');
+            setRowSort('id_asc');
+        }
+    };
+
+    const filteredValidPhones = useMemo(
+        () => filteredRows.filter((r) => r.phone && r.phone !== '-'),
         [filteredRows]
     );
+
+    const formattedCopyPhones = useMemo(() => {
+        const sep = copyDelimiter === 'comma' ? ',' : '\n';
+        return filteredValidPhones.map((r) => r.phone).join(sep);
+    }, [filteredValidPhones, copyDelimiter]);
+
+    const matchedPrefixesCommaString = useMemo(
+        () => matchedPrefixes.map((mp) => mp.prefix).join(','),
+        [matchedPrefixes]
+    );
+
+    const handleExportFilteredTxt = () => {
+        if (filteredRows.length === 0) return;
+        const header = 'No\tUser ID\tPhone Number\tUsername\tLast Seen\tPremium\tMutual Status\tName\n';
+        const body = filteredRows
+            .map((r, idx) => {
+                const uname = r.username === '-' ? '-' : r.username.replace(/^@/, '');
+                const prem = r.is_premium ? 'YES' : 'NO';
+                return `${idx + 1}\t${r.user_id}\t${r.phone}\t${uname}\t${r.last_seen}\t${prem}\t${r.mutual_status}\t${r.name}`;
+            })
+            .join('\n');
+        const blob = new Blob([header + body + '\n'], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const tag = selectedFile === ALL_LATEST_KEY ? 'gabungan_terbaru' : selectedFile.replace(/\.txt$/i, '');
+        a.href = url;
+        a.download = `filtered_${tag}_${filteredRows.length}rows.txt`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    };
 
     return (
         <AuthenticatedLayout
@@ -200,369 +955,1145 @@ export default function ExtractorArchives({ files: initialFiles }: { files: Arch
                             <FolderOpen size={18} />
                         </div>
                         <div>
-                            <h2 className="text-lg font-black tracking-tight text-neutral-900 dark:text-white">
-                                {t('Arsip TG Extractor (Admin)', 'TG Extractor Archives (Admin)')}
-                            </h2>
+                            <div className="flex items-center gap-2">
+                                <h2 className="text-lg font-black tracking-tight text-neutral-900 dark:text-white">
+                                    {t('Arsip & Sniper TG Extractor (Admin)', 'TG Extractor Sniper & Archives (Admin)')}
+                                </h2>
+                                <span className="px-2 py-0.5 rounded bg-lime-500 text-neutral-950 text-[10px] font-black uppercase tracking-wider">
+                                    AUTO-SAVE STATE
+                                </span>
+                            </div>
                             <p className="text-[11px] font-mono text-neutral-500 dark:text-neutral-400">
-                                storage/app/extractor_archives • {files.length} {t('file tersimpan', 'archived files')}
+                                storage/app/extractor_archives • {files.length} {t('file', 'files')} • ~{totalAllRowsEstimate}{' '}
+                                {t('total kontak', 'total contacts')}
                             </p>
                         </div>
                     </div>
 
-                    <button
-                        type="button"
-                        onClick={() => router.reload({ only: ['files'] })}
-                        className="px-3 py-1.5 rounded-lg text-xs font-bold bg-neutral-100 dark:bg-neutral-800 hover:bg-lime-500 hover:text-neutral-950 transition-colors"
-                    >
-                        {t('Refresh Folder', 'Refresh Folder')}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setFolderCollapsed((v) => !v)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-neutral-700 transition-colors"
+                        >
+                            {folderCollapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
+                            {folderCollapsed ? t('Tampilkan Folder', 'Show Folder') : t('Layar Penuh Tabel', 'Full Table')}
+                        </button>
+
+                        <button
+                            type="button"
+                            disabled={refreshingFiles}
+                            onClick={handleRefreshAll}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black bg-lime-500 text-neutral-950 hover:bg-lime-400 transition-colors disabled:opacity-50"
+                        >
+                            <RefreshCw size={13} className={refreshingFiles ? 'animate-spin' : ''} />
+                            {t('Cek Arsip Terbaru', 'Sync Latest Archives')}
+                        </button>
+                    </div>
                 </div>
             }
         >
-            <Head title={t('Arsip TG Extractor', 'TG Extractor Archives')} />
+            <Head title={t('Arsip & Sniper TG Extractor', 'TG Extractor Archives')} />
 
-            <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6">
+            <div className="max-w-[1600px] mx-auto px-3 sm:px-5 py-4 sm:py-5">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                    {/* Left: Folder & File Browser */}
-                    <div className="lg:col-span-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-3.5 space-y-3 h-fit">
-                        <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-neutral-700 dark:text-neutral-200">
-                                <Folder size={15} className="text-lime-500" />
-                                {t('Folder Hasil Scrape', 'Scrape Archive Folder')}
+                    {/* Left: Folder & Latest Archives Browser */}
+                    {!folderCollapsed && (
+                        <div className="lg:col-span-4 xl:col-span-3 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-3.5 space-y-3 h-fit">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-neutral-700 dark:text-neutral-200">
+                                    <Folder size={15} className="text-lime-500" />
+                                    {t('Arsip Terbaru', 'Latest Archives')}
+                                </div>
+                                <select
+                                    value={fileSort}
+                                    onChange={(e) => setFileSort(e.target.value as FileSortOption)}
+                                    className="px-2 py-1 rounded-md bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-[10px] font-bold text-neutral-700 dark:text-neutral-200 outline-none"
+                                >
+                                    <option value="newest">{t('Urut: Terbaru', 'Sort: Newest')}</option>
+                                    <option value="most_rows">{t('Urut: Kontak Terbanyak', 'Sort: Most Contacts')}</option>
+                                    <option value="country">{t('Urut: Kode Negara', 'Sort: Country Code')}</option>
+                                    <option value="username">{t('Urut: User A-Z', 'Sort: User A-Z')}</option>
+                                </select>
                             </div>
-                            <span className="px-2 py-0.5 rounded bg-lime-500/15 text-lime-600 dark:text-lime-400 font-mono text-[11px] font-black">
-                                {filteredFiles.length}
-                            </span>
-                        </div>
 
-                        {/* Search file */}
-                        <div className="relative">
-                            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
-                            <input
-                                type="text"
-                                value={fileSearch}
-                                onChange={(e) => setFileSearch(e.target.value)}
-                                placeholder={t('Cari user, kode negara, atau nama file...', 'Search user, country code, or filename...')}
-                                className="w-full pl-8 pr-3 py-2 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-xs outline-none focus:ring-2 focus:ring-lime-500"
-                            />
-                        </div>
-
-                        {/* Folder by Username */}
-                        <div className="flex flex-wrap gap-1.5">
-                            <button
-                                type="button"
-                                onClick={() => setFolderFilter('ALL')}
-                                className={`px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider transition-all ${
-                                    folderFilter === 'ALL'
-                                        ? 'bg-lime-500 text-neutral-950'
-                                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-lime-400'
-                                }`}
-                            >
-                                ALL ({files.length})
-                            </button>
-                            {userFolders.map((uf) => (
+                            {/* Combined All Latest Archives Card */}
+                            {files.length > 0 && (
                                 <button
-                                    key={uf.username}
                                     type="button"
-                                    onClick={() => setFolderFilter(folderFilter === uf.username ? 'ALL' : uf.username)}
-                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-bold transition-all ${
-                                        folderFilter === uf.username
+                                    onClick={() => loadArchive(ALL_LATEST_KEY, { resetPage: true })}
+                                    className={`w-full text-left rounded-lg border p-2.5 transition-all ${
+                                        selectedFile === ALL_LATEST_KEY
+                                            ? 'border-lime-500 bg-gradient-to-r from-lime-500/20 via-emerald-500/10 to-transparent shadow-sm'
+                                            : 'border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950/70 hover:border-lime-500/50'
+                                    }`}
+                                >
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-1.5">
+                                            <Flame size={14} className="text-lime-500" />
+                                            <span className="text-xs font-black text-neutral-900 dark:text-white">
+                                                {t('Gabungan Semua Arsip Terbaru', 'All Latest Archives (Merged)')}
+                                            </span>
+                                        </div>
+                                        <span className="px-1.5 py-0.5 rounded bg-lime-500 text-neutral-950 font-mono text-[9px] font-black">
+                                            ALL
+                                        </span>
+                                    </div>
+                                    <p className="text-[10px] text-neutral-500 dark:text-neutral-400 mt-1">
+                                        {t(
+                                            `Gabung unik dari ${files.length} file terbaru (otomatis hapus duplikat nomor)`,
+                                            `Deduplicated merge across ${files.length} latest files`
+                                        )}
+                                    </p>
+                                </button>
+                            )}
+
+                            {/* Search file */}
+                            <div className="relative">
+                                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
+                                <input
+                                    type="text"
+                                    value={fileSearch}
+                                    onChange={(e) => setFileSearch(e.target.value)}
+                                    placeholder={t('Cari user, +kode negara, nama file...', 'Search user, +country, filename...')}
+                                    className="w-full pl-8 pr-3 py-2 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-xs outline-none focus:ring-2 focus:ring-lime-500"
+                                />
+                            </div>
+
+                            {/* Folder by Username */}
+                            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                                <button
+                                    type="button"
+                                    onClick={() => setFolderFilter('ALL')}
+                                    className={`px-2 py-1 rounded-md text-[10px] font-black uppercase tracking-wider transition-all ${
+                                        folderFilter === 'ALL'
                                             ? 'bg-lime-500 text-neutral-950'
                                             : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-lime-400'
                                     }`}
                                 >
-                                    <Folder size={11} />
-                                    <span>{uf.username}</span>
-                                    <span className="opacity-70 font-mono">({uf.count})</span>
+                                    ALL ({files.length})
                                 </button>
-                            ))}
-                        </div>
+                                {userFolders.map((uf) => (
+                                    <button
+                                        key={uf.username}
+                                        type="button"
+                                        onClick={() => setFolderFilter(folderFilter === uf.username ? 'ALL' : uf.username)}
+                                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold transition-all ${
+                                            folderFilter === uf.username
+                                                ? 'bg-lime-500 text-neutral-950'
+                                                : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-lime-400'
+                                        }`}
+                                    >
+                                        <Folder size={10} />
+                                        <span>{uf.username}</span>
+                                        <span className="opacity-70 font-mono">({uf.count})</span>
+                                    </button>
+                                ))}
+                            </div>
 
-                        {/* File list */}
-                        <div className="space-y-1.5 max-h-[540px] overflow-y-auto pr-1">
-                            {filteredFiles.length > 0 ? (
-                                filteredFiles.map((f) => {
-                                    const isActive = selectedFile === f.filename;
-                                    return (
-                                        <div
-                                            key={f.filename}
-                                            className={`group rounded-lg border p-2.5 transition-all cursor-pointer ${
-                                                isActive
-                                                    ? 'border-lime-500 bg-lime-500/10'
-                                                    : 'border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-950/60 hover:border-lime-500/50'
-                                            }`}
-                                            onClick={() => loadArchive(f.filename)}
-                                        >
-                                            <div className="flex items-start justify-between gap-2">
-                                                <div className="min-w-0 flex-1">
-                                                    <div className="flex items-center gap-1.5">
-                                                        <FileText size={13} className={isActive ? 'text-lime-500' : 'text-neutral-400'} />
-                                                        <span className="text-xs font-black text-neutral-900 dark:text-white truncate">
-                                                            {f.username}
-                                                        </span>
-                                                        {f.country_code !== '-' && (
-                                                            <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-600 dark:text-sky-400 font-mono text-[10px] font-bold">
-                                                                +{f.country_code}
+                            {/* File list */}
+                            <div className="space-y-1.5 max-h-[580px] overflow-y-auto pr-1">
+                                {filteredFiles.length > 0 ? (
+                                    filteredFiles.map((f, idx) => {
+                                        const isActive = selectedFile === f.filename;
+                                        const age = formatRelativeAge(f.mtime, t);
+                                        return (
+                                            <div
+                                                key={f.filename}
+                                                className={`group rounded-lg border p-2.5 transition-all cursor-pointer ${
+                                                    isActive
+                                                        ? 'border-lime-500 bg-lime-500/10'
+                                                        : 'border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-950/60 hover:border-lime-500/50'
+                                                }`}
+                                                onClick={() => loadArchive(f.filename, { resetPage: true })}
+                                            >
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            <FileText size={13} className={isActive ? 'text-lime-500' : 'text-neutral-400'} />
+                                                            <span className="text-xs font-black text-neutral-900 dark:text-white truncate">
+                                                                {f.username}
                                                             </span>
-                                                        )}
+                                                            {f.country_code !== '-' && (
+                                                                <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-600 dark:text-sky-400 font-mono text-[10px] font-bold">
+                                                                    +{f.country_code}
+                                                                </span>
+                                                            )}
+                                                            {(age.isRecent || idx === 0) && (
+                                                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-500 dark:text-emerald-400 text-[9px] font-black uppercase">
+                                                                    {age.label}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <div className="text-[10px] font-mono text-neutral-500 dark:text-neutral-400 truncate mt-0.5">
+                                                            {f.filename}
+                                                        </div>
+                                                        <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-mono text-neutral-500 dark:text-neutral-400">
+                                                            <span>{f.captured_at}</span>
+                                                            <span>•</span>
+                                                            <span className="text-lime-600 dark:text-lime-400 font-bold">
+                                                                {f.row_count} {t('kontak', 'contacts')}
+                                                            </span>
+                                                            <span>•</span>
+                                                            <span>{formatBytes(f.size_bytes)}</span>
+                                                        </div>
                                                     </div>
-                                                    <div className="text-[10px] font-mono text-neutral-500 dark:text-neutral-400 truncate mt-0.5">
-                                                        {f.filename}
-                                                    </div>
-                                                    <div className="flex flex-wrap items-center gap-2 mt-1 text-[10px] font-mono text-neutral-500 dark:text-neutral-400">
-                                                        <span>{f.captured_at}</span>
-                                                        <span>•</span>
-                                                        <span className="text-lime-600 dark:text-lime-400 font-bold">
-                                                            {f.row_count} {t('kontak', 'contacts')}
-                                                        </span>
-                                                        <span>•</span>
-                                                        <span>{formatBytes(f.size_bytes)}</span>
-                                                    </div>
-                                                </div>
 
-                                                <div
-                                                    className="flex items-center gap-1 flex-shrink-0"
-                                                    onClick={(e) => e.stopPropagation()}
-                                                >
-                                                    <a
-                                                        href={route('v3rnet.api.extractor-archives.download', { file: f.filename })}
-                                                        title={t('Download .txt', 'Download .txt')}
-                                                        className="p-1.5 rounded-md bg-neutral-200/70 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-lime-500 hover:text-neutral-950 transition-colors"
+                                                    <div
+                                                        className="flex items-center gap-1 flex-shrink-0"
+                                                        onClick={(e) => e.stopPropagation()}
                                                     >
-                                                        <Download size={13} />
-                                                    </a>
-                                                    <button
-                                                        type="button"
-                                                        disabled={deletingFile === f.filename}
-                                                        onClick={() => handleDeleteFile(f.filename)}
-                                                        title={t('Hapus arsip', 'Delete archive')}
-                                                        className="p-1.5 rounded-md bg-neutral-200/70 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-red-500 hover:text-white transition-colors disabled:opacity-50"
-                                                    >
-                                                        <Trash2 size={13} />
-                                                    </button>
+                                                        <a
+                                                            href={route('v3rnet.api.extractor-archives.download', { file: f.filename })}
+                                                            title={t('Download .txt asli', 'Download raw .txt')}
+                                                            className="p-1.5 rounded-md bg-neutral-200/70 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-lime-500 hover:text-neutral-950 transition-colors"
+                                                        >
+                                                            <Download size={12} />
+                                                        </a>
+                                                        <button
+                                                            type="button"
+                                                            disabled={deletingFile === f.filename}
+                                                            onClick={() => handleDeleteFile(f.filename)}
+                                                            title={t('Hapus arsip', 'Delete archive')}
+                                                            className="p-1.5 rounded-md bg-neutral-200/70 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-red-500 hover:text-white transition-colors disabled:opacity-50"
+                                                        >
+                                                            <Trash2 size={12} />
+                                                        </button>
+                                                    </div>
                                                 </div>
                                             </div>
-                                        </div>
-                                    );
-                                })
-                            ) : (
-                                <div className="py-10 text-center text-xs text-neutral-500 dark:text-neutral-400">
-                                    {t('Belum ada file arsip extractor.', 'No extractor archive files yet.')}
-                                </div>
-                            )}
-                        </div>
-                    </div>
-
-                    {/* Right: Extractor Table Viewer */}
-                    <div className="lg:col-span-8 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 overflow-hidden">
-                        {/* Top Toolbar */}
-                        <div className="p-3.5 border-b border-neutral-200 dark:border-neutral-800 space-y-3">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="min-w-0">
-                                    <div className="text-sm font-black text-neutral-900 dark:text-white truncate">
-                                        {activeMeta ? activeMeta.filename : t('Pilih file dari folder', 'Select a file from the folder')}
+                                        );
+                                    })
+                                ) : (
+                                    <div className="py-10 text-center text-xs text-neutral-500 dark:text-neutral-400">
+                                        {t('Belum ada file arsip extractor.', 'No extractor archive files yet.')}
                                     </div>
+                                )}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Right: Sniper Intelligence & Extractor Table Viewer */}
+                    <div
+                        className={`${
+                            folderCollapsed ? 'lg:col-span-12' : 'lg:col-span-8 xl:col-span-9'
+                        } space-y-3`}
+                    >
+                        {/* KPI Summary Strip */}
+                        {activeMeta && (
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setGachaFilter(gachaFilter === 'FRESH' ? 'ALL' : 'FRESH');
+                                        setPage(1);
+                                    }}
+                                    className={`text-left rounded-xl border p-3 transition-all ${
+                                        gachaFilter === 'FRESH'
+                                            ? 'border-emerald-500 bg-emerald-500/15'
+                                            : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 hover:border-emerald-500/50'
+                                    }`}
+                                >
+                                    <div className="text-[10px] font-black uppercase tracking-wider text-emerald-500 flex items-center gap-1">
+                                        <Sparkles size={12} />
+                                        {t('Fresh Belum Gacha', 'Fresh Untouched')}
+                                    </div>
+                                    <div className="text-xl font-black font-mono text-neutral-900 dark:text-white mt-0.5">
+                                        {freshCount.toLocaleString()}
+                                    </div>
+                                    <div className="text-[10px] text-neutral-500 font-mono">
+                                        {t('Klik untuk filter Fresh saja', 'Click to filter Fresh only')}
+                                    </div>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setGachaFilter(gachaFilter === 'ANY_TOUCHED' ? 'ALL' : 'ANY_TOUCHED');
+                                        setPage(1);
+                                    }}
+                                    className={`text-left rounded-xl border p-3 transition-all ${
+                                        gachaFilter === 'ANY_TOUCHED' || gachaFilter === 'OTP_SUCCESS' || gachaFilter === 'TRIED_NO_OTP'
+                                            ? 'border-amber-500 bg-amber-500/15'
+                                            : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 hover:border-amber-500/50'
+                                    }`}
+                                >
+                                    <div className="text-[10px] font-black uppercase tracking-wider text-amber-500 flex items-center gap-1">
+                                        <Zap size={12} />
+                                        {t('Pernah Gacha V3RNET', 'Already Gacha in V3RNET')}
+                                    </div>
+                                    <div className="text-xl font-black font-mono text-neutral-900 dark:text-white mt-0.5">
+                                        {gachaTriedCount.toLocaleString()}
+                                    </div>
+                                    <div className="text-[10px] text-neutral-500 font-mono">
+                                        {gachaSuccessCount} {t('sudah tembus OTP', 'already got OTP')}
+                                    </div>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setTrackerFilter(trackerFilter === 'TG_MATCH' ? 'ALL' : 'TG_MATCH');
+                                        setRowSort('tracker_tg_hits');
+                                        setPage(1);
+                                    }}
+                                    className={`text-left rounded-xl border p-3 transition-all ${
+                                        trackerFilter === 'TG_MATCH' || trackerFilter === 'ANY_MATCH' || trackerFilter === 'LIVE_MATCH'
+                                            ? 'border-lime-500 bg-lime-500/15'
+                                            : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 hover:border-lime-500/50'
+                                    }`}
+                                >
+                                    <div className="text-[10px] font-black uppercase tracking-wider text-lime-500 flex items-center gap-1">
+                                        <Radar size={12} />
+                                        {t('Match Prefix Tracker', 'Prefix Tracker Match')}
+                                    </div>
+                                    <div className="text-xl font-black font-mono text-neutral-900 dark:text-white mt-0.5">
+                                        {trackerTgMatchCount.toLocaleString()}{' '}
+                                        <span className="text-xs font-bold text-neutral-400">/ {trackerAnyMatchCount}</span>
+                                    </div>
+                                    <div className="text-[10px] text-neutral-500 font-mono">
+                                        {matchedPrefixes.length} {t('prefix aktif cocok', 'tracked prefixes matched')}
+                                    </div>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setTierFilter(tierFilter === 'PREMIUM' ? 'ALL' : 'PREMIUM');
+                                        setPage(1);
+                                    }}
+                                    className={`text-left rounded-xl border p-3 transition-all ${
+                                        tierFilter === 'PREMIUM'
+                                            ? 'border-yellow-400 bg-yellow-500/15'
+                                            : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 hover:border-yellow-400/50'
+                                    }`}
+                                >
+                                    <div className="text-[10px] font-black uppercase tracking-wider text-yellow-500 flex items-center gap-1">
+                                        <Crown size={12} />
+                                        {t('Akun Premium / Total', 'Premium / Total')}
+                                    </div>
+                                    <div className="text-xl font-black font-mono text-neutral-900 dark:text-white mt-0.5">
+                                        {premiumCount.toLocaleString()}{' '}
+                                        <span className="text-xs font-bold text-neutral-400">/ {rows.length.toLocaleString()}</span>
+                                    </div>
+                                    <div className="text-[10px] text-neutral-500 font-mono">
+                                        {regularCount.toLocaleString()} {t('akun biasa', 'regular accounts')}
+                                    </div>
+                                </button>
+                            </div>
+                        )}
+
+                        {/* Main Card */}
+                        <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 overflow-hidden">
+                            {/* Top Control Header */}
+                            <div className="p-3.5 border-b border-neutral-200 dark:border-neutral-800 space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="min-w-0">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="text-sm font-black text-neutral-900 dark:text-white truncate">
+                                                {activeMeta
+                                                    ? activeMeta.filename === ALL_LATEST_KEY
+                                                        ? t('🔥 Gabungan Semua Arsip Terbaru', '🔥 All Latest Archives Merged')
+                                                        : activeMeta.filename
+                                                    : t('Pilih file dari folder', 'Select a file from the folder')}
+                                            </span>
+                                            {activeMeta && (
+                                                <span className="px-2 py-0.5 rounded bg-lime-500/15 text-lime-600 dark:text-lime-400 font-mono text-[11px] font-black">
+                                                    {filteredRows.length.toLocaleString()} / {rows.length.toLocaleString()}{' '}
+                                                    {t('ditampilkan', 'shown')}
+                                                </span>
+                                            )}
+                                        </div>
+                                        {activeMeta && (
+                                            <div className="text-[11px] font-mono text-neutral-500 dark:text-neutral-400 mt-0.5">
+                                                User: <strong className="text-neutral-800 dark:text-neutral-200">{activeMeta.username}</strong> •{' '}
+                                                {activeMeta.captured_at}
+                                            </div>
+                                        )}
+                                    </div>
+
                                     {activeMeta && (
-                                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-neutral-500 dark:text-neutral-400 mt-0.5">
-                                            <span>User: <strong className="text-neutral-800 dark:text-neutral-200">{activeMeta.username}</strong></span>
-                                            <span>•</span>
-                                            <span>Total: <strong className="text-lime-500">{rows.length}</strong></span>
-                                            <span>•</span>
-                                            <span>Premium: <strong className="text-amber-400">{premiumCount}</strong></span>
-                                            <span>•</span>
-                                            <span>Biasa: <strong>{regularCount}</strong></span>
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <div className="inline-flex rounded-lg border border-neutral-200 dark:border-neutral-800 overflow-hidden text-[10px] font-black">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setCopyDelimiter('newline')}
+                                                    className={`px-2 py-1.5 ${
+                                                        copyDelimiter === 'newline'
+                                                            ? 'bg-neutral-900 dark:bg-white text-white dark:text-neutral-950'
+                                                            : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500'
+                                                    }`}
+                                                >
+                                                    {t('Baris', 'Lines')}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setCopyDelimiter('comma')}
+                                                    className={`px-2 py-1.5 ${
+                                                        copyDelimiter === 'comma'
+                                                            ? 'bg-neutral-900 dark:bg-white text-white dark:text-neutral-950'
+                                                            : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500'
+                                                    }`}
+                                                >
+                                                    {t('Koma (,)', 'Comma (,)')}
+                                                </button>
+                                            </div>
+
+                                            <button
+                                                type="button"
+                                                disabled={filteredValidPhones.length === 0}
+                                                onClick={() =>
+                                                    handleCopy(
+                                                        formattedCopyPhones,
+                                                        'copy-filtered-phones',
+                                                        filteredValidPhones.map((r) => r.phone_digits)
+                                                    )
+                                                }
+                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-neutral-100 dark:bg-neutral-800 hover:bg-lime-500 hover:text-neutral-950 transition-colors disabled:opacity-40"
+                                            >
+                                                {copiedKey === 'copy-filtered-phones' ? <Check size={13} /> : <Copy size={13} />}
+                                                {copiedKey === 'copy-filtered-phones'
+                                                    ? t('Tersalin!', 'Copied!')
+                                                    : `${t('Salin Nomor', 'Copy Numbers')} (${filteredValidPhones.length})`}
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                disabled={filteredRows.length === 0}
+                                                onClick={handleExportFilteredTxt}
+                                                title={t('Export hasil filter saat ini ke .txt (format AmbilNomor)', 'Export filtered rows to .txt')}
+                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black bg-lime-500 text-neutral-950 hover:bg-lime-400 transition-colors disabled:opacity-40"
+                                            >
+                                                <FileDown size={13} />
+                                                {t('Export Filter .TXT', 'Export Filter .TXT')}
+                                            </button>
+
+                                            {activeMeta.filename !== ALL_LATEST_KEY && (
+                                                <a
+                                                    href={route('v3rnet.api.extractor-archives.download', { file: activeMeta.filename })}
+                                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-neutral-700 transition-colors"
+                                                >
+                                                    <Download size={13} />
+                                                    Raw
+                                                </a>
+                                            )}
                                         </div>
                                     )}
                                 </div>
 
+                                {/* Sniper Quick Presets */}
                                 {activeMeta && (
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                        <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-neutral-400 mr-1">
+                                            <Target size={12} className="text-lime-500" />
+                                            Preset:
+                                        </span>
                                         <button
                                             type="button"
-                                            disabled={filteredRows.length === 0}
-                                            onClick={() => handleCopy(allFilteredPhones, 'copy-all-phones')}
-                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-neutral-100 dark:bg-neutral-800 hover:bg-lime-500 hover:text-neutral-950 transition-colors disabled:opacity-40"
+                                            onClick={() => applyPreset('OLDEST_FRESH')}
+                                            className="px-2.5 py-1 rounded-md text-[10px] font-black bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500 hover:text-neutral-950 transition-colors"
                                         >
-                                            {copiedKey === 'copy-all-phones' ? <Check size={13} /> : <Copy size={13} />}
-                                            {copiedKey === 'copy-all-phones'
-                                                ? t('Tersalin!', 'Copied!')
-                                                : t('Salin Semua Nomor', 'Copy All Numbers')}
+                                            🎯 {t('Sniper Akun Tua + Inaktif + Fresh', 'Oldest ID + Inactive + Fresh')}
                                         </button>
-                                        <a
-                                            href={route('v3rnet.api.extractor-archives.download', { file: activeMeta.filename })}
-                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black bg-lime-500 text-neutral-950 hover:bg-lime-400 transition-colors"
+                                        <button
+                                            type="button"
+                                            onClick={() => applyPreset('TRACKER_TG_FRESH')}
+                                            className="px-2.5 py-1 rounded-md text-[10px] font-black bg-lime-500/15 text-lime-700 dark:text-lime-400 border border-lime-500/30 hover:bg-lime-500 hover:text-neutral-950 transition-colors"
                                         >
-                                            <Download size={13} />
-                                            .TXT
-                                        </a>
+                                            ✈️ {t('Match Prefix Tracker TG + Fresh', 'Prefix Tracker TG + Fresh')}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => applyPreset('TARGET_9D_1_5')}
+                                            className="px-2.5 py-1 rounded-md text-[10px] font-black bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500 hover:text-neutral-950 transition-colors"
+                                        >
+                                            🏆 {t('9 Digit (ID Awal 1-5) + Fresh', '9 Digits (ID 1-5) + Fresh')}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => applyPreset('PREMIUM_FRESH')}
+                                            className="px-2.5 py-1 rounded-md text-[10px] font-black bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-400 hover:text-neutral-950 transition-colors"
+                                        >
+                                            👑 {t('Premium + Fresh', 'Premium + Fresh')}
+                                        </button>
+                                        {activeFilterCount > 0 && (
+                                            <button
+                                                type="button"
+                                                onClick={resetAllSniperFilters}
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-black bg-red-500/15 text-red-500 hover:bg-red-500 hover:text-white transition-colors"
+                                            >
+                                                <RotateCcw size={11} />
+                                                {t('Reset Filter', 'Reset Filters')} ({activeFilterCount})
+                                            </button>
+                                        )}
                                     </div>
                                 )}
-                            </div>
 
-                            {activeMeta && (
-                                <div className="flex flex-col sm:flex-row gap-2">
-                                    <div className="relative flex-1">
-                                        <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
-                                        <input
-                                            type="text"
-                                            value={rowSearch}
-                                            onChange={(e) => setRowSearch(e.target.value)}
-                                            placeholder={t('Filter nomor, username, ID, nama, last seen...', 'Filter phone, username, ID, name, last seen...')}
-                                            className="w-full pl-8 pr-3 py-2 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-xs outline-none focus:ring-2 focus:ring-lime-500"
-                                        />
-                                    </div>
-                                    <div className="flex items-center gap-1">
-                                        {(['ALL', 'PREMIUM', 'REGULAR'] as const).map((tier) => (
-                                            <button
-                                                key={tier}
-                                                type="button"
-                                                onClick={() => setTierFilter(tier)}
-                                                className={`px-2.5 py-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all ${
-                                                    tierFilter === tier
-                                                        ? 'bg-lime-500 text-neutral-950'
-                                                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300'
-                                                }`}
-                                            >
-                                                {tier === 'ALL' ? t('Semua', 'All') : tier === 'PREMIUM' ? 'Premium' : t('Biasa', 'Regular')}
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-
-                        {/* Table Body */}
-                        {loadingView ? (
-                            <div className="py-16 flex items-center justify-center gap-2 text-xs font-bold text-neutral-500">
-                                <Loader2 size={16} className="animate-spin text-lime-500" />
-                                {t('Memuat data tabel...', 'Loading table data...')}
-                            </div>
-                        ) : viewError ? (
-                            <div className="py-14 text-center text-xs font-bold text-red-400">{viewError}</div>
-                        ) : pagedRows.length > 0 ? (
-                            <>
-                                <div className="overflow-x-auto">
-                                    <table className="w-full text-left border-collapse">
-                                        <thead>
-                                            <tr className="border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50/80 dark:bg-neutral-950/60 text-[10px] font-black uppercase tracking-widest text-neutral-500">
-                                                <th className="py-2.5 px-3 sm:px-4 w-12">No.</th>
-                                                <th className="py-2.5 px-3 sm:px-4">{t('Nomor HP', 'Phone Number')}</th>
-                                                <th className="py-2.5 px-3 sm:px-4">Username</th>
-                                                <th className="py-2.5 px-3 sm:px-4">ID • Status</th>
-                                                <th className="py-2.5 px-3 sm:px-4">Last Seen</th>
-                                                <th className="py-2.5 px-3 sm:px-4">Mutual</th>
-                                                <th className="py-2.5 px-3 sm:px-4 text-right">{t('Salin', 'Copy')}</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-neutral-200/70 dark:divide-neutral-800/80 text-xs">
-                                            {pagedRows.map((row) => (
-                                                <tr
-                                                    key={`${row.user_id}-${row.no}`}
-                                                    className={
-                                                        row.is_premium
-                                                            ? 'bg-gradient-to-r from-amber-500/[0.12] via-yellow-500/[0.06] to-transparent border-l-4 border-l-amber-400'
-                                                            : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/40'
-                                                    }
+                                {/* Matched Prefix Tracker Chips Box */}
+                                {activeMeta && matchedPrefixes.length > 0 && (
+                                    <div className="rounded-lg border border-lime-500/25 bg-lime-500/[0.05] p-2.5 space-y-2">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div className="flex items-center gap-1.5 text-[11px] font-black text-lime-700 dark:text-lime-400">
+                                                <Radar size={13} />
+                                                {t(
+                                                    `Prefix Tersedia di Prefix Tracker (${matchedPrefixes.length} prefix cocok):`,
+                                                    `Available in Prefix Tracker (${matchedPrefixes.length} matched prefixes):`
+                                                )}
+                                            </div>
+                                            <div className="flex items-center gap-1.5">
+                                                {specificPrefix !== 'ALL' && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setSpecificPrefix('ALL');
+                                                            setPage(1);
+                                                        }}
+                                                        className="px-2 py-0.5 rounded text-[10px] font-bold bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200"
+                                                    >
+                                                        {t('Semua Prefix', 'All Prefixes')}
+                                                    </button>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleCopy(matchedPrefixesCommaString, 'copy-matched-prefixes')}
+                                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-black bg-lime-500 text-neutral-950 hover:bg-lime-400 transition-colors"
                                                 >
-                                                    <td className="py-2.5 px-3 sm:px-4 font-mono font-bold text-neutral-500">{row.no}</td>
-                                                    <td className="py-2.5 px-3 sm:px-4 font-mono font-black">
-                                                        <span className={row.is_premium ? 'text-amber-400' : 'text-neutral-900 dark:text-white'}>
-                                                            {row.phone}
-                                                        </span>
-                                                    </td>
-                                                    <td className="py-2.5 px-3 sm:px-4 font-mono">
-                                                        <span className={row.username !== '-' ? 'text-cyan-400 font-bold' : 'text-neutral-500'}>
-                                                            {row.username}
-                                                        </span>
-                                                    </td>
-                                                    <td className="py-2.5 px-3 sm:px-4">
-                                                        <div className="flex flex-wrap items-center gap-1.5">
-                                                            <span className="font-mono text-[11px] text-neutral-500 dark:text-neutral-400">
-                                                                {row.user_id}
-                                                            </span>
-                                                            {row.is_premium ? (
-                                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-neutral-950 text-[9px] font-black uppercase tracking-wider">
-                                                                    <Crown size={10} />
-                                                                    PREMIUM
-                                                                </span>
-                                                            ) : (
-                                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-neutral-200 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 text-[9px] font-black uppercase tracking-wider">
-                                                                    <UserIcon size={10} />
-                                                                    {t('BIASA', 'REGULAR')}
-                                                                </span>
-                                                            )}
-                                                        </div>
-                                                        {row.name && row.name !== '-' && (
-                                                            <div className="text-[10px] text-neutral-500 dark:text-neutral-400 truncate max-w-[180px] mt-0.5">
-                                                                {row.name}
-                                                            </div>
-                                                        )}
-                                                    </td>
-                                                    <td className="py-2.5 px-3 sm:px-4 whitespace-nowrap">
-                                                        <span
-                                                            className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-mono font-bold ${
-                                                                row.last_seen === 'Online'
-                                                                    ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                                                                    : row.last_seen === 'Long time ago'
-                                                                    ? 'bg-red-500/15 text-red-400 border border-red-500/30'
-                                                                    : row.last_seen === 'Recently'
-                                                                    ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30'
-                                                                    : 'bg-neutral-200/80 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300'
-                                                            }`}
-                                                        >
-                                                            {row.last_seen}
-                                                        </span>
-                                                    </td>
-                                                    <td className="py-2.5 px-3 sm:px-4 font-mono text-[10px] text-neutral-500 dark:text-neutral-400">
-                                                        {row.mutual_status}
-                                                    </td>
-                                                    <td className="py-2.5 px-3 sm:px-4 text-right">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleCopy(row.phone !== '-' ? row.phone : row.username, `row-${row.no}`)}
-                                                            className="p-1.5 rounded-md bg-neutral-100 dark:bg-neutral-800 hover:bg-lime-500 hover:text-neutral-950 transition-colors"
-                                                            title={t('Salin', 'Copy')}
-                                                        >
-                                                            {copiedKey === `row-${row.no}` ? <Check size={12} /> : <Copy size={12} />}
-                                                        </button>
-                                                    </td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                </div>
+                                                    {copiedKey === 'copy-matched-prefixes' ? <Check size={11} /> : <Copy size={11} />}
+                                                    {copiedKey === 'copy-matched-prefixes'
+                                                        ? t('Tersalin!', 'Copied!')
+                                                        : t('Salin Semua Prefix Cocok (,)', 'Copy Matched Prefixes (,)')}
+                                                </button>
+                                            </div>
+                                        </div>
 
-                                {totalPages > 1 && (
-                                    <div className="p-3 border-t border-neutral-200 dark:border-neutral-800 flex items-center justify-between text-xs">
-                                        <span className="font-mono text-neutral-500">
-                                            {t('Halaman', 'Page')} {safePage} / {totalPages} ({filteredRows.length} {t('baris', 'rows')})
-                                        </span>
-                                        <div className="flex items-center gap-1.5">
-                                            <button
-                                                type="button"
-                                                disabled={safePage <= 1}
-                                                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                                                className="p-1.5 rounded-md bg-neutral-100 dark:bg-neutral-800 disabled:opacity-40"
-                                            >
-                                                <ChevronLeft size={14} />
-                                            </button>
-                                            <button
-                                                type="button"
-                                                disabled={safePage >= totalPages}
-                                                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                                                className="p-1.5 rounded-md bg-neutral-100 dark:bg-neutral-800 disabled:opacity-40"
-                                            >
-                                                <ChevronRight size={14} />
-                                            </button>
+                                        <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                                            {matchedPrefixes.map((mp) => {
+                                                const active = specificPrefix === mp.digits;
+                                                return (
+                                                    <button
+                                                        key={mp.digits}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setSpecificPrefix(active ? 'ALL' : mp.digits);
+                                                            setPage(1);
+                                                        }}
+                                                        className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md font-mono text-[10px] font-black transition-all border ${
+                                                            active
+                                                                ? 'bg-lime-500 text-neutral-950 border-lime-500'
+                                                                : mp.has_telegram
+                                                                ? 'bg-white dark:bg-neutral-900 text-neutral-800 dark:text-neutral-200 border-lime-500/40 hover:border-lime-500'
+                                                                : 'bg-white dark:bg-neutral-900 text-neutral-500 border-neutral-200 dark:border-neutral-800 hover:border-neutral-400'
+                                                        }`}
+                                                        title={`${mp.country} • ${mp.operator} • Services: ${mp.services.join(', ')}`}
+                                                    >
+                                                        {mp.is_live && (
+                                                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                                                        )}
+                                                        <span>{mp.prefix}</span>
+                                                        <span className={active ? 'text-neutral-900' : 'text-lime-500'}>
+                                                            ({mp.match_count})
+                                                        </span>
+                                                        {mp.has_telegram && (
+                                                            <span
+                                                                className={`px-1 rounded text-[9px] ${
+                                                                    active
+                                                                        ? 'bg-neutral-950/20 text-neutral-950'
+                                                                        : 'bg-sky-500/15 text-sky-500'
+                                                                }`}
+                                                            >
+                                                                TG:{mp.telegram_hits}
+                                                            </span>
+                                                        )}
+                                                    </button>
+                                                );
+                                            })}
                                         </div>
                                     </div>
                                 )}
-                            </>
-                        ) : (
-                            <div className="py-16 text-center text-xs text-neutral-500 dark:text-neutral-400">
-                                {t('Tidak ada data untuk ditampilkan.', 'No data to display.')}
+
+                                {/* Interactive ID Digit Distribution Pills */}
+                                {activeMeta && digitDistribution.length > 0 && (
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="text-[10px] font-black uppercase tracking-wider text-neutral-400 mr-1">
+                                            {t('Digit ID:', 'ID Digits:')}
+                                        </span>
+                                        {digitDistribution.map((dd) => {
+                                            const exactKey = `EXACT_${dd.digits}` as DigitFilter;
+                                            const isSupportedExact = dd.digits >= 5 && dd.digits <= 10;
+                                            const isActive = isSupportedExact && digitFilter === exactKey;
+                                            return (
+                                                <button
+                                                    key={dd.digits}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        if (isSupportedExact) {
+                                                            setDigitFilter(isActive ? 'ALL' : exactKey);
+                                                        } else if (dd.digits <= 7) {
+                                                            setDigitFilter(digitFilter === 'LE_7' ? 'ALL' : 'LE_7');
+                                                        }
+                                                        setPage(1);
+                                                    }}
+                                                    className={`px-2 py-0.5 rounded font-mono text-[10px] font-black transition-all ${
+                                                        isActive
+                                                            ? 'bg-lime-500 text-neutral-950'
+                                                            : dd.digits <= 8
+                                                            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25'
+                                                            : dd.digits === 9
+                                                            ? 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500/25'
+                                                            : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300'
+                                                    }`}
+                                                >
+                                                    {dd.digits}D ({dd.count})
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+
+                                {/* Search + Multi-Dimensional Filter Grid */}
+                                {activeMeta && (
+                                    <div className="space-y-2">
+                                        <div className="flex flex-col md:flex-row gap-2">
+                                            <div className="relative flex-1">
+                                                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
+                                                <input
+                                                    type="text"
+                                                    value={rowSearch}
+                                                    onChange={(e) => {
+                                                        setRowSearch(e.target.value);
+                                                        setPage(1);
+                                                    }}
+                                                    placeholder={t(
+                                                        'Cari nomor, prefix (+22507), @username, User ID, nama, last seen...',
+                                                        'Search phone, prefix (+22507), @username, User ID, name, last seen...'
+                                                    )}
+                                                    className="w-full pl-8 pr-3 py-2 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-xs outline-none focus:ring-2 focus:ring-lime-500"
+                                                />
+                                            </div>
+
+                                            <select
+                                                value={rowSort}
+                                                onChange={(e) => {
+                                                    setRowSort(e.target.value as RowSortOption);
+                                                    setPage(1);
+                                                }}
+                                                className="px-3 py-2 rounded-lg bg-neutral-900 dark:bg-neutral-800 border border-neutral-700 text-xs font-black text-lime-400 outline-none"
+                                            >
+                                                <option value="id_asc">{t('Urut: Digit ID Paling Dikit / Tertua', 'Sort: Fewest ID Digits / Oldest')}</option>
+                                                <option value="last_seen_oldest">{t('Urut: Last Seen Terlama (Long time ago)', 'Sort: Oldest Last Seen')}</option>
+                                                <option value="tracker_tg_hits">{t('Urut: Prefix Tracker Hit TELEGRAM', 'Sort: Prefix Tracker TG Hits')}</option>
+                                                <option value="tracker_all_hits">{t('Urut: Prefix Tracker Live & Total Hit', 'Sort: Prefix Tracker Total Hits')}</option>
+                                                <option value="fresh_id_asc">{t('Urut: Fresh Belum Gacha + ID Terkecil', 'Sort: Fresh First + Smallest ID')}</option>
+                                                <option value="premium_first">{t('Urut: Premium Dulu + ID Terkecil', 'Sort: Premium First + Smallest ID')}</option>
+                                                <option value="last_seen_newest">{t('Urut: Last Seen Terbaru (Online)', 'Sort: Newest Last Seen')}</option>
+                                                <option value="id_desc">{t('Urut: Digit ID Terbanyak', 'Sort: Largest ID')}</option>
+                                                <option value="phone_asc">{t('Urut: Nomor / Prefix (A-Z)', 'Sort: Phone / Prefix (A-Z)')}</option>
+                                                <option value="no_asc">{t('Urut: Baris Asli File', 'Sort: Original File Order')}</option>
+                                            </select>
+                                        </div>
+
+                                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                                            {/* Prefix Tracker Filter */}
+                                            <select
+                                                value={trackerFilter}
+                                                onChange={(e) => {
+                                                    setTrackerFilter(e.target.value as TrackerFilter);
+                                                    setPage(1);
+                                                }}
+                                                className="px-2.5 py-1.5 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[11px] font-bold text-neutral-700 dark:text-neutral-200 outline-none"
+                                            >
+                                                <option value="ALL">{t('Prefix Tracker: Semua', 'Prefix Tracker: All')}</option>
+                                                <option value="TG_MATCH">{t('✈️ Ada di Tracker (TELEGRAM)', '✈️ In Tracker (TELEGRAM)')}</option>
+                                                <option value="ANY_MATCH">{t('📡 Ada di Tracker (Semua)', '📡 In Tracker (Any)')}</option>
+                                                <option value="LIVE_MATCH">{t('🟢 Prefix Sedang LIVE', '🟢 Prefix Currently LIVE')}</option>
+                                                <option value="NO_MATCH">{t('❌ Tidak Ada di Tracker', '❌ Not in Tracker')}</option>
+                                            </select>
+
+                                            {/* Gacha V3RNET Filter */}
+                                            <select
+                                                value={gachaFilter}
+                                                onChange={(e) => {
+                                                    setGachaFilter(e.target.value as GachaFilter);
+                                                    setPage(1);
+                                                }}
+                                                className="px-2.5 py-1.5 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[11px] font-bold text-neutral-700 dark:text-neutral-200 outline-none"
+                                            >
+                                                <option value="ALL">{t('Status Gacha: Semua', 'Gacha Status: All')}</option>
+                                                <option value="FRESH">{t('💎 Fresh (Belum Pernah Gacha)', '💎 Fresh (Never Gacha)')}</option>
+                                                <option value="NOT_COPIED_ADMIN">{t('📌 Belum Disalin Admin', '📌 Not Copied by Admin')}</option>
+                                                <option value="TRIED_NO_OTP">{t('🔄 Pernah Gacha (Belum OTP)', '🔄 Tried (No OTP Yet)')}</option>
+                                                <option value="OTP_SUCCESS">{t('✅ Sudah Pernah Tembus OTP', '✅ Already Got OTP')}</option>
+                                                <option value="ANY_TOUCHED">{t('⚡ Semua Pernah Gacha', '⚡ Any Gacha History')}</option>
+                                            </select>
+
+                                            {/* Last Seen Filter */}
+                                            <select
+                                                value={lastSeenFilter}
+                                                onChange={(e) => {
+                                                    setLastSeenFilter(e.target.value as LastSeenFilter);
+                                                    setPage(1);
+                                                }}
+                                                className="px-2.5 py-1.5 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[11px] font-bold text-neutral-700 dark:text-neutral-200 outline-none"
+                                            >
+                                                <option value="ALL">{t('Last Seen: Semua', 'Last Seen: All')}</option>
+                                                <option value="LONG_TIME_AGO">🔴 Long time ago</option>
+                                                <option value="INACTIVE_ALL">{t('💤 Inaktif (Long + Month)', '💤 Inactive (Long + Month)')}</option>
+                                                <option value="WITHIN_MONTH">🟠 Within a month</option>
+                                                <option value="WITHIN_WEEK">🟡 Within a week</option>
+                                                <option value="RECENTLY">🔵 Recently</option>
+                                                <option value="ONLINE">🟢 Online</option>
+                                            </select>
+
+                                            {/* ID Digit Filter */}
+                                            <select
+                                                value={digitFilter}
+                                                onChange={(e) => {
+                                                    setDigitFilter(e.target.value as DigitFilter);
+                                                    setPage(1);
+                                                }}
+                                                className="px-2.5 py-1.5 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[11px] font-bold text-neutral-700 dark:text-neutral-200 outline-none"
+                                            >
+                                                <option value="ALL">{t('Digit ID: Semua', 'ID Digits: All')}</option>
+                                                <option value="LE_7">{t('≤ 7 Digit (Ultra Tua)', '≤ 7 Digits (Ultra Old)')}</option>
+                                                <option value="LE_8">{t('≤ 8 Digit (Akun Tua)', '≤ 8 Digits (Old)')}</option>
+                                                <option value="LE_9">{t('≤ 9 Digit', '≤ 9 Digits')}</option>
+                                                <option value="EXACT_7">{t('Tepat 7 Digit', 'Exact 7 Digits')}</option>
+                                                <option value="EXACT_8">{t('Tepat 8 Digit', 'Exact 8 Digits')}</option>
+                                                <option value="EXACT_9">{t('Tepat 9 Digit', 'Exact 9 Digits')}</option>
+                                                <option value="EXACT_10">{t('Tepat 10 Digit', 'Exact 10 Digits')}</option>
+                                            </select>
+
+                                            {/* ID First Digit Filter */}
+                                            <select
+                                                value={idLeadFilter}
+                                                onChange={(e) => {
+                                                    setIdLeadFilter(e.target.value as IdLeadFilter);
+                                                    setPage(1);
+                                                }}
+                                                className="px-2.5 py-1.5 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[11px] font-bold text-neutral-700 dark:text-neutral-200 outline-none"
+                                            >
+                                                <option value="ALL">{t('Awalan ID: Semua', 'ID First Digit: All')}</option>
+                                                <option value="LEAD_1_5">{t('ID Awal 1 - 5', 'ID Starts 1 - 5')}</option>
+                                                <option value="LEAD_1_3">{t('ID Awal 1 - 3 (Tua)', 'ID Starts 1 - 3 (Old)')}</option>
+                                                <option value="1">ID Awal 1</option>
+                                                <option value="2">ID Awal 2</option>
+                                                <option value="3">ID Awal 3</option>
+                                                <option value="4">ID Awal 4</option>
+                                                <option value="5">ID Awal 5</option>
+                                                <option value="6_PLUS">{t('ID Awal 6 - 9', 'ID Starts 6 - 9')}</option>
+                                            </select>
+
+                                            {/* Contact Country / Tier / Username Quick Filter */}
+                                            <select
+                                                value={contactCountryFilter}
+                                                onChange={(e) => {
+                                                    setContactCountryFilter(e.target.value);
+                                                    setPage(1);
+                                                }}
+                                                className="px-2.5 py-1.5 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-[11px] font-bold text-neutral-700 dark:text-neutral-200 outline-none"
+                                            >
+                                                <option value="ALL">
+                                                    {t(`Negara Kontak: Semua (${contactCountries.length})`, `Contact Country: All (${contactCountries.length})`)}
+                                                </option>
+                                                {contactCountries.map((cc) => (
+                                                    <option key={cc.code} value={cc.code}>
+                                                        +{cc.code} ({cc.count})
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+
+                                        {/* Secondary Quick Pills: Tier, Username, Mutual */}
+                                        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                {(['ALL', 'PREMIUM', 'REGULAR'] as const).map((tier) => (
+                                                    <button
+                                                        key={tier}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setTierFilter(tier);
+                                                            setPage(1);
+                                                        }}
+                                                        className={`px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider transition-all ${
+                                                            tierFilter === tier
+                                                                ? 'bg-lime-500 text-neutral-950'
+                                                                : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300'
+                                                        }`}
+                                                    >
+                                                        {tier === 'ALL'
+                                                            ? t('Semua Tier', 'All Tiers')
+                                                            : tier === 'PREMIUM'
+                                                            ? '👑 Premium'
+                                                            : t('Biasa', 'Regular')}
+                                                    </button>
+                                                ))}
+
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setUsernameFilter(usernameFilter === 'HAS_USERNAME' ? 'ALL' : 'HAS_USERNAME');
+                                                        setPage(1);
+                                                    }}
+                                                    className={`px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider transition-all ${
+                                                        usernameFilter === 'HAS_USERNAME'
+                                                            ? 'bg-cyan-500 text-neutral-950'
+                                                            : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300'
+                                                    }`}
+                                                >
+                                                    @ {t('Ada Username', 'Has Username')}
+                                                </button>
+
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setMutualFilter(mutualFilter === 'MUTUAL' ? 'ALL' : 'MUTUAL');
+                                                        setPage(1);
+                                                    }}
+                                                    className={`px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider transition-all ${
+                                                        mutualFilter === 'MUTUAL'
+                                                            ? 'bg-purple-500 text-white'
+                                                            : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300'
+                                                    }`}
+                                                >
+                                                    MUTUAL
+                                                </button>
+                                            </div>
+
+                                            {copiedPhones.size > 0 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const empty = new Set<string>();
+                                                        setCopiedPhones(empty);
+                                                        saveCopiedPhonesSet(empty);
+                                                    }}
+                                                    className="text-[10px] font-mono text-neutral-400 hover:text-red-400 transition-colors"
+                                                >
+                                                    {t(`Reset tanda disalin (${copiedPhones.size})`, `Clear copied marks (${copiedPhones.size})`)}
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
                             </div>
-                        )}
+
+                            {/* Table Body */}
+                            {loadingView ? (
+                                <div className="py-16 flex items-center justify-center gap-2 text-xs font-bold text-neutral-500">
+                                    <Loader2 size={16} className="animate-spin text-lime-500" />
+                                    {t('Memuat arsip & mencocokkan Prefix Tracker + Gacha DB...', 'Loading archive & matching Prefix Tracker + Gacha DB...')}
+                                </div>
+                            ) : viewError ? (
+                                <div className="py-14 text-center text-xs font-bold text-red-400">{viewError}</div>
+                            ) : pagedRows.length > 0 ? (
+                                <>
+                                    <div className="overflow-x-auto">
+                                        <table className="w-full text-left border-collapse">
+                                            <thead>
+                                                <tr className="border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50/80 dark:bg-neutral-950/60 text-[10px] font-black uppercase tracking-widest text-neutral-500">
+                                                    <th className="py-2.5 px-3 w-10">No.</th>
+                                                    <th className="py-2.5 px-3">{t('Nomor HP & Prefix Tracker', 'Phone & Prefix Tracker')}</th>
+                                                    <th className="py-2.5 px-3">{t('Status Gacha V3RNET', 'V3RNET Gacha Status')}</th>
+                                                    <th className="py-2.5 px-3">{t('ID • Digit • Tier', 'ID • Digits • Tier')}</th>
+                                                    <th className="py-2.5 px-3">Username</th>
+                                                    <th className="py-2.5 px-3">Last Seen</th>
+                                                    <th className="py-2.5 px-3 text-right">{t('Aksi', 'Action')}</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-neutral-200/70 dark:divide-neutral-800/80 text-xs">
+                                                {pagedRows.map((row) => {
+                                                    const isCopiedLocal = Boolean(row.phone_digits && copiedPhones.has(row.phone_digits));
+                                                    const gStatus = row.gacha?.status || 'never';
+                                                    const tm = row.tracker_match;
+
+                                                    return (
+                                                        <tr
+                                                            key={`${row.source_file || 'f'}-${row.user_id}-${row.no}`}
+                                                            className={
+                                                                row.is_premium
+                                                                    ? 'bg-gradient-to-r from-amber-500/[0.11] via-yellow-500/[0.04] to-transparent border-l-4 border-l-amber-400 hover:from-amber-500/[0.18] transition-colors'
+                                                                    : isCopiedLocal
+                                                                    ? 'bg-neutral-100/60 dark:bg-neutral-950/50 opacity-75 hover:opacity-100 transition-opacity'
+                                                                    : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/40 transition-colors'
+                                                            }
+                                                        >
+                                                            <td className="py-2.5 px-3 font-mono font-bold text-neutral-500">
+                                                                {row.no}
+                                                            </td>
+
+                                                            {/* Phone + Prefix Tracker Match */}
+                                                            <td className="py-2.5 px-3">
+                                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                                    <span
+                                                                        className={`font-mono font-black ${
+                                                                            row.is_premium
+                                                                                ? 'text-amber-500 dark:text-amber-400'
+                                                                                : 'text-neutral-900 dark:text-white'
+                                                                        }`}
+                                                                    >
+                                                                        {row.phone}
+                                                                    </span>
+                                                                    {isCopiedLocal && (
+                                                                        <span className="px-1.5 py-0.2 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-500 font-mono text-[9px] font-bold">
+                                                                            {t('DISALIN', 'COPIED')}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+
+                                                                {tm ? (
+                                                                    <div className="flex flex-wrap items-center gap-1 mt-1">
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => {
+                                                                                setSpecificPrefix(
+                                                                                    specificPrefix === tm.digits ? 'ALL' : tm.digits
+                                                                                );
+                                                                                setPage(1);
+                                                                            }}
+                                                                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono text-[9px] font-black border ${
+                                                                                tm.has_telegram
+                                                                                    ? 'bg-lime-500/15 text-lime-600 dark:text-lime-400 border-lime-500/30'
+                                                                                    : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 border-neutral-300 dark:border-neutral-700'
+                                                                            }`}
+                                                                            title={`${tm.country} • ${tm.operator}`}
+                                                                        >
+                                                                            {tm.is_live && (
+                                                                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                                                                            )}
+                                                                            <span>{tm.prefix}</span>
+                                                                            {tm.has_telegram ? (
+                                                                                <span>• TG {tm.telegram_hits}h</span>
+                                                                            ) : (
+                                                                                <span>• {tm.services[0] || ' Hit'} ({tm.total_hits})</span>
+                                                                            )}
+                                                                        </button>
+                                                                        <span className="text-[10px] text-neutral-400 truncate max-w-[140px]">
+                                                                            {tm.country}
+                                                                        </span>
+                                                                    </div>
+                                                                ) : (
+                                                                    selectedFile === ALL_LATEST_KEY &&
+                                                                    row.source_user && (
+                                                                        <div className="text-[9px] font-mono text-neutral-400 mt-0.5">
+                                                                            src: {row.source_user}
+                                                                        </div>
+                                                                    )
+                                                                )}
+                                                            </td>
+
+                                                            {/* V3RNET Gacha Status */}
+                                                            <td className="py-2.5 px-3 whitespace-nowrap">
+                                                                {gStatus === 'never' ? (
+                                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 font-mono text-[10px] font-black">
+                                                                        💎 FRESH
+                                                                    </span>
+                                                                ) : gStatus === 'success' ? (
+                                                                    <div>
+                                                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/30 font-mono text-[10px] font-black">
+                                                                            ✅ SUDAH OTP ({row.gacha.success_count}x)
+                                                                        </span>
+                                                                        {(row.gacha.last_user || row.gacha.last_at) && (
+                                                                            <div className="text-[9px] font-mono text-neutral-400 mt-0.5">
+                                                                                {row.gacha.last_user || '-'} • {row.gacha.last_at || ''}
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
+                                                                ) : gStatus === 'pending' ? (
+                                                                    <div>
+                                                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-500 border border-cyan-500/30 font-mono text-[10px] font-black">
+                                                                            ⏳ STANDBY ({row.gacha.count}x)
+                                                                        </span>
+                                                                        {row.gacha.last_user && (
+                                                                            <div className="text-[9px] font-mono text-neutral-400 mt-0.5">
+                                                                                by {row.gacha.last_user}
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
+                                                                ) : (
+                                                                    <div>
+                                                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 font-mono text-[10px] font-black">
+                                                                            🔄 PERNAH GACHA ({row.gacha.count}x)
+                                                                        </span>
+                                                                        {(row.gacha.last_user || row.gacha.last_at) && (
+                                                                            <div className="text-[9px] font-mono text-neutral-400 mt-0.5">
+                                                                                {row.gacha.last_user || '-'} • {row.gacha.last_at || ''}
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
+                                                                )}
+                                                            </td>
+
+                                                            {/* ID • Digits • Tier */}
+                                                            <td className="py-2.5 px-3">
+                                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                                    <span className="font-mono text-[11px] font-bold text-neutral-700 dark:text-neutral-200">
+                                                                        {row.user_id}
+                                                                    </span>
+                                                                    {row.id_digits > 0 && (
+                                                                        <span
+                                                                            className={`px-1.5 py-0.2 rounded font-mono text-[9px] font-black ${
+                                                                                row.id_digits <= 8
+                                                                                    ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300 border border-amber-500/40'
+                                                                                    : row.id_digits === 9
+                                                                                    ? 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400'
+                                                                                    : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500'
+                                                                            }`}
+                                                                        >
+                                                                            {row.id_digits}D
+                                                                        </span>
+                                                                    )}
+                                                                    {row.is_premium ? (
+                                                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-neutral-950 text-[9px] font-black uppercase">
+                                                                            <Crown size={9} />
+                                                                            PREM
+                                                                        </span>
+                                                                    ) : null}
+                                                                </div>
+                                                                <div className="flex items-center gap-1.5 text-[10px] text-neutral-500 dark:text-neutral-400 mt-0.5">
+                                                                    <span className="truncate max-w-[150px]">{row.name}</span>
+                                                                    {row.mutual_status === 'MUTUAL' && (
+                                                                        <span className="px-1 rounded bg-purple-500/15 text-purple-400 font-mono text-[9px] font-bold">
+                                                                            MUTUAL
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            </td>
+
+                                                            {/* Username */}
+                                                            <td className="py-2.5 px-3 font-mono">
+                                                                <span
+                                                                    className={
+                                                                        row.username !== '-'
+                                                                            ? 'text-cyan-500 dark:text-cyan-400 font-bold'
+                                                                            : 'text-neutral-400'
+                                                                    }
+                                                                >
+                                                                    {row.username}
+                                                                </span>
+                                                            </td>
+
+                                                            {/* Last Seen */}
+                                                            <td className="py-2.5 px-3 whitespace-nowrap">
+                                                                <span
+                                                                    className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-mono font-bold ${
+                                                                        row.last_seen === 'Online'
+                                                                            ? 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30'
+                                                                            : row.last_seen === 'Long time ago'
+                                                                            ? 'bg-red-500/15 text-red-400 border border-red-500/30'
+                                                                            : row.last_seen === 'Within a month'
+                                                                            ? 'bg-orange-500/15 text-orange-400 border border-orange-500/30'
+                                                                            : row.last_seen === 'Recently'
+                                                                            ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30'
+                                                                            : 'bg-neutral-200/80 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300'
+                                                                    }`}
+                                                                >
+                                                                    {row.last_seen}
+                                                                </span>
+                                                            </td>
+
+                                                            {/* Actions: Gacha in Get Number + Copy */}
+                                                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                                                <div className="inline-flex items-center gap-1">
+                                                                    {row.phone && row.phone !== '-' && (
+                                                                        <Link
+                                                                            href={route('get-number', { range: row.phone })}
+                                                                            onClick={() => {
+                                                                                if (row.phone_digits) {
+                                                                                    markPhonesCopied([row.phone_digits]);
+                                                                                }
+                                                                            }}
+                                                                            title={t(
+                                                                                'Lempar ke Ambil Nomor (posisi halaman ini tetap tersimpan saat kembali)',
+                                                                                'Open in Get Number (this page position stays saved when you return)'
+                                                                            )}
+                                                                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md bg-lime-500/15 text-lime-600 dark:text-lime-400 hover:bg-lime-500 hover:text-neutral-950 font-black text-[10px] transition-colors"
+                                                                        >
+                                                                            <Zap size={11} />
+                                                                            Gacha
+                                                                        </Link>
+                                                                    )}
+
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            handleCopy(
+                                                                                row.phone !== '-' ? row.phone : row.username,
+                                                                                `row-${row.source_file || ''}-${row.no}`,
+                                                                                row.phone_digits ? [row.phone_digits] : undefined
+                                                                            )
+                                                                        }
+                                                                        className="p-1.5 rounded-md bg-neutral-100 dark:bg-neutral-800 hover:bg-lime-500 hover:text-neutral-950 transition-colors"
+                                                                        title={t('Salin nomor', 'Copy number')}
+                                                                    >
+                                                                        {copiedKey === `row-${row.source_file || ''}-${row.no}` ? (
+                                                                            <Check size={12} className="text-lime-500" />
+                                                                        ) : (
+                                                                            <Copy size={12} />
+                                                                        )}
+                                                                    </button>
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                })}
+                                            </tbody>
+                                        </table>
+                                    </div>
+
+                                    {totalPages > 1 && (
+                                        <div className="p-3 border-t border-neutral-200 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                            <span className="font-mono text-neutral-500">
+                                                {t('Halaman', 'Page')} <strong>{safePage}</strong> / {totalPages} ({filteredRows.length.toLocaleString()}{' '}
+                                                {t('baris cocok', 'matching rows')})
+                                            </span>
+                                            <div className="flex items-center gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    disabled={safePage <= 1}
+                                                    onClick={() => setPage(1)}
+                                                    className="px-2 py-1 rounded-md bg-neutral-100 dark:bg-neutral-800 font-mono text-[11px] disabled:opacity-40"
+                                                >
+                                                    « First
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    disabled={safePage <= 1}
+                                                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                                                    className="p-1.5 rounded-md bg-neutral-100 dark:bg-neutral-800 disabled:opacity-40"
+                                                >
+                                                    <ChevronLeft size={14} />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    disabled={safePage >= totalPages}
+                                                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                                                    className="p-1.5 rounded-md bg-neutral-100 dark:bg-neutral-800 disabled:opacity-40"
+                                                >
+                                                    <ChevronRight size={14} />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    disabled={safePage >= totalPages}
+                                                    onClick={() => setPage(totalPages)}
+                                                    className="px-2 py-1 rounded-md bg-neutral-100 dark:bg-neutral-800 font-mono text-[11px] disabled:opacity-40"
+                                                >
+                                                    Last »
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+                                </>
+                            ) : (
+                                <div className="py-16 text-center text-xs text-neutral-500 dark:text-neutral-400">
+                                    {rows.length > 0
+                                        ? t(
+                                              'Tidak ada kontak yang cocok dengan filter sniper saat ini. Klik Reset Filter untuk melihat semua.',
+                                              'No contacts match the current sniper filters. Click Reset Filters to see all.'
+                                          )
+                                        : t('Tidak ada data untuk ditampilkan.', 'No data to display.')}
+                                </div>
+                            )}
+                        </div>
                     </div>
                 </div>
             </div>

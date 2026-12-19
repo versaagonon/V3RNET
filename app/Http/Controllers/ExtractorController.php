@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\PrefixTrackerEntry;
+use App\Models\UserNumber;
+use App\Models\UserOtp;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
@@ -762,10 +765,8 @@ class ExtractorController extends Controller
         ];
     }
 
-    public function archivesIndex(Request $request): Response
+    private function listAllArchiveFilesMeta(): array
     {
-        abort_unless((bool) $request->user()?->is_admin, 403);
-
         $dir = $this->archiveBaseDir();
         $files = [];
         if (File::isDirectory($dir)) {
@@ -778,8 +779,312 @@ class ExtractorController extends Controller
 
         usort($files, fn (array $a, array $b): int => $b['mtime'] <=> $a['mtime']);
 
+        return $files;
+    }
+
+    private function buildPrefixTrackerLookup(): array
+    {
+        $map = [];
+        $minLen = 99;
+        $maxLen = 0;
+
+        try {
+            $latestDate = (string) (PrefixTrackerEntry::query()->max('tracked_date') ?? '');
+            if ($latestDate === '') {
+                return ['map' => [], 'min_len' => 3, 'max_len' => 0, 'latest_date' => ''];
+            }
+
+            $cutoffDate = date('Y-m-d', strtotime($latestDate . ' -14 days'));
+            $entries = PrefixTrackerEntry::query()
+                ->where('tracked_date', '>=', $cutoffDate)
+                ->select([
+                    'tracked_date',
+                    'service',
+                    'prefix_range',
+                    'digits_prefix',
+                    'country',
+                    'iso',
+                    'operator',
+                    'total_hits',
+                    'is_currently_active',
+                    'last_detected_at',
+                ])
+                ->get();
+
+            foreach ($entries as $e) {
+                $digits = preg_replace('/\D+/', '', (string) $e->digits_prefix) ?? '';
+                if ($digits === '') {
+                    $digits = preg_replace('/\D+/', '', (string) $e->prefix_range) ?? '';
+                }
+                $len = strlen($digits);
+                if ($len < 3) {
+                    continue;
+                }
+                if ($len < $minLen) {
+                    $minLen = $len;
+                }
+                if ($len > $maxLen) {
+                    $maxLen = $len;
+                }
+
+                $svc = strtoupper(trim((string) $e->service));
+                $hits = (int) $e->total_hits;
+                $isLatestDay = ((string) $e->tracked_date) === $latestDate;
+                $isLive = $isLatestDay && (bool) $e->is_currently_active;
+                $lastDet = (string) ($e->last_detected_at ?? '');
+
+                if (!isset($map[$digits])) {
+                    $map[$digits] = [
+                        'prefix' => '+' . $digits,
+                        'digits' => $digits,
+                        'has_telegram' => $svc === 'TELEGRAM',
+                        'is_live' => $isLive,
+                        'telegram_hits' => $svc === 'TELEGRAM' ? $hits : 0,
+                        'total_hits' => $hits,
+                        'country' => (string) ($e->country ?: 'Unknown'),
+                        'iso' => (string) ($e->iso ?: 'UN'),
+                        'operator' => (string) ($e->operator ?: '-'),
+                        'services_map' => [$svc => ($svc === 'TELEGRAM' ? 1000000 + $hits : $hits)],
+                        'last_detected_at' => $lastDet,
+                    ];
+                } else {
+                    if ($svc === 'TELEGRAM') {
+                        $map[$digits]['has_telegram'] = true;
+                        $map[$digits]['telegram_hits'] += $hits;
+                    }
+                    if ($isLive) {
+                        $map[$digits]['is_live'] = true;
+                    }
+                    $map[$digits]['total_hits'] += $hits;
+                    $prevScore = $map[$digits]['services_map'][$svc] ?? 0;
+                    $map[$digits]['services_map'][$svc] = $prevScore + ($svc === 'TELEGRAM' ? 1000000 + $hits : $hits);
+                    if ($lastDet !== '' && strcmp($lastDet, $map[$digits]['last_detected_at']) > 0) {
+                        $map[$digits]['last_detected_at'] = $lastDet;
+                    }
+                    if (($map[$digits]['country'] === 'Unknown' || $map[$digits]['country'] === '') && !empty($e->country)) {
+                        $map[$digits]['country'] = (string) $e->country;
+                        $map[$digits]['iso'] = (string) ($e->iso ?: 'UN');
+                    }
+                }
+            }
+
+            foreach ($map as $k => $item) {
+                arsort($item['services_map']);
+                $item['services'] = array_slice(array_keys($item['services_map']), 0, 4);
+                unset($item['services_map']);
+                $map[$k] = $item;
+            }
+        } catch (\Throwable $err) {
+            Log::warning('Extractor archive prefix tracker lookup warning: ' . $err->getMessage());
+        }
+
+        return [
+            'map' => $map,
+            'min_len' => $minLen <= $maxLen ? $minLen : 3,
+            'max_len' => $maxLen,
+        ];
+    }
+
+    private function matchPhoneToPrefixTracker(string $phoneDigits, array $lookup): ?array
+    {
+        if ($phoneDigits === '' || empty($lookup['map']) || $lookup['max_len'] < 3) {
+            return null;
+        }
+
+        $map = $lookup['map'];
+        $startLen = min((int) $lookup['max_len'], strlen($phoneDigits));
+        $minLen = max(3, (int) $lookup['min_len']);
+
+        $firstAnyMatch = null;
+        for ($len = $startLen; $len >= $minLen; $len--) {
+            $cand = substr($phoneDigits, 0, $len);
+            if (isset($map[$cand])) {
+                if ($map[$cand]['has_telegram']) {
+                    return $map[$cand];
+                }
+                if ($firstAnyMatch === null) {
+                    $firstAnyMatch = $map[$cand];
+                }
+            }
+        }
+
+        return $firstAnyMatch;
+    }
+
+    private function buildGachaHistoryLookup(array $uniquePhoneDigits): array
+    {
+        $result = [];
+        if (empty($uniquePhoneDigits)) {
+            return $result;
+        }
+
+        try {
+            foreach (array_chunk($uniquePhoneDigits, 350) as $chunk) {
+                $candidates = [];
+                foreach ($chunk as $d) {
+                    $candidates[] = $d;
+                    $candidates[] = '+' . $d;
+                }
+
+                $numRows = UserNumber::query()
+                    ->leftJoin('users', 'users.id', '=', 'user_numbers.user_id')
+                    ->whereIn('user_numbers.number', $candidates)
+                    ->select([
+                        'user_numbers.number',
+                        'user_numbers.status',
+                        'user_numbers.requested_at',
+                        'user_numbers.created_at',
+                        'users.username as req_username',
+                        'users.name as req_name',
+                    ])
+                    ->get();
+
+                foreach ($numRows as $nr) {
+                    $d = preg_replace('/\D+/', '', (string) $nr->number) ?? '';
+                    if ($d === '') {
+                        continue;
+                    }
+                    if (!isset($result[$d])) {
+                        $result[$d] = [
+                            'status' => 'tried',
+                            'count' => 0,
+                            'success_count' => 0,
+                            'pending_count' => 0,
+                            'last_at' => null,
+                            'last_user' => null,
+                        ];
+                    }
+                    $result[$d]['count']++;
+                    $st = strtolower((string) $nr->status);
+                    if ($st === 'success') {
+                        $result[$d]['success_count']++;
+                    } elseif ($st === 'pending') {
+                        $result[$d]['pending_count']++;
+                    }
+
+                    $tsStr = $nr->requested_at
+                        ? $nr->requested_at->format('Y-m-d H:i')
+                        : ($nr->created_at ? $nr->created_at->format('Y-m-d H:i') : null);
+                    $who = trim((string) ($nr->req_username ?: $nr->req_name ?: ''));
+
+                    if ($tsStr !== null && ($result[$d]['last_at'] === null || strcmp($tsStr, $result[$d]['last_at']) >= 0)) {
+                        $result[$d]['last_at'] = $tsStr;
+                        if ($who !== '') {
+                            $result[$d]['last_user'] = $who;
+                        }
+                    }
+                }
+
+                $otpRows = UserOtp::query()
+                    ->whereIn('number', $candidates)
+                    ->select(['number', 'otp_created_at'])
+                    ->get();
+
+                foreach ($otpRows as $or) {
+                    $d = preg_replace('/\D+/', '', (string) $or->number) ?? '';
+                    if ($d === '') {
+                        continue;
+                    }
+                    if (!isset($result[$d])) {
+                        $result[$d] = [
+                            'status' => 'success',
+                            'count' => 1,
+                            'success_count' => 1,
+                            'pending_count' => 0,
+                            'last_at' => $or->otp_created_at ? substr((string) $or->otp_created_at, 0, 16) : null,
+                            'last_user' => null,
+                        ];
+                    } else {
+                        if ($result[$d]['success_count'] === 0) {
+                            $result[$d]['success_count'] = 1;
+                        }
+                    }
+                }
+            }
+
+            foreach ($result as $d => $info) {
+                if ($info['success_count'] > 0) {
+                    $info['status'] = 'success';
+                } elseif ($info['pending_count'] > 0) {
+                    $info['status'] = 'pending';
+                } else {
+                    $info['status'] = 'tried';
+                }
+                $result[$d] = $info;
+            }
+        } catch (\Throwable $err) {
+            Log::warning('Extractor archive gacha lookup warning: ' . $err->getMessage());
+        }
+
+        return $result;
+    }
+
+    private function readRawRowsFromArchiveFile(string $fullPath, array $fileMeta): array
+    {
+        $rows = [];
+        $fh = @fopen($fullPath, 'r');
+        if (!$fh) {
+            return $rows;
+        }
+
+        $isFirst = true;
+        while (($line = fgets($fh)) !== false) {
+            $trimmed = rtrim($line, "\r\n");
+            if (trim($trimmed) === '') {
+                continue;
+            }
+            if ($isFirst && str_starts_with($trimmed, "No\t")) {
+                $isFirst = false;
+                continue;
+            }
+            $isFirst = false;
+            $cols = explode("\t", $trimmed);
+            $isPremium = strtoupper(trim((string) ($cols[5] ?? 'NO'))) === 'YES';
+            $uname = trim((string) ($cols[3] ?? '-'));
+            $uid = preg_replace('/\s+/', '', trim((string) ($cols[1] ?? '-'))) ?: '-';
+            $phone = trim((string) ($cols[2] ?? '-')) ?: '-';
+            $phoneDigits = preg_replace('/\D+/', '', $phone) ?? '';
+            $isNumericId = $uid !== '-' && ctype_digit($uid);
+
+            $rows[] = [
+                'no' => (int) ($cols[0] ?? (count($rows) + 1)),
+                'user_id' => $uid,
+                'id_digits' => $isNumericId ? strlen($uid) : 0,
+                'id_first_digit' => $isNumericId ? (int) $uid[0] : 0,
+                'phone' => $phone,
+                'phone_digits' => $phoneDigits,
+                'contact_country_code' => $phoneDigits !== '' ? $this->resolvePhoneCountryCode('+' . $phoneDigits) : '-',
+                'username' => ($uname !== '' && $uname !== '-' && !str_starts_with($uname, '@')) ? '@' . $uname : ($uname ?: '-'),
+                'last_seen' => trim((string) ($cols[4] ?? 'Long time ago')) ?: 'Long time ago',
+                'is_premium' => $isPremium,
+                'mutual_status' => trim((string) ($cols[6] ?? 'NON-MUTUAL')) ?: 'NON-MUTUAL',
+                'name' => trim((string) ($cols[7] ?? '-')) ?: '-',
+                'source_file' => $fileMeta['filename'],
+                'source_user' => $fileMeta['username'],
+                'source_captured_at' => $fileMeta['captured_at'],
+            ];
+        }
+        fclose($fh);
+
+        return $rows;
+    }
+
+    public function archivesIndex(Request $request): Response
+    {
+        abort_unless((bool) $request->user()?->is_admin, 403);
+
         return Inertia::render('Extractor/Archives', [
-            'files' => $files,
+            'files' => $this->listAllArchiveFilesMeta(),
+        ]);
+    }
+
+    public function archivesFilesApi(Request $request): JsonResponse
+    {
+        abort_unless((bool) $request->user()?->is_admin, 403);
+
+        return response()->json([
+            'ok' => true,
+            'files' => $this->listAllArchiveFilesMeta(),
         ]);
     }
 
@@ -787,55 +1092,159 @@ class ExtractorController extends Controller
     {
         abort_unless((bool) $request->user()?->is_admin, 403);
 
-        $fullPath = $this->resolveArchiveFilePath((string) $request->query('file', ''));
-        if (!$fullPath) {
-            return response()->json([
-                'ok' => false,
-                'message' => 'File arsip tidak ditemukan.',
-            ], 404);
-        }
+        $fileQuery = trim((string) $request->query('file', ''));
+        $isAllLatest = $fileQuery === '__ALL_LATEST__';
 
         $rows = [];
-        $premiumCount = 0;
-        $fh = @fopen($fullPath, 'r');
-        if ($fh) {
-            $isFirst = true;
-            while (($line = fgets($fh)) !== false) {
-                $trimmed = rtrim($line, "\r\n");
-                if (trim($trimmed) === '') {
+        $meta = null;
+
+        if ($isAllLatest) {
+            $allFiles = $this->listAllArchiveFilesMeta();
+            $seenKeys = [];
+            $maxCombinedRows = 20000;
+            $totalSize = 0;
+
+            foreach ($allFiles as $fMeta) {
+                $totalSize += (int) $fMeta['size_bytes'];
+                $full = $this->resolveArchiveFilePath((string) $fMeta['filename']);
+                if (!$full) {
                     continue;
                 }
-                if ($isFirst && str_starts_with($trimmed, "No\t")) {
-                    $isFirst = false;
-                    continue;
+                foreach ($this->readRawRowsFromArchiveFile($full, $fMeta) as $r) {
+                    $dedupKey = $r['phone_digits'] !== ''
+                        ? 'p:' . $r['phone_digits']
+                        : ($r['user_id'] !== '-' ? 'u:' . $r['user_id'] : 'r:' . $fMeta['filename'] . ':' . $r['no']);
+                    if (isset($seenKeys[$dedupKey])) {
+                        continue;
+                    }
+                    $seenKeys[$dedupKey] = true;
+                    $r['no'] = count($rows) + 1;
+                    $rows[] = $r;
+                    if (count($rows) >= $maxCombinedRows) {
+                        break 2;
+                    }
                 }
-                $isFirst = false;
-                $cols = explode("\t", $trimmed);
-                $isPremium = strtoupper(trim((string) ($cols[5] ?? 'NO'))) === 'YES';
-                if ($isPremium) {
-                    $premiumCount++;
-                }
-                $uname = trim((string) ($cols[3] ?? '-'));
-                $rows[] = [
-                    'no' => (int) ($cols[0] ?? (count($rows) + 1)),
-                    'user_id' => trim((string) ($cols[1] ?? '-')),
-                    'phone' => trim((string) ($cols[2] ?? '-')),
-                    'username' => ($uname !== '' && $uname !== '-' && !str_starts_with($uname, '@')) ? '@' . $uname : ($uname ?: '-'),
-                    'last_seen' => trim((string) ($cols[4] ?? 'Long time ago')),
-                    'is_premium' => $isPremium,
-                    'mutual_status' => trim((string) ($cols[6] ?? 'NON-MUTUAL')),
-                    'name' => trim((string) ($cols[7] ?? '-')),
-                ];
             }
-            fclose($fh);
+
+            $meta = [
+                'filename' => '__ALL_LATEST__',
+                'username' => 'SEMUA USER (' . count($allFiles) . ' file)',
+                'country_code' => 'ALL',
+                'captured_at' => $allFiles[0]['captured_at'] ?? date('Y-m-d H:i:s'),
+                'mtime' => $allFiles[0]['mtime'] ?? time(),
+                'size_bytes' => $totalSize,
+                'row_count' => count($rows),
+            ];
+        } else {
+            $fullPath = $this->resolveArchiveFilePath($fileQuery);
+            if (!$fullPath) {
+                return response()->json([
+                    'ok' => false,
+                    'message' => 'File arsip tidak ditemukan.',
+                ], 404);
+            }
+            $meta = $this->parseArchiveMeta($fullPath);
+            $rows = $this->readRawRowsFromArchiveFile($fullPath, $meta);
         }
+
+        $trackerLookup = $this->buildPrefixTrackerLookup();
+        $uniquePhonesMap = [];
+        foreach ($rows as $r) {
+            if ($r['phone_digits'] !== '') {
+                $uniquePhonesMap[$r['phone_digits']] = true;
+            }
+        }
+        $gachaLookup = $this->buildGachaHistoryLookup(array_keys($uniquePhonesMap));
+
+        $premiumCount = 0;
+        $freshCount = 0;
+        $gachaTriedCount = 0;
+        $gachaSuccessCount = 0;
+        $trackerTgMatchCount = 0;
+        $trackerAnyMatchCount = 0;
+        $matchedPrefixesAgg = [];
+
+        foreach ($rows as &$r) {
+            if ($r['is_premium']) {
+                $premiumCount++;
+            }
+
+            $pd = $r['phone_digits'];
+            $tMatch = $pd !== '' ? $this->matchPhoneToPrefixTracker($pd, $trackerLookup) : null;
+            $r['tracker_match'] = $tMatch;
+
+            if ($tMatch !== null) {
+                $trackerAnyMatchCount++;
+                if ($tMatch['has_telegram']) {
+                    $trackerTgMatchCount++;
+                }
+                $pKey = $tMatch['digits'];
+                if (!isset($matchedPrefixesAgg[$pKey])) {
+                    $matchedPrefixesAgg[$pKey] = [
+                        'prefix' => $tMatch['prefix'],
+                        'digits' => $tMatch['digits'],
+                        'match_count' => 0,
+                        'has_telegram' => (bool) $tMatch['has_telegram'],
+                        'is_live' => (bool) $tMatch['is_live'],
+                        'telegram_hits' => (int) $tMatch['telegram_hits'],
+                        'total_hits' => (int) $tMatch['total_hits'],
+                        'country' => (string) $tMatch['country'],
+                        'operator' => (string) $tMatch['operator'],
+                        'services' => $tMatch['services'],
+                    ];
+                }
+                $matchedPrefixesAgg[$pKey]['match_count']++;
+            }
+
+            $gInfo = ($pd !== '' && isset($gachaLookup[$pd]))
+                ? $gachaLookup[$pd]
+                : [
+                    'status' => 'never',
+                    'count' => 0,
+                    'success_count' => 0,
+                    'pending_count' => 0,
+                    'last_at' => null,
+                    'last_user' => null,
+                ];
+            $r['gacha'] = $gInfo;
+
+            if ($gInfo['status'] === 'never') {
+                $freshCount++;
+            } else {
+                $gachaTriedCount++;
+                if ($gInfo['status'] === 'success') {
+                    $gachaSuccessCount++;
+                }
+            }
+        }
+        unset($r);
+
+        $matchedPrefixes = array_values($matchedPrefixesAgg);
+        usort($matchedPrefixes, function (array $a, array $b): int {
+            if ($a['has_telegram'] !== $b['has_telegram']) {
+                return $b['has_telegram'] <=> $a['has_telegram'];
+            }
+            if ($a['is_live'] !== $b['is_live']) {
+                return $b['is_live'] <=> $a['is_live'];
+            }
+            if ($a['match_count'] !== $b['match_count']) {
+                return $b['match_count'] <=> $a['match_count'];
+            }
+            return $b['telegram_hits'] <=> $a['telegram_hits'];
+        });
 
         return response()->json([
             'ok' => true,
-            'meta' => $this->parseArchiveMeta($fullPath),
+            'meta' => $meta,
             'total' => count($rows),
             'premium_count' => $premiumCount,
             'regular_count' => count($rows) - $premiumCount,
+            'fresh_count' => $freshCount,
+            'gacha_tried_count' => $gachaTriedCount,
+            'gacha_success_count' => $gachaSuccessCount,
+            'tracker_tg_match_count' => $trackerTgMatchCount,
+            'tracker_any_match_count' => $trackerAnyMatchCount,
+            'matched_prefixes' => $matchedPrefixes,
             'rows' => $rows,
         ]);
     }
