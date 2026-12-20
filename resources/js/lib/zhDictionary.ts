@@ -596,6 +596,16 @@ export const ZH_DICTIONARY: Record<string, string> = {
     'Agent Name (Optional)': '代理名称（选填）',
     'Enter agent name (optional, leave blank if none)...': '输入代理名称（选填，无则留空）...',
     'Kosong': '空',
+    'Banned Accounts Directory': '封禁账号目录',
+    'Banned accounts are isolated from the active radar and main live logs, while preserving their recorded devices, IPs, and forensic logs for inspection or unbanning anytime.': '已封禁账号将从主监控雷达与实时日志中隔离，但其历史设备、IP与安全取证记录均完整保留，随时可点击“查看详情”核查或一键解封。',
+    'Search banned user, @username, ban reason, IP, device...': '搜索已封禁账号、@用户名、封禁原因、IP、设备...',
+    'No banned accounts.': '暂无被封禁的账号。',
+    'Banned At:': '封禁时间：',
+    'Ban Reason:': '封禁原因：',
+    'Account banned by Administrator.': '该账号已被管理员封禁。',
+    'Last Risk Score': '最近风险评分',
+    'Reset Logs': '重置日志',
+    'Sessions': '个会话',
 };
 
 export function translateToZh(enText: string, idText?: string): string {
@@ -655,6 +665,8 @@ export function translateToZh(enText: string, idText?: string): string {
     if ((m = enText.match(/^Show All \((.+)\)$/))) return `显示全部 (${m[1]})`;
     if ((m = enText.match(/^Available in Prefix Tracker \((\d+) matched prefixes\):$/))) return `前缀追踪器可用匹配（共 ${m[1]} 个前缀）：`;
     if ((m = enText.match(/^Contact Country: All \((\d+)\)$/))) return `联系人国家：全部 (${m[1]})`;
+    if ((m = enText.match(/^Whitelist \((\d+)\)$/))) return `白名单 (${m[1]})`;
+    if ((m = enText.match(/^Banned \((\d+)\)$/))) return `已封禁 (${m[1]})`;
     if (enText.startsWith('Download Archive .TXT')) return '下载归档 .TXT';
 
     return enText;

@@ -70,6 +70,8 @@ interface MonitoredUserSummary {
     is_admin: boolean;
     is_banned: boolean;
     ban_reason: string | null;
+    banned_at_ts?: number;
+    banned_at_local?: string | null;
     is_whitelisted?: boolean;
     whitelist_note?: string | null;
     whitelisted_at_local?: string | null;
@@ -127,9 +129,11 @@ interface MonitoringSnapshot {
         automated_script_users: number;
         critical_events_24h: number;
         whitelisted_users?: number;
+        banned_users?: number;
     };
     users: MonitoredUserSummary[];
     whitelisted_users?: MonitoredUserSummary[];
+    banned_users?: MonitoredUserSummary[];
     logs: AccessLogEntry[];
 }
 
@@ -152,7 +156,7 @@ interface UserForensicDetail {
     logs: AccessLogEntry[];
 }
 
-type UserFilterTab = 'ALL' | 'CRITICAL' | 'SHARING' | 'AUTOMATED' | 'ONLINE' | 'BANNED';
+type UserFilterTab = 'ALL' | 'CRITICAL' | 'SHARING' | 'AUTOMATED' | 'ONLINE';
 type LogCategoryTab = 'all' | 'critical' | 'automated' | 'sharing';
 
 function clientBadgeMeta(kind: string, deviceType: string): { tag: string; colorClass: string } {
@@ -263,10 +267,11 @@ export default function AdminMonitoringPage() {
     const { t } = useLang();
 
     const [data, setData] = useState<MonitoringSnapshot>(pageProps.initialMonitoring);
-    const [activeView, setActiveView] = useState<'users' | 'logs' | 'whitelist'>('users');
+    const [activeView, setActiveView] = useState<'users' | 'logs' | 'whitelist' | 'banned'>('users');
     const [userFilter, setUserFilter] = useState<UserFilterTab>('ALL');
     const [userSearch, setUserSearch] = useState<string>('');
     const [whitelistSearch, setWhitelistSearch] = useState<string>('');
+    const [bannedSearch, setBannedSearch] = useState<string>('');
     const [quickAddUserId, setQuickAddUserId] = useState<string>('');
     const [quickAddNote, setQuickAddNote] = useState<string>('');
     const [editingNoteId, setEditingNoteId] = useState<number | null>(null);
@@ -468,6 +473,7 @@ export default function AdminMonitoringPage() {
     };
 
     const whitelistedList = useMemo(() => data?.whitelisted_users || [], [data?.whitelisted_users]);
+    const bannedList = useMemo(() => data?.banned_users || [], [data?.banned_users]);
 
     const filteredWhitelistedUsers = useMemo(() => {
         const q = whitelistSearch.trim().toLowerCase();
@@ -487,6 +493,25 @@ export default function AdminMonitoringPage() {
         });
     }, [whitelistedList, whitelistSearch]);
 
+    const filteredBannedUsers = useMemo(() => {
+        const q = bannedSearch.trim().toLowerCase();
+        if (!q) return bannedList;
+        return bannedList.filter((u) => {
+            const devText = u.devices
+                .map((d) => `${d.ip_address} ${d.client_label} ${d.client_kind} ${d.os_name || ''}`)
+                .join(' ')
+                .toLowerCase();
+            return (
+                u.name.toLowerCase().includes(q) ||
+                u.username.toLowerCase().includes(q) ||
+                u.email.toLowerCase().includes(q) ||
+                (u.ban_reason || '').toLowerCase().includes(q) ||
+                u.risk_reasons.join(' ').toLowerCase().includes(q) ||
+                devText.includes(q)
+            );
+        });
+    }, [bannedList, bannedSearch]);
+
     const filteredUsers = useMemo(() => {
         const q = userSearch.trim().toLowerCase();
         return (data?.users || []).filter((u) => {
@@ -501,7 +526,6 @@ export default function AdminMonitoringPage() {
             }
             if (userFilter === 'AUTOMATED' && u.automated_hits <= 0) return false;
             if (userFilter === 'ONLINE' && !u.is_online_15m) return false;
-            if (userFilter === 'BANNED' && !u.is_banned) return false;
 
             if (!q) return true;
 
@@ -702,7 +726,7 @@ export default function AdminMonitoringPage() {
 
             {/* Primary View Switcher Tabs */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="grid grid-cols-3 sm:inline-flex w-full sm:w-auto p-1 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 gap-1">
+                <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto p-1 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 gap-1">
                     <button
                         type="button"
                         onClick={() => setActiveView('users')}
@@ -740,7 +764,28 @@ export default function AdminMonitoringPage() {
                     >
                         <ShieldCheck size={14} />
                         <span className="truncate">
-                            Whitelist ({data?.summary?.whitelisted_users ?? whitelistedList.length})
+                            {t(
+                                `Whitelist (${data?.summary?.whitelisted_users ?? whitelistedList.length})`,
+                                `Whitelist (${data?.summary?.whitelisted_users ?? whitelistedList.length})`
+                            )}
+                        </span>
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => setActiveView('banned')}
+                        className={`flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg text-[11px] sm:text-xs font-black uppercase tracking-wider transition-all ${
+                            activeView === 'banned'
+                                ? 'bg-red-600 text-white shadow-sm'
+                                : 'text-neutral-600 dark:text-neutral-300 hover:text-red-500'
+                        }`}
+                    >
+                        <Ban size={14} className={activeView === 'banned' ? 'text-white' : 'text-red-500'} />
+                        <span className="truncate">
+                            {t(
+                                `Dibanned (${data?.summary?.banned_users ?? bannedList.length})`,
+                                `Banned (${data?.summary?.banned_users ?? bannedList.length})`
+                            )}
                         </span>
                     </button>
                 </div>
@@ -824,18 +869,6 @@ export default function AdminMonitoringPage() {
                             >
                                 <span className={`w-2 h-2 rounded-full ${userFilter === 'ONLINE' ? 'bg-neutral-950' : 'bg-emerald-400'}`} />
                                 <span>{t('Sedang Online', 'Online Now')}</span>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setUserFilter('BANNED')}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-black transition-all ${
-                                    userFilter === 'BANNED'
-                                        ? 'bg-lime-500 text-neutral-950'
-                                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-lime-400'
-                                }`}
-                            >
-                                <Ban size={12} className={userFilter === 'BANNED' ? 'text-neutral-950' : 'text-neutral-400'} />
-                                <span>{t('Sudah Dibanned', 'Banned')}</span>
                             </button>
                         </div>
                     </div>
@@ -1598,6 +1631,261 @@ export default function AdminMonitoringPage() {
                                                                         LIVE
                                                                     </span>
                                                                 )}
+                                                            </div>
+                                                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-mono text-neutral-500 dark:text-neutral-400">
+                                                                <span className="font-bold text-neutral-700 dark:text-neutral-200">
+                                                                    IP: {dev.ip_address}
+                                                                    {dev.country_code ? ` (${dev.country_code})` : ''}
+                                                                </span>
+                                                                <span>• {dev.total_hits}x hit</span>
+                                                                <span>• {dev.last_seen_local}</span>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {/* TAB 4: BANNED ACCOUNTS DIRECTORY (ISOLATED FROM RADAR & LIVE LOGS, FORENSICS PRESERVED) */}
+            {activeView === 'banned' && (
+                <div className="space-y-3">
+                    <div className="rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-4 space-y-3.5">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div>
+                                <div className="flex items-center gap-2">
+                                    <Ban size={16} className="text-red-500" />
+                                    <h2 className="text-sm font-black uppercase tracking-wider text-neutral-900 dark:text-white">
+                                        {t('Daftar Akun Dibanned', 'Banned Accounts Directory')}
+                                    </h2>
+                                </div>
+                                <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
+                                    {t(
+                                        'Akun yang dibanned dipisahkan dari Radar utama & Live Log, namun seluruh bukti perangkat, IP, dan log forensik tetap tersimpan untuk dicek lewat Detail Log atau dibuka ban-nya kapan saja.',
+                                        'Banned accounts are isolated from the active radar and main live logs, while preserving their recorded devices, IPs, and forensic logs for inspection or unbanning anytime.'
+                                    )}
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="relative">
+                            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+                            <input
+                                type="text"
+                                value={bannedSearch}
+                                onChange={(e) => setBannedSearch(e.target.value)}
+                                placeholder={t(
+                                    'Cari akun dibanned, @username, alasan ban, IP, perangkat...',
+                                    'Search banned user, @username, ban reason, IP, device...'
+                                )}
+                                className="w-full pl-10 pr-4 py-2 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-red-500"
+                            />
+                        </div>
+                    </div>
+
+                    {filteredBannedUsers.length === 0 ? (
+                        <div className="rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 py-14 text-center text-xs font-bold text-neutral-500">
+                            {t('Belum ada akun yang dibanned.', 'No banned accounts.')}
+                        </div>
+                    ) : (
+                        <div className="space-y-3">
+                            {filteredBannedUsers.map((u) => (
+                                <div
+                                    key={u.id}
+                                    className="rounded-xl border border-red-500/45 bg-white dark:bg-neutral-900 p-3.5 sm:p-4 space-y-3 shadow-sm shadow-red-500/5"
+                                >
+                                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                                        <div className="flex items-start gap-3 min-w-0">
+                                            <div className="relative flex-shrink-0">
+                                                <div className="w-11 h-11 rounded-xl bg-red-500/10 border border-red-500/40 flex items-center justify-center font-black text-sm uppercase text-red-600 dark:text-red-400 overflow-hidden">
+                                                    {u.avatar_url ? (
+                                                        <img src={u.avatar_url} alt={u.name} className="w-full h-full object-cover" />
+                                                    ) : (
+                                                        (u.name || 'U').slice(0, 2)
+                                                    )}
+                                                </div>
+                                            </div>
+
+                                            <div className="min-w-0 flex-1 space-y-1">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <h3 className="text-sm font-black text-neutral-900 dark:text-white truncate">
+                                                        {u.name}
+                                                    </h3>
+                                                    {u.username && (
+                                                        <span className="px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 font-mono text-[10px] font-bold text-lime-500">
+                                                            @{u.username}
+                                                        </span>
+                                                    )}
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-600 text-white text-[9px] font-black uppercase">
+                                                        <Ban size={10} />
+                                                        BANNED
+                                                    </span>
+                                                    <span className="px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-[9px] font-black uppercase text-neutral-500">
+                                                        {u.role}
+                                                    </span>
+                                                </div>
+
+                                                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono text-neutral-500 dark:text-neutral-400">
+                                                    <span>{u.email}</span>
+                                                    {u.banned_at_local && (
+                                                        <>
+                                                            <span>•</span>
+                                                            <span>
+                                                                {t('Dibanned:', 'Banned At:')}{' '}
+                                                                <strong className="text-red-500 dark:text-red-400">
+                                                                    {u.banned_at_local} {tzMeta.abbr}
+                                                                </strong>
+                                                            </span>
+                                                        </>
+                                                    )}
+                                                    <span>•</span>
+                                                    <span>
+                                                        {t('Akses Terakhir:', 'Last Seen:')}{' '}
+                                                        <strong className="text-neutral-700 dark:text-neutral-200">{u.last_seen_local}</strong>
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={() => openUserDetail(u.id)}
+                                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-lime-500 hover:bg-lime-400 text-neutral-950 text-[11px] font-black uppercase tracking-wider transition-colors"
+                                            >
+                                                <Eye size={12} />
+                                                {t('Detail Log', 'Inspect')}
+                                            </button>
+
+                                            {!u.is_admin && (
+                                                <button
+                                                    type="button"
+                                                    disabled={actionBusyId === u.id}
+                                                    onClick={() => handleToggleBanUser(u)}
+                                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500 hover:text-neutral-950 text-[11px] font-black uppercase tracking-wider transition-colors disabled:opacity-50"
+                                                >
+                                                    <CheckCircle2 size={12} />
+                                                    {t('Unban', 'Unban')}
+                                                </button>
+                                            )}
+
+                                            <button
+                                                type="button"
+                                                disabled={actionBusyId === u.id}
+                                                onClick={() => handleResetUserLogs(u.id, u.name)}
+                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-neutral-100 dark:bg-neutral-800 hover:bg-amber-500/20 text-neutral-700 dark:text-neutral-300 hover:text-amber-500 text-[11px] font-black uppercase transition-colors disabled:opacity-50"
+                                            >
+                                                <RotateCcw size={12} />
+                                                {t('Reset Log', 'Reset Logs')}
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {/* Ban Reason Box + Historical Risk Badges */}
+                                    <div className="rounded-lg bg-red-500/10 border border-red-500/30 px-3 py-2 text-xs space-y-1.5">
+                                        <div className="flex items-start gap-2 text-red-600 dark:text-red-300">
+                                            <ShieldAlert size={14} className="flex-shrink-0 mt-0.5 text-red-500" />
+                                            <div>
+                                                <span className="font-black uppercase text-[10px] tracking-wider mr-1.5">
+                                                    {t('Alasan Ban:', 'Ban Reason:')}
+                                                </span>
+                                                <span className="font-bold">
+                                                    {u.ban_reason ||
+                                                        t(
+                                                            'Akun dibanned oleh Administrator.',
+                                                            'Account banned by Administrator.'
+                                                        )}
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        {u.risk_reasons.length > 0 && (
+                                            <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                                {u.risk_reasons.map((reason, idx) => (
+                                                    <span
+                                                        key={idx}
+                                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-500/15 border border-red-500/30 text-[10px] font-black text-red-600 dark:text-red-300"
+                                                    >
+                                                        {reason}
+                                                    </span>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {/* 4-Column Forensic Telemetry Strip */}
+                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200/80 dark:border-neutral-800 p-2.5 text-[11px]">
+                                        <div>
+                                            <span className="text-[9px] font-black uppercase text-neutral-400 block">
+                                                {t('Skor Risiko Terakhir', 'Last Risk Score')}
+                                            </span>
+                                            <span
+                                                className={`font-mono font-black ${
+                                                    u.risk_level === 'critical'
+                                                        ? 'text-red-500'
+                                                        : u.risk_level === 'warning'
+                                                        ? 'text-amber-500'
+                                                        : 'text-neutral-700 dark:text-neutral-300'
+                                                }`}
+                                            >
+                                                {u.risk_score} / 100 ({u.risk_level.toUpperCase()})
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <span className="text-[9px] font-black uppercase text-neutral-400 block">
+                                                {t('IP Unik (24j / Total)', 'Unique IPs (24h / All)')}
+                                            </span>
+                                            <span className="font-mono font-black text-neutral-800 dark:text-neutral-200">
+                                                {u.unique_ips_24h} / {u.unique_ips_total} IP
+                                                {u.countries.length > 0 ? ` (${u.countries.join(',')})` : ''}
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <span className="text-[9px] font-black uppercase text-neutral-400 block">
+                                                {t('Sesi & OS', 'Sessions & OS')}
+                                            </span>
+                                            <span className="font-mono font-black text-neutral-800 dark:text-neutral-200">
+                                                {u.unique_devices_total} {t('Sesi', 'Sessions')} ({u.distinct_os_count} OS)
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <span className="text-[9px] font-black uppercase text-neutral-400 block">
+                                                {t('Hit Bot / Total Hit', 'Bot Hits / Total')}
+                                            </span>
+                                            <span
+                                                className={`font-mono font-black ${
+                                                    u.automated_hits > 0 ? 'text-red-500' : 'text-neutral-800 dark:text-neutral-200'
+                                                }`}
+                                            >
+                                                {u.automated_hits} Bot / {u.total_hits.toLocaleString()}
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    {u.devices.length > 0 && (
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                            {u.devices.slice(0, 4).map((dev) => {
+                                                const badge = clientBadgeMeta(dev.client_kind, dev.device_type);
+                                                return (
+                                                    <div
+                                                        key={dev.id}
+                                                        className="rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-950/40 p-2.5 flex items-start justify-between gap-2 text-xs"
+                                                    >
+                                                        <div className="min-w-0 flex-1 space-y-1">
+                                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                                <ClientIcon kind={dev.client_kind} deviceType={dev.device_type} size={13} />
+                                                                <span className="font-black text-neutral-900 dark:text-white truncate text-[11px]">
+                                                                    {dev.client_label}
+                                                                </span>
+                                                                <span className={`px-1.5 py-0.2 rounded border font-mono text-[9px] font-black ${badge.colorClass}`}>
+                                                                    {badge.tag}
+                                                                </span>
                                                             </div>
                                                             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-mono text-neutral-500 dark:text-neutral-400">
                                                                 <span className="font-bold text-neutral-700 dark:text-neutral-200">

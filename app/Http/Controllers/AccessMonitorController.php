@@ -92,8 +92,15 @@ class AccessMonitorController extends Controller
             $user->ban_reason = null;
         }
         $user->save();
+        if ($nextBan) {
+            try {
+                \Illuminate\Support\Facades\DB::table('sessions')->where('user_id', $user->id)->delete();
+            } catch (\Throwable) {
+            }
+        }
         RealtimeBridge::notify('monitoring', ['uid' => $user->id]);
         RealtimeBridge::notify('nav_refresh', ['scope' => 'users', 'uid' => (int) $user->id]);
+        RealtimeBridge::notify('nav_refresh', ['scope' => 'monitoring', 'uid' => (int) $user->id]);
 
         return response()->json([
             'ok' => true,

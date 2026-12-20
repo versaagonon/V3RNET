@@ -211,10 +211,12 @@ class UserController extends Controller
             });
         }
 
-        if ($shouldRevokeSessions) {
+        if ($shouldRevokeSessions || $user->is_banned) {
             DB::table('sessions')->where('user_id', $user->id)->delete();
         }
+        RealtimeBridge::notify('monitoring', ['uid' => (int) $user->id]);
         RealtimeBridge::notify('nav_refresh', ['scope' => 'users', 'uid' => (int) $user->id]);
+        RealtimeBridge::notify('nav_refresh', ['scope' => 'monitoring', 'uid' => (int) $user->id]);
 
         return redirect()->back()->with('success', 'User updated successfully');
     }
@@ -227,7 +229,9 @@ class UserController extends Controller
 
         DB::table('sessions')->where('user_id', $user->id)->delete();
         $user->delete();
+        RealtimeBridge::notify('monitoring');
         RealtimeBridge::notify('nav_refresh', ['scope' => 'users']);
+        RealtimeBridge::notify('nav_refresh', ['scope' => 'monitoring']);
         return redirect()->back()->with('success', 'User deleted successfully');
     }
 

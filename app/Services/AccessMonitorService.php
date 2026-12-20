@@ -627,9 +627,11 @@ class AccessMonitorService
                     'automated_script_users' => 0,
                     'critical_events_24h' => 0,
                     'whitelisted_users' => 0,
+                    'banned_users' => 0,
                 ],
                 'users' => [],
                 'whitelisted_users' => [],
+                'banned_users' => [],
                 'logs' => [],
             ];
         }
@@ -639,6 +641,9 @@ class AccessMonitorService
         $since7d = $now->copy()->subDays(7);
 
         $selectCols = ['id', 'name', 'username', 'email', 'avatar_path', 'role', 'is_admin', 'is_banned', 'ban_reason', 'expired_at'];
+        if ($this->hasBannedAtColumn()) {
+            $selectCols[] = 'banned_at';
+        }
         if ($this->hasWhitelistColumns()) {
             $selectCols[] = 'is_monitoring_whitelisted';
             $selectCols[] = 'monitoring_whitelist_note';
@@ -669,11 +674,17 @@ class AccessMonitorService
 
         $userSummaries = [];
         $whitelistedSummaries = [];
+        $bannedSummaries = [];
+        $bannedUserIds = [];
         $online15mUsers = 0;
         $sharingSuspects = 0;
         $automatedUsersCount = 0;
 
         foreach ($allUsers as $uid => $u) {
+            $isBanned = (bool) $u->is_banned;
+            if ($isBanned) {
+                $bannedUserIds[] = (int) $uid;
+            }
             $isWhitelisted = isset($whitelistedLookup[$uid]);
             $wlInfo = $whitelistMap[$uid] ?? ['active' => false, 'note' => null, 'at' => null];
 
@@ -765,7 +776,7 @@ class AccessMonitorService
                 && $automatedHits === 0;
 
             $isOnlineNow = count($ips15m) > 0;
-            if (! $isWhitelisted && $isOnlineNow) {
+            if (! $isWhitelisted && ! $isBanned && $isOnlineNow) {
                 $online15mUsers++;
             }
 
@@ -841,7 +852,7 @@ class AccessMonitorService
                 $riskLevel = 'warning';
             }
 
-            if (! $isWhitelisted) {
+            if (! $isWhitelisted && ! $isBanned) {
                 if (
                     $hasCriticalTrigger ||
                     ($distinctLiveSessions15m >= 2 && ! $isSameHomeWifiPair15m) ||
@@ -890,17 +901,21 @@ class AccessMonitorService
                 'avatar_url' => $u->avatar_url,
                 'role' => $u->is_admin ? 'admin' : strtolower((string) ($u->role ?: 'user')),
                 'is_admin' => (bool) $u->is_admin,
-                'is_banned' => (bool) $u->is_banned,
+                'is_banned' => $isBanned,
                 'ban_reason' => $u->ban_reason,
+                'banned_at_ts' => $u->banned_at ? $u->banned_at->getTimestamp() : 0,
+                'banned_at_local' => $u->banned_at
+                    ? $u->banned_at->copy()->setTimezone($tzName)->format('d M Y H:i')
+                    : null,
                 'is_whitelisted' => $isWhitelisted,
                 'whitelist_note' => $wlInfo['note'],
                 'whitelisted_at_local' => ! empty($wlInfo['at'])
                     ? Carbon::parse($wlInfo['at'])->setTimezone($tzName)->format('d M Y H:i')
                     : null,
                 'is_online_15m' => $isOnlineNow,
-                'risk_level' => $isWhitelisted ? 'normal' : $riskLevel,
-                'risk_score' => $isWhitelisted ? 0 : $riskScore,
-                'risk_reasons' => $isWhitelisted ? [] : $riskReasons,
+                'risk_level' => ($isWhitelisted && ! $isBanned) ? 'normal' : $riskLevel,
+                'risk_score' => ($isWhitelisted && ! $isBanned) ? 0 : $riskScore,
+                'risk_reasons' => ($isWhitelisted && ! $isBanned) ? [] : $riskReasons,
                 'active_ips_15m' => $distinctLiveSessions15m,
                 'unique_ips_24h' => count($ips24h),
                 'unique_ips_total' => count($ipsAll),
@@ -916,7 +931,9 @@ class AccessMonitorService
                 'devices' => $devicePreviews,
             ];
 
-            if ($isWhitelisted) {
+            if ($isBanned) {
+                $bannedSummaries[] = $itemSummary;
+            } elseif ($isWhitelisted) {
                 $whitelistedSummaries[] = $itemSummary;
             } else {
                 $userSummaries[] = $itemSummary;
@@ -934,13 +951,24 @@ class AccessMonitorService
         };
         usort($userSummaries, $sortFn);
         usort($whitelistedSummaries, $sortFn);
+        usort($bannedSummaries, static function (array $a, array $b): int {
+            if (($b['banned_at_ts'] ?? 0) !== ($a['banned_at_ts'] ?? 0)) {
+                return ($b['banned_at_ts'] ?? 0) <=> ($a['banned_at_ts'] ?? 0);
+            }
+            if ($b['last_seen_ts'] !== $a['last_seen_ts']) {
+                return $b['last_seen_ts'] <=> $a['last_seen_ts'];
+            }
+            return $b['risk_score'] <=> $a['risk_score'];
+        });
 
-        // Query Detailed Event Stream (strictly excluding whitelisted users unless filtering a specific user_id directly)
+        $excludedMainUserIds = array_values(array_unique(array_merge($whitelistedUserIds, $bannedUserIds)));
+
+        // Query Detailed Event Stream (strictly excluding whitelisted & banned users unless filtering a specific user_id directly)
         $logsQuery = UserAccessLog::query()->orderByDesc('id');
         if (! empty($filters['user_id'])) {
             $logsQuery->where('user_id', (int) $filters['user_id']);
-        } elseif (! empty($whitelistedUserIds)) {
-            $logsQuery->whereNotIn('user_id', $whitelistedUserIds);
+        } elseif (! empty($excludedMainUserIds)) {
+            $logsQuery->whereNotIn('user_id', $excludedMainUserIds);
         }
         $cat = (string) ($filters['category'] ?? 'all');
         if ($cat === 'sharing') {
@@ -990,8 +1018,8 @@ class AccessMonitorService
             ->where('created_at', '>=', $since24h)
             ->where('severity', 'critical')
             ->select(['id', 'user_id', 'event_type', 'ip_address', 'client_label', 'meta']);
-        if (! empty($whitelistedUserIds)) {
-            $critQuery->whereNotIn('user_id', $whitelistedUserIds);
+        if (! empty($excludedMainUserIds)) {
+            $critQuery->whereNotIn('user_id', $excludedMainUserIds);
         }
         $critical24h = $critQuery
             ->get()
@@ -1011,9 +1039,11 @@ class AccessMonitorService
                 'automated_script_users' => $automatedUsersCount,
                 'critical_events_24h' => $critical24h,
                 'whitelisted_users' => count($whitelistedSummaries),
+                'banned_users' => count($bannedSummaries),
             ],
             'users' => $userSummaries,
             'whitelisted_users' => $whitelistedSummaries,
+            'banned_users' => $bannedSummaries,
             'logs' => $formattedLogs,
         ];
     }
@@ -1366,6 +1396,17 @@ class AccessMonitorService
         }
 
         return false;
+    }
+
+    public function hasBannedAtColumn(): bool
+    {
+        try {
+            return (bool) Cache::remember('v3r_mon_ban_at_col_v1', 60, static function (): bool {
+                return Schema::hasTable('users') && Schema::hasColumn('users', 'banned_at');
+            });
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     public function hasWhitelistColumns(): bool

@@ -493,6 +493,7 @@ async function pushMonitoringChannel(forceAll = false) {
                 s: snap.summary,
                 u: snap.users,
                 w: snap.whitelisted_users,
+                b: snap.banned_users,
                 l: snap.logs?.[0]?.id,
             });
             if (forceAll || !c.sentInitial || c.lastHash !== coreHash || Date.now() - c.lastSentAt >= 7500) {
