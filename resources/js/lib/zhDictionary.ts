@@ -580,6 +580,22 @@ export const ZH_DICTIONARY: Record<string, string> = {
     'Tried (Invalid / Out of Stock)': '已抽过（无效号段 / 无库存）',
     'TRIED • OUT OF STOCK': '已抽过 • 无库存',
     'TRIED • INVALID': '已抽过 • 无效号码',
+    'Monitoring Whitelist Directory': '监控白名单目录',
+    'Whitelisted accounts (e.g. Admin or approved personal 2-device users) do not clutter main Live Logs or Alerts, while their live devices & IPs remain inspectable anytime.': '白名单账号（如管理员或允许自用双设备的用户）不会出现在主实时日志与警报中，但仍可随时点击“查看详情”检查其在线设备与IP记录。',
+    '-- Select User to Whitelist --': '-- 选择要加入白名单的账号 --',
+    'Optional note (e.g. Personal Laptop + iPhone)...': '备注说明（选填，例如：自用电脑 + iPhone）...',
+    'Add to Whitelist': '加入白名单',
+    'Search whitelisted user, @username, note, IP, device...': '搜索白名单账号、@用户名、备注、IP、设备...',
+    'No accounts in Whitelist yet.': '白名单列表暂无账号。',
+    'Approved Personal Multi-Device': '允许自用多设备',
+    'Edit Note': '编辑备注',
+    'Remove Whitelist': '移出白名单',
+    'Unwhitelist': '移出白名单',
+    'Live Sessions (<15m)': '活跃会话 (<15分钟)',
+    'Sessions & OS': '会话与系统',
+    'Agent Name (Optional)': '代理名称（选填）',
+    'Enter agent name (optional, leave blank if none)...': '输入代理名称（选填，无则留空）...',
+    'Kosong': '空',
 };
 
 export function translateToZh(enText: string, idText?: string): string {

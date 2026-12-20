@@ -70,6 +70,9 @@ interface MonitoredUserSummary {
     is_admin: boolean;
     is_banned: boolean;
     ban_reason: string | null;
+    is_whitelisted?: boolean;
+    whitelist_note?: string | null;
+    whitelisted_at_local?: string | null;
     is_online_15m: boolean;
     risk_level: 'critical' | 'warning' | 'normal';
     risk_score: number;
@@ -123,8 +126,10 @@ interface MonitoringSnapshot {
         sharing_suspects: number;
         automated_script_users: number;
         critical_events_24h: number;
+        whitelisted_users?: number;
     };
     users: MonitoredUserSummary[];
+    whitelisted_users?: MonitoredUserSummary[];
     logs: AccessLogEntry[];
 }
 
@@ -140,6 +145,8 @@ interface UserForensicDetail {
         is_admin: boolean;
         is_banned: boolean;
         ban_reason: string | null;
+        is_whitelisted?: boolean;
+        whitelist_note?: string | null;
     };
     devices: DevicePreview[];
     logs: AccessLogEntry[];
@@ -256,9 +263,14 @@ export default function AdminMonitoringPage() {
     const { t } = useLang();
 
     const [data, setData] = useState<MonitoringSnapshot>(pageProps.initialMonitoring);
-    const [activeView, setActiveView] = useState<'users' | 'logs'>('users');
+    const [activeView, setActiveView] = useState<'users' | 'logs' | 'whitelist'>('users');
     const [userFilter, setUserFilter] = useState<UserFilterTab>('ALL');
     const [userSearch, setUserSearch] = useState<string>('');
+    const [whitelistSearch, setWhitelistSearch] = useState<string>('');
+    const [quickAddUserId, setQuickAddUserId] = useState<string>('');
+    const [quickAddNote, setQuickAddNote] = useState<string>('');
+    const [editingNoteId, setEditingNoteId] = useState<number | null>(null);
+    const [editingNoteVal, setEditingNoteVal] = useState<string>('');
     const [logCategory, setLogCategory] = useState<LogCategoryTab>('all');
     const [logSearch, setLogSearch] = useState<string>('');
     const [expandedLogIds, setExpandedLogIds] = useState<Record<number, boolean>>({});
@@ -411,6 +423,69 @@ export default function AdminMonitoringPage() {
             setActionBusyId(null);
         }
     };
+
+    const handleToggleWhitelistUser = async (
+        target: { id: number; name: string; is_whitelisted?: boolean; is_admin?: boolean },
+        explicitState?: boolean,
+        customNote?: string
+    ) => {
+        const nextState = explicitState !== undefined ? explicitState : !Boolean(target.is_whitelisted);
+        const noteToSend =
+            customNote !== undefined
+                ? customNote
+                : nextState
+                ? target.is_admin
+                    ? 'Admin Utama'
+                    : 'Diizinkan Multi-Device Pribadi (PC + HP)'
+                : '';
+
+        setActionBusyId(target.id);
+        try {
+            const resp = await axios.post(route('v3rnet.api.admin.monitoring.toggle-whitelist', target.id), {
+                whitelisted: nextState,
+                note: noteToSend,
+            });
+            if (resp.data?.ok) {
+                await fetchSnapshot(undefined, true);
+                if (userDetail?.user?.id === target.id) {
+                    setUserDetail((prev) =>
+                        prev
+                            ? {
+                                  ...prev,
+                                  user: {
+                                      ...prev.user,
+                                      is_whitelisted: Boolean(resp.data.is_whitelisted),
+                                      whitelist_note: resp.data.whitelist_note || null,
+                                  },
+                              }
+                            : null
+                    );
+                }
+            }
+        } finally {
+            setActionBusyId(null);
+        }
+    };
+
+    const whitelistedList = useMemo(() => data?.whitelisted_users || [], [data?.whitelisted_users]);
+
+    const filteredWhitelistedUsers = useMemo(() => {
+        const q = whitelistSearch.trim().toLowerCase();
+        if (!q) return whitelistedList;
+        return whitelistedList.filter((u) => {
+            const devText = u.devices
+                .map((d) => `${d.ip_address} ${d.client_label} ${d.os_name || ''}`)
+                .join(' ')
+                .toLowerCase();
+            return (
+                u.name.toLowerCase().includes(q) ||
+                u.username.toLowerCase().includes(q) ||
+                u.email.toLowerCase().includes(q) ||
+                (u.whitelist_note || '').toLowerCase().includes(q) ||
+                devText.includes(q)
+            );
+        });
+    }, [whitelistedList, whitelistSearch]);
 
     const filteredUsers = useMemo(() => {
         const q = userSearch.trim().toLowerCase();
@@ -627,31 +702,46 @@ export default function AdminMonitoringPage() {
 
             {/* Primary View Switcher Tabs */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto p-1 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 gap-1">
+                <div className="grid grid-cols-3 sm:inline-flex w-full sm:w-auto p-1 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 gap-1">
                     <button
                         type="button"
                         onClick={() => setActiveView('users')}
-                        className={`flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-all ${
+                        className={`flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg text-[11px] sm:text-xs font-black uppercase tracking-wider transition-all ${
                             activeView === 'users'
                                 ? 'bg-lime-500 text-neutral-950 shadow-sm'
                                 : 'text-neutral-600 dark:text-neutral-300 hover:text-lime-500'
                         }`}
                     >
                         <Users size={14} />
-                        <span>{t('Per Akun Pengguna', 'Per User Radar')}</span>
+                        <span className="truncate">{t('Per Akun', 'Per User Radar')}</span>
                     </button>
 
                     <button
                         type="button"
                         onClick={() => setActiveView('logs')}
-                        className={`flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-all ${
+                        className={`flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg text-[11px] sm:text-xs font-black uppercase tracking-wider transition-all ${
                             activeView === 'logs'
                                 ? 'bg-lime-500 text-neutral-950 shadow-sm'
                                 : 'text-neutral-600 dark:text-neutral-300 hover:text-lime-500'
                         }`}
                     >
                         <Network size={14} />
-                        <span>{t('Live Log & Forwarder', 'Live Access Logs')}</span>
+                        <span className="truncate">{t('Live Log', 'Live Access Logs')}</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => setActiveView('whitelist')}
+                        className={`flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg text-[11px] sm:text-xs font-black uppercase tracking-wider transition-all ${
+                            activeView === 'whitelist'
+                                ? 'bg-lime-500 text-neutral-950 shadow-sm'
+                                : 'text-neutral-600 dark:text-neutral-300 hover:text-lime-500'
+                        }`}
+                    >
+                        <ShieldCheck size={14} />
+                        <span className="truncate">
+                            Whitelist ({data?.summary?.whitelisted_users ?? whitelistedList.length})
+                        </span>
                     </button>
                 </div>
             </div>
@@ -854,7 +944,7 @@ export default function AdminMonitoringPage() {
                                                     </span>
                                                 )}
 
-                                                <div className="flex items-center gap-1.5">
+                                                <div className="flex flex-wrap items-center gap-1.5">
                                                     <button
                                                         type="button"
                                                         onClick={() => openUserDetail(u.id)}
@@ -862,6 +952,20 @@ export default function AdminMonitoringPage() {
                                                     >
                                                         <Eye size={12} />
                                                         {t('Detail Log', 'Inspect')}
+                                                    </button>
+
+                                                    <button
+                                                        type="button"
+                                                        disabled={actionBusyId === u.id}
+                                                        onClick={() => handleToggleWhitelistUser(u, true)}
+                                                        title={t(
+                                                            'Masukkan ke Whitelist agar tidak masuk log utama (tetap bisa dicek di tab Whitelist)',
+                                                            'Move to Whitelist so it hides from main logs (still inspectable in Whitelist tab)'
+                                                        )}
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 hover:bg-cyan-500 hover:text-neutral-950 text-[11px] font-black uppercase transition-colors disabled:opacity-50"
+                                                    >
+                                                        <ShieldCheck size={12} />
+                                                        Whitelist
                                                     </button>
 
                                                     {!u.is_admin && (
@@ -1137,9 +1241,31 @@ export default function AdminMonitoringPage() {
                                                 </span>
                                             </div>
 
-                                            <span className="font-mono text-[10px] text-neutral-500 dark:text-neutral-400">
-                                                {lg.time_local} {tzMeta.abbr}
-                                            </span>
+                                            <div className="flex items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    disabled={actionBusyId === lg.user_id}
+                                                    onClick={() =>
+                                                        handleToggleWhitelistUser(
+                                                            {
+                                                                id: lg.user_id,
+                                                                name: lg.user_name,
+                                                                is_whitelisted: false,
+                                                                is_admin: lg.user_role === 'admin',
+                                                            },
+                                                            true
+                                                        )
+                                                    }
+                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-500/12 text-cyan-600 dark:text-cyan-400 hover:bg-cyan-500 hover:text-neutral-950 text-[9px] font-black uppercase transition-colors disabled:opacity-50"
+                                                >
+                                                    <ShieldCheck size={10} />
+                                                    + Whitelist
+                                                </button>
+
+                                                <span className="font-mono text-[10px] text-neutral-500 dark:text-neutral-400">
+                                                    {lg.time_local} {tzMeta.abbr}
+                                                </span>
+                                            </div>
                                         </div>
 
                                         <p className="text-xs font-bold text-neutral-800 dark:text-neutral-200 leading-relaxed">
@@ -1199,6 +1325,301 @@ export default function AdminMonitoringPage() {
                 </div>
             )}
 
+            {/* TAB 3: WHITELISTED ACCOUNTS (HIDDEN FROM MAIN LOGS, STILL INSPECTABLE LIVE) */}
+            {activeView === 'whitelist' && (
+                <div className="space-y-3">
+                    <div className="rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-4 space-y-3.5">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div>
+                                <div className="flex items-center gap-2">
+                                    <ShieldCheck size={16} className="text-cyan-400" />
+                                    <h2 className="text-sm font-black uppercase tracking-wider text-neutral-900 dark:text-white">
+                                        {t('Daftar Whitelist Monitoring', 'Monitoring Whitelist Directory')}
+                                    </h2>
+                                </div>
+                                <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
+                                    {t(
+                                        'Akun di Whitelist (mis. Admin atau user dengan 2 HP / PC+HP pribadi) tidak masuk ke Live Log & Alert utama, namun perangkat dan riwayat IP mereka tetap bisa dicek kapan saja lewat Detail Log.',
+                                        'Whitelisted accounts (e.g. Admin or approved personal 2-device users) do not clutter main Live Logs or Alerts, while their live devices & IPs remain inspectable anytime.'
+                                    )}
+                                </p>
+                            </div>
+                        </div>
+
+                        {/* Quick Add User to Whitelist with Custom Note */}
+                        {(data?.users || []).length > 0 && (
+                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1 border-t border-neutral-200/70 dark:border-neutral-800">
+                                <select
+                                    value={quickAddUserId}
+                                    onChange={(e) => setQuickAddUserId(e.target.value)}
+                                    className="sm:col-span-4 px-3 py-2 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-xs font-bold text-neutral-800 dark:text-neutral-200 outline-none"
+                                >
+                                    <option value="">{t('-- Pilih Akun untuk Di-Whitelist --', '-- Select User to Whitelist --')}</option>
+                                    {(data?.users || []).map((u) => (
+                                        <option key={u.id} value={String(u.id)}>
+                                            {u.name} {u.username ? `(@${u.username})` : ''} — {u.role.toUpperCase()}
+                                        </option>
+                                    ))}
+                                </select>
+
+                                <input
+                                    type="text"
+                                    value={quickAddNote}
+                                    onChange={(e) => setQuickAddNote(e.target.value)}
+                                    placeholder={t(
+                                        'Catatan opsional (contoh: Laptop + iPhone pribadi)...',
+                                        'Optional note (e.g. Personal Laptop + iPhone)...'
+                                    )}
+                                    className="sm:col-span-5 px-3 py-2 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-xs outline-none focus:ring-2 focus:ring-lime-500"
+                                />
+
+                                <button
+                                    type="button"
+                                    disabled={!quickAddUserId || actionBusyId !== null}
+                                    onClick={async () => {
+                                        const picked = (data?.users || []).find((x) => String(x.id) === quickAddUserId);
+                                        if (!picked) return;
+                                        await handleToggleWhitelistUser(
+                                            picked,
+                                            true,
+                                            quickAddNote.trim() || 'Diizinkan Multi-Device Pribadi (PC + HP)'
+                                        );
+                                        setQuickAddUserId('');
+                                        setQuickAddNote('');
+                                    }}
+                                    className="sm:col-span-3 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-lime-500 hover:bg-lime-400 text-neutral-950 text-xs font-black uppercase tracking-wider transition-colors disabled:opacity-40"
+                                >
+                                    <ShieldCheck size={14} />
+                                    {t('Tambah Whitelist', 'Add to Whitelist')}
+                                </button>
+                            </div>
+                        )}
+
+                        <div className="relative">
+                            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+                            <input
+                                type="text"
+                                value={whitelistSearch}
+                                onChange={(e) => setWhitelistSearch(e.target.value)}
+                                placeholder={t(
+                                    'Cari akun whitelist, @username, catatan, IP, perangkat...',
+                                    'Search whitelisted user, @username, note, IP, device...'
+                                )}
+                                className="w-full pl-10 pr-4 py-2 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-lime-500"
+                            />
+                        </div>
+                    </div>
+
+                    {filteredWhitelistedUsers.length === 0 ? (
+                        <div className="rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 py-14 text-center text-xs font-bold text-neutral-500">
+                            {t('Belum ada akun di daftar Whitelist.', 'No accounts in Whitelist yet.')}
+                        </div>
+                    ) : (
+                        <div className="space-y-3">
+                            {filteredWhitelistedUsers.map((u) => (
+                                <div
+                                    key={u.id}
+                                    className="rounded-xl border border-cyan-500/35 bg-white dark:bg-neutral-900 p-3.5 sm:p-4 space-y-3"
+                                >
+                                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                                        <div className="flex items-start gap-3 min-w-0">
+                                            <div className="relative flex-shrink-0">
+                                                <div className="w-11 h-11 rounded-xl bg-neutral-200 dark:bg-neutral-800 border border-cyan-500/40 flex items-center justify-center font-black text-sm uppercase text-neutral-800 dark:text-white overflow-hidden">
+                                                    {u.avatar_url ? (
+                                                        <img src={u.avatar_url} alt={u.name} className="w-full h-full object-cover" />
+                                                    ) : (
+                                                        (u.name || 'U').slice(0, 2)
+                                                    )}
+                                                </div>
+                                                {u.is_online_15m && (
+                                                    <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-400 border-2 border-white dark:border-neutral-900" />
+                                                )}
+                                            </div>
+
+                                            <div className="min-w-0 flex-1 space-y-1">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <h3 className="text-sm font-black text-neutral-900 dark:text-white truncate">
+                                                        {u.name}
+                                                    </h3>
+                                                    {u.username && (
+                                                        <span className="px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 font-mono text-[10px] font-bold text-lime-500">
+                                                            @{u.username}
+                                                        </span>
+                                                    )}
+                                                    <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-cyan-500 dark:text-cyan-400 text-[9px] font-black uppercase">
+                                                        WHITELISTED
+                                                    </span>
+                                                    <span className="px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-[9px] font-black uppercase text-neutral-500">
+                                                        {u.role}
+                                                    </span>
+                                                </div>
+
+                                                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono text-neutral-500 dark:text-neutral-400">
+                                                    <span>{u.email}</span>
+                                                    <span>•</span>
+                                                    <span>
+                                                        {t('Akses Terakhir:', 'Last Seen:')}{' '}
+                                                        <strong className="text-neutral-700 dark:text-neutral-200">{u.last_seen_local}</strong>
+                                                    </span>
+                                                </div>
+
+                                                {editingNoteId === u.id ? (
+                                                    <div className="flex items-center gap-1.5 pt-1 max-w-md">
+                                                        <input
+                                                            type="text"
+                                                            value={editingNoteVal}
+                                                            onChange={(e) => setEditingNoteVal(e.target.value)}
+                                                            placeholder={t('Catatan whitelist...', 'Whitelist note...')}
+                                                            className="flex-1 px-2.5 py-1 rounded bg-neutral-50 dark:bg-neutral-950 border border-cyan-500/50 text-xs outline-none"
+                                                        />
+                                                        <button
+                                                            type="button"
+                                                            disabled={actionBusyId === u.id}
+                                                            onClick={async () => {
+                                                                await handleToggleWhitelistUser(u, true, editingNoteVal.trim());
+                                                                setEditingNoteId(null);
+                                                            }}
+                                                            className="px-2.5 py-1 rounded bg-lime-500 text-neutral-950 text-[10px] font-black uppercase"
+                                                        >
+                                                            {t('Simpan', 'Save')}
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setEditingNoteId(null)}
+                                                            className="px-2 py-1 rounded bg-neutral-200 dark:bg-neutral-800 text-[10px] font-bold"
+                                                        >
+                                                            {t('Batal', 'Cancel')}
+                                                        </button>
+                                                    </div>
+                                                ) : (
+                                                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/25 text-[10px] font-bold text-cyan-600 dark:text-cyan-300">
+                                                            <CheckCircle2 size={11} />
+                                                            {u.whitelist_note || t('Diizinkan Multi-Device Pribadi', 'Approved Personal Multi-Device')}
+                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setEditingNoteId(u.id);
+                                                                setEditingNoteVal(u.whitelist_note || '');
+                                                            }}
+                                                            className="text-[10px] font-bold text-lime-500 hover:underline"
+                                                        >
+                                                            {t('Ubah Catatan', 'Edit Note')}
+                                                        </button>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={() => openUserDetail(u.id)}
+                                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-lime-500 hover:bg-lime-400 text-neutral-950 text-[11px] font-black uppercase tracking-wider transition-colors"
+                                            >
+                                                <Eye size={12} />
+                                                {t('Detail Log', 'Inspect')}
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                disabled={actionBusyId === u.id}
+                                                onClick={() => handleToggleWhitelistUser(u, false)}
+                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-neutral-100 dark:bg-neutral-800 hover:bg-amber-500/20 text-neutral-700 dark:text-neutral-300 hover:text-amber-500 text-[11px] font-black uppercase transition-colors disabled:opacity-50"
+                                            >
+                                                <Trash2 size={12} />
+                                                {t('Keluarkan Whitelist', 'Remove Whitelist')}
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {/* 4-Column Telemetry Strip (still tracked silently!) */}
+                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200/80 dark:border-neutral-800 p-2.5 text-[11px]">
+                                        <div>
+                                            <span className="text-[9px] font-black uppercase text-neutral-400 block">
+                                                {t('Sesi Aktif (<15m)', 'Live Sessions (<15m)')}
+                                            </span>
+                                            <span className="font-mono font-black text-emerald-500">
+                                                {u.active_ips_15m} {t('Sesi Live', 'Live')}
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <span className="text-[9px] font-black uppercase text-neutral-400 block">
+                                                {t('IP Unik (24j / Total)', 'Unique IPs (24h / All)')}
+                                            </span>
+                                            <span className="font-mono font-black text-neutral-800 dark:text-neutral-200">
+                                                {u.unique_ips_24h} / {u.unique_ips_total} IP
+                                                {u.countries.length > 0 ? ` (${u.countries.join(',')})` : ''}
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <span className="text-[9px] font-black uppercase text-neutral-400 block">
+                                                {t('Sesi & OS', 'Sessions & OS')}
+                                            </span>
+                                            <span className="font-mono font-black text-neutral-800 dark:text-neutral-200">
+                                                {u.unique_devices_total} {t('Sesi', 'Sessions')} ({u.distinct_os_count} OS)
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <span className="text-[9px] font-black uppercase text-neutral-400 block">
+                                                {t('Hit Bot / Total Hit', 'Bot Hits / Total')}
+                                            </span>
+                                            <span className={`font-mono font-black ${u.automated_hits > 0 ? 'text-red-500' : 'text-neutral-800 dark:text-neutral-200'}`}>
+                                                {u.automated_hits} Bot / {u.total_hits.toLocaleString()}
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    {u.devices.length > 0 && (
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                            {u.devices.slice(0, 4).map((dev) => {
+                                                const badge = clientBadgeMeta(dev.client_kind, dev.device_type);
+                                                return (
+                                                    <div
+                                                        key={dev.id}
+                                                        className={`rounded-lg border p-2.5 flex items-start justify-between gap-2 text-xs ${
+                                                            dev.is_online_15m
+                                                                ? 'border-emerald-500/35 bg-emerald-500/[0.04]'
+                                                                : 'border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-950/40'
+                                                        }`}
+                                                    >
+                                                        <div className="min-w-0 flex-1 space-y-1">
+                                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                                <ClientIcon kind={dev.client_kind} deviceType={dev.device_type} size={13} />
+                                                                <span className="font-black text-neutral-900 dark:text-white truncate text-[11px]">
+                                                                    {dev.client_label}
+                                                                </span>
+                                                                <span className={`px-1.5 py-0.2 rounded border font-mono text-[9px] font-black ${badge.colorClass}`}>
+                                                                    {badge.tag}
+                                                                </span>
+                                                                {dev.is_online_15m && (
+                                                                    <span className="px-1.5 py-0.2 rounded bg-emerald-500 text-neutral-950 font-mono text-[9px] font-black">
+                                                                        LIVE
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-mono text-neutral-500 dark:text-neutral-400">
+                                                                <span className="font-bold text-neutral-700 dark:text-neutral-200">
+                                                                    IP: {dev.ip_address}
+                                                                    {dev.country_code ? ` (${dev.country_code})` : ''}
+                                                                </span>
+                                                                <span>• {dev.total_hits}x hit</span>
+                                                                <span>• {dev.last_seen_local}</span>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            )}
+
             {/* PER-USER FORENSIC DRILLDOWN MODAL / MOBILE BOTTOM SHEET */}
             {detailModalOpen && (
                 <div
@@ -1227,6 +1648,11 @@ export default function AdminMonitoringPage() {
                                             BANNED
                                         </span>
                                     )}
+                                    {userDetail?.user?.is_whitelisted && (
+                                        <span className="px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-500/40 text-cyan-400 text-[9px] font-black uppercase">
+                                            WHITELISTED
+                                        </span>
+                                    )}
                                 </div>
                                 {userDetail?.user && (
                                     <p className="text-[11px] font-mono text-neutral-500 truncate mt-0.5">
@@ -1239,6 +1665,29 @@ export default function AdminMonitoringPage() {
                             <div className="flex items-center gap-1.5 flex-shrink-0">
                                 {userDetail?.user && (
                                     <>
+                                        <button
+                                            type="button"
+                                            disabled={actionBusyId === userDetail.user.id}
+                                            onClick={() =>
+                                                handleToggleWhitelistUser(
+                                                    userDetail.user,
+                                                    !userDetail.user.is_whitelisted
+                                                )
+                                            }
+                                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-black uppercase transition-colors ${
+                                                userDetail.user.is_whitelisted
+                                                    ? 'bg-cyan-500 text-neutral-950 hover:bg-cyan-400'
+                                                    : 'bg-cyan-500/15 text-cyan-400 hover:bg-cyan-500 hover:text-neutral-950'
+                                            }`}
+                                        >
+                                            <ShieldCheck size={12} />
+                                            <span className="hidden sm:inline">
+                                                {userDetail.user.is_whitelisted
+                                                    ? t('Hapus Whitelist', 'Unwhitelist')
+                                                    : 'Whitelist'}
+                                            </span>
+                                        </button>
+
                                         <button
                                             type="button"
                                             disabled={actionBusyId === userDetail.user.id}

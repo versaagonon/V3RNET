@@ -144,6 +144,9 @@ Route::middleware(['auth', 'verified', 'check.expiry'])->group(function () {
         Route::post('/v3rnet/api/admin/monitoring/users/{user}/toggle-ban', [AccessMonitorController::class, 'toggleBan'])
             ->middleware('throttle:30,1')
             ->name('v3rnet.api.admin.monitoring.toggle-ban');
+        Route::post('/v3rnet/api/admin/monitoring/users/{user}/toggle-whitelist', [AccessMonitorController::class, 'toggleWhitelist'])
+            ->middleware('throttle:60,1')
+            ->name('v3rnet.api.admin.monitoring.toggle-whitelist');
         Route::get('/announcements', [BroadcastMessageController::class, 'index'])->name('announcements.index');
         Route::post('/announcements', [BroadcastMessageController::class, 'store'])
             ->middleware('throttle:20,1')

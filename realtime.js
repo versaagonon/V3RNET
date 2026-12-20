@@ -489,7 +489,12 @@ async function pushMonitoringChannel(forceAll = false) {
             }
 
             // Hash meaningful fields (exclude now_local clock so we push immediately on real changes, and every ~8s for clock)
-            const coreHash = sha1Json({ s: snap.summary, u: snap.users, l: snap.logs?.[0]?.id });
+            const coreHash = sha1Json({
+                s: snap.summary,
+                u: snap.users,
+                w: snap.whitelisted_users,
+                l: snap.logs?.[0]?.id,
+            });
             if (forceAll || !c.sentInitial || c.lastHash !== coreHash || Date.now() - c.lastSentAt >= 7500) {
                 c.lastHash = coreHash;
                 c.lastSentAt = Date.now();

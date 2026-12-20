@@ -9,8 +9,10 @@ use App\Support\RealtimeBridge;
 use App\Support\SiteSettings;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
@@ -18,6 +20,17 @@ use Inertia\Inertia;
 
 class UserController extends Controller
 {
+    private static function hasAgentColumn(): bool
+    {
+        try {
+            return (bool) Cache::remember('v3r_users_agent_col_v1', 30, static function (): bool {
+                return Schema::hasTable('users') && Schema::hasColumn('users', 'agent_name');
+            });
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     public static function buildAdminUsersPayload(int $excludeUserId): array
     {
         $websiteUsersQuery = User::where('is_admin', false);
@@ -45,8 +58,13 @@ class UserController extends Controller
                 ->orWhere('created_at', '>=', $todayStartUtc);
         })->count();
 
+        $selectCols = ['id', 'name', 'username', 'email', 'phone_number', 'avatar_path', 'is_admin', 'role', 'expired_at', 'is_banned', 'banned_at', 'ban_reason', 'created_at'];
+        if (self::hasAgentColumn()) {
+            $selectCols[] = 'agent_name';
+        }
+
         $users = User::where('id', '!=', $excludeUserId)
-            ->select(['id', 'name', 'username', 'email', 'phone_number', 'avatar_path', 'is_admin', 'role', 'expired_at', 'is_banned', 'banned_at', 'ban_reason', 'created_at'])
+            ->select($selectCols)
             ->withCount([
                 'numbers as total_requests_count',
                 'numbers as total_success_count' => static fn ($q) => $q->where('status', 'success'),
@@ -88,6 +106,7 @@ class UserController extends Controller
             'username' => ['nullable', 'string', 'min:3', 'max:32', 'regex:/^[a-z0-9_.-]+$/', 'unique:users,username'],
             'email' => 'required|string|lowercase|email|max:255|unique:users,email',
             'phone_number' => ['nullable', 'string', 'max:20', 'regex:/^[0-9+\-\s()]{5,20}$/'],
+            'agent_name' => ['nullable', 'string', 'max:120'],
             'password' => ['required', 'string', Password::defaults()],
             'duration' => 'required|string|in:7days,1month,3months,1year,permanent',
             'role' => 'nullable|string|in:user,vvip',
@@ -95,8 +114,9 @@ class UserController extends Controller
 
         $expiry = $this->calculateExpiry($request->duration);
         $role = $request->input('role') === 'vvip' ? 'vvip' : 'user';
+        $agentName = trim((string) $request->input('agent_name', '')) ?: null;
 
-        $user = new User([
+        $attrs = [
             'name' => $request->name,
             'username' => $normalizedUsername,
             'email' => $request->email,
@@ -105,7 +125,12 @@ class UserController extends Controller
             'password' => Hash::make($request->password),
             'expired_at' => $expiry,
             'role' => $role,
-        ]);
+        ];
+        if (self::hasAgentColumn()) {
+            $attrs['agent_name'] = $agentName;
+        }
+
+        $user = new User($attrs);
         $user->is_admin = false;
         $user->save();
         RealtimeBridge::notify('nav_refresh', ['scope' => 'users']);
@@ -134,6 +159,7 @@ class UserController extends Controller
             ],
             'email' => 'required|string|lowercase|email|max:255|unique:users,email,' . $user->id,
             'phone_number' => ['nullable', 'string', 'max:20', 'regex:/^[0-9+\-\s()]{5,20}$/'],
+            'agent_name' => ['nullable', 'string', 'max:120'],
             'password' => ['nullable', 'string', Password::defaults()],
             'duration' => 'nullable|string|in:7days,1month,3months,1year,permanent,unchanged,banned',
             'ban_reason' => 'nullable|string|max:500',
@@ -148,6 +174,9 @@ class UserController extends Controller
         $user->username = $normalizedUsername;
         $user->email = $request->email;
         $user->phone_number = $request->phone_number;
+        if (self::hasAgentColumn() && $request->exists('agent_name')) {
+            $user->agent_name = trim((string) $request->input('agent_name', '')) ?: null;
+        }
         if ($request->filled('role')) {
             $user->role = $request->input('role') === 'vvip' ? 'vvip' : 'user';
         }

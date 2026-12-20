@@ -24,6 +24,7 @@ class User extends Authenticatable
         'email',
         'password',
         'phone_number',
+        'agent_name',
         'avatar_path',
         'expired_at',
         'role',
@@ -52,8 +53,10 @@ class User extends Authenticatable
             'password' => 'hashed',
             'expired_at' => 'datetime',
             'banned_at' => 'datetime',
+            'monitoring_whitelisted_at' => 'datetime',
             'is_admin' => 'boolean',
             'is_banned' => 'boolean',
+            'is_monitoring_whitelisted' => 'boolean',
         ];
     }
 

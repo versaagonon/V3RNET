@@ -104,4 +104,38 @@ class AccessMonitorController extends Controller
                 : "Ban pada akun {$user->name} berhasil dibuka.",
         ]);
     }
+
+    public function toggleWhitelist(Request $request, User $user): JsonResponse
+    {
+        abort_unless((bool) $request->user()?->is_admin, 403);
+
+        $validated = $request->validate([
+            'whitelisted' => ['nullable', 'boolean'],
+            'note' => ['nullable', 'string', 'max:185'],
+        ]);
+
+        $currentlyWhitelisted = $this->monitor->isUserWhitelisted($user);
+        $nextWhitelisted = array_key_exists('whitelisted', $validated) && $validated['whitelisted'] !== null
+            ? (bool) $validated['whitelisted']
+            : ! $currentlyWhitelisted;
+
+        $note = trim((string) ($validated['note'] ?? ''));
+        if ($nextWhitelisted && $note === '') {
+            $note = $user->is_admin ? 'Admin Utama' : 'Diizinkan Multi-Device Pribadi';
+        }
+
+        $this->monitor->setUserWhitelist($user, $nextWhitelisted, $nextWhitelisted ? $note : null);
+
+        RealtimeBridge::notify('monitoring', ['uid' => $user->id]);
+        RealtimeBridge::notify('nav_refresh', ['scope' => 'monitoring', 'uid' => (int) $user->id]);
+
+        return response()->json([
+            'ok' => true,
+            'is_whitelisted' => $nextWhitelisted,
+            'whitelist_note' => $nextWhitelisted ? $note : null,
+            'message' => $nextWhitelisted
+                ? "Akun {$user->name} dimasukkan ke Whitelist Monitoring."
+                : "Akun {$user->name} dikeluarkan dari Whitelist Monitoring.",
+        ]);
+    }
 }

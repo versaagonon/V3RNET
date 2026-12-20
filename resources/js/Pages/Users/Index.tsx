@@ -62,6 +62,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
   password: string;
   role: string;
   duration: string;
+  agent_name: string;
  } | null>(null);
  const [copiedCreds, setCopiedCreds] = useState(false);
 
@@ -74,6 +75,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
    const uname = String(u.username || '').toLowerCase();
    const email = String(u.email || '').toLowerCase();
    const phone = String(u.phone_number || '').toLowerCase();
+   const agent = String(u.agent_name || '').toLowerCase();
    const role = u.is_admin ? 'admin' : u.role === 'vvip' ? 'vvip' : 'user';
    const banTag = u.is_banned ? 'banned' : '';
    return (
@@ -81,6 +83,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
     uname.includes(qNoAt) ||
     email.includes(q) ||
     phone.includes(q) ||
+    agent.includes(q) ||
     role.includes(q) ||
     banTag.includes(q)
    );
@@ -129,6 +132,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  username: '',
  email: '',
  phone_number: '',
+ agent_name: '',
  password: '',
  duration: '1month',
  ban_reason: '',
@@ -153,6 +157,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  username: user.username || '',
  email: user.email,
  phone_number: user.phone_number || '',
+ agent_name: user.agent_name || '',
  password: '',
  duration: user.is_banned ? 'banned' : 'unchanged',
  ban_reason: user.ban_reason || '',
@@ -197,6 +202,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
    password: data.password,
    role: data.role,
    duration: data.duration,
+   agent_name: data.agent_name,
   };
   post(route('users.store'), {
    onSuccess: () => {
@@ -481,6 +487,11 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  @{user.username}
  </span>
  )}
+ {user.agent_name && (
+ <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-500 dark:text-cyan-400 text-[9px] font-black uppercase truncate max-w-[110px]">
+ AGEN: {user.agent_name}
+ </span>
+ )}
  </div>
  <div className="text-[10px] font-semibold text-neutral-500 dark:text-neutral-400 truncate mt-0.5">
  {user.email}
@@ -640,6 +651,11 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  <span className="font-mono text-neutral-400 truncate">
  • {user.phone_number || 'NO #'}
  </span>
+ {user.agent_name && (
+ <span className="px-1.5 py-0.2 rounded bg-cyan-500/15 text-cyan-500 dark:text-cyan-400 text-[8px] font-black uppercase truncate max-w-[95px]">
+ AGEN: {user.agent_name}
+ </span>
+ )}
  </div>
  </div>
  </div>
@@ -808,6 +824,20 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
  />
  {errors.phone_number && <p className="text-red-500 text-[10px] font-bold italic">{'>'} {errors.phone_number}</p>}
  </div>
+ </div>
+
+ <div className="space-y-2">
+ <label className="flex items-center gap-2 text-[10px] font-black text-neutral-500 uppercase tracking-widest ml-1">
+ <UserPlus size={12} className="text-lime-600" /> {t('Nama Agen (Opsional)', 'Agent Name (Optional)')}
+ </label>
+ <input
+ type="text"
+ className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-md px-5 py-4 text-sm focus:ring-2 focus:ring-lime-600 outline-none transition-all dark:text-white font-bold"
+ placeholder={t('Masukkan nama agen (opsional, kosongkan jika tidak ada)...', 'Enter agent name (optional, leave blank if none)...')}
+ value={data.agent_name}
+ onChange={e => setData('agent_name', e.target.value)}
+ />
+ {errors.agent_name && <p className="text-red-500 text-[10px] font-bold italic">{'>'} {errors.agent_name}</p>}
  </div>
 
  <div className="space-y-2">
@@ -1114,6 +1144,9 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
     };
     const durLabel = durationLabelMap[createdCreds.duration] || createdCreds.duration;
     const roleLabel = createdCreds.role === 'vvip' ? 'VVIP' : 'USER';
+    const agentLabel = createdCreds.agent_name && createdCreds.agent_name.trim() !== ''
+     ? createdCreds.agent_name.trim()
+     : t('Kosong', 'Kosong');
     const loginUrl = typeof window !== 'undefined' ? `${window.location.origin}/login` : 'https://v3rs.asia/login';
     const copyText = [
      `Nama       : ${createdCreds.name}`,
@@ -1122,6 +1155,7 @@ export default function Index({ users, stats }: { users: any[]; stats?: UserStat
      `Password   : ${createdCreds.password}`,
      `Role       : ${roleLabel}`,
      `Masa Aktif : ${durLabel}`,
+     `Agen       : ${agentLabel}`,
      `Login      : ${loginUrl}`,
     ].join('\n');
 
