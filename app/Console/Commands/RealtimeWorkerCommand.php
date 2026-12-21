@@ -147,7 +147,11 @@ class RealtimeWorkerCommand extends Command
                     foreach ($specs as $spec) {
                         $key = (string) ($spec['key'] ?? 'default');
                         $tz = UserTimezone::normalize((string) ($spec['tz'] ?? UserTimezone::DEFAULT_TZ));
-                        $results[$key] = $prefixTracker->getSuccessPrefixSnapshot($tz, $doSync && ! $didSync);
+                        $rawDate = isset($spec['date']) ? trim((string) $spec['date']) : '';
+                        $date = ($rawDate !== '' && strtoupper($rawDate) !== 'ALL' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawDate))
+                            ? $rawDate
+                            : null;
+                        $results[$key] = $prefixTracker->getSuccessPrefixSnapshot($tz, $doSync && ! $didSync, $date);
                         $didSync = true;
                     }
                     $response['data'] = $results;

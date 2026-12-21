@@ -1220,9 +1220,11 @@ async function pushPrefixSuccessChannel(forceAll = false) {
     try {
         const specsMap = new Map();
         for (const c of subs) {
-            const key = c.params.tz;
+            const rawDate = String(c.params.date || 'ALL').trim();
+            const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : 'ALL';
+            const key = `${c.params.tz}|${date}`;
             if (!specsMap.has(key)) {
-                specsMap.set(key, { key, tz: c.params.tz });
+                specsMap.set(key, { key, tz: c.params.tz, date });
             }
         }
 
@@ -1233,14 +1235,21 @@ async function pushPrefixSuccessChannel(forceAll = false) {
         if (!res?.ok || !res.data) return;
 
         for (const c of subs) {
-            const snap = res.data[c.params.tz];
+            const rawDate = String(c.params.date || 'ALL').trim();
+            const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : 'ALL';
+            const key = `${c.params.tz}|${date}`;
+            const snap = res.data[key];
             if (!snap) continue;
-            navRamStore.successByTz.set(c.params.tz, snap);
+            if (date === 'ALL') {
+                navRamStore.successByTz.set(c.params.tz, snap);
+            }
 
             const coreHash = sha1Json({
+                d: snap.selected_date || date,
                 tot: snap.total_count,
                 firstId: snap.items?.[0]?.id,
                 cnt: snap.items?.length,
+                pCnt: snap.platforms?.length,
             });
 
             if (forceAll || !c.sentInitial || c.lastHash !== coreHash || Date.now() - c.lastSentAt >= 6000) {

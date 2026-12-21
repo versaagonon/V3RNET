@@ -168,10 +168,91 @@ class PrefixTrackerAccessTest extends TestCase
             ->assertJsonPath('unique_countries_count', 2)
             ->assertJsonPath('items.0.number', '+2250709112233')
             ->assertJsonPath('items.0.otp', 'Your WhatsApp code: 889-120')
+            ->assertJsonPath('items.0.platform', 'WHATSAPP')
+            ->assertJsonPath('items.0.extracted_code', '889120')
+            ->assertJsonPath('items.0.hit_count', 1)
             ->assertJsonPath('items.0.iso', 'CI')
             ->assertJsonPath('items.1.number', '+628123456789')
+            ->assertJsonPath('items.1.platform', 'TELEGRAM')
+            ->assertJsonPath('items.1.extracted_code', '77412')
             ->assertJsonPath('items.1.country', 'Indonesia')
             ->assertJsonPath('items.1.iso', 'ID');
+    }
+
+    public function test_list_success_prefix_supports_date_filtering_platform_detection_and_hit_counts(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'is_admin' => true]);
+        $todayLocal = now('Asia/Jakarta')->format('Y-m-d');
+        $yesterdayLocal = now('Asia/Jakarta')->subDay()->format('Y-m-d');
+        $todayUtc = now('Asia/Jakarta')->startOfDay()->addHours(10)->utc()->format('Y-m-d H:i:s');
+        $yesterdayUtc = now('Asia/Jakarta')->subDay()->startOfDay()->addHours(10)->utc()->format('Y-m-d H:i:s');
+
+        // Same number hits twice today (Telegram)
+        UserOtp::create([
+            'user_id' => $admin->id,
+            'user_number_id' => null,
+            'nid' => 'V3R_H1',
+            'dedup_key' => 'nid:V3R_H1',
+            'number' => '628111222333',
+            'otp' => 'Login code: 11223. Do not give this code to anyone.',
+            'extracted_code' => '11223',
+            'country' => 'Indonesia',
+            'operator' => 'Telkomsel',
+            'otp_created_at' => $todayUtc,
+            'is_read' => false,
+            'is_cleared' => false,
+        ]);
+
+        UserOtp::create([
+            'user_id' => $admin->id,
+            'user_number_id' => null,
+            'nid' => 'V3R_H2',
+            'dedup_key' => 'nid:V3R_H2',
+            'number' => '628111222333',
+            'otp' => 'Login code: 44556. Do not give this code to anyone.',
+            'extracted_code' => '44556',
+            'country' => 'Indonesia',
+            'operator' => 'Telkomsel',
+            'otp_created_at' => $todayUtc,
+            'is_read' => false,
+            'is_cleared' => false,
+        ]);
+
+        // Different number hits yesterday (WhatsApp)
+        UserOtp::create([
+            'user_id' => $admin->id,
+            'user_number_id' => null,
+            'nid' => 'V3R_Y1',
+            'dedup_key' => 'nid:V3R_Y1',
+            'number' => '2250709000001',
+            'otp' => 'Your WhatsApp code: 998-771',
+            'extracted_code' => '998771',
+            'country' => 'Ivory Coast',
+            'operator' => 'Orange',
+            'otp_created_at' => $yesterdayUtc,
+            'is_read' => false,
+            'is_cleared' => false,
+        ]);
+
+        $todayRes = $this->actingAs($admin)->getJson("/v3rnet/api/list-success-prefix?tz=Asia/Jakarta&date={$todayLocal}");
+        $todayRes->assertOk()
+            ->assertJsonPath('selected_date', $todayLocal)
+            ->assertJsonPath('total_count', 2)
+            ->assertJsonPath('unique_numbers_count', 1)
+            ->assertJsonPath('items.0.hit_count', 2)
+            ->assertJsonPath('items.0.platform', 'TELEGRAM')
+            ->assertJsonPath('items.0.date_local', $todayLocal)
+            ->assertJsonPath('platforms.0.platform', 'TELEGRAM')
+            ->assertJsonPath('platforms.0.count', 2);
+
+        $yesterdayRes = $this->actingAs($admin)->getJson("/v3rnet/api/list-success-prefix?tz=Asia/Jakarta&date={$yesterdayLocal}");
+        $yesterdayRes->assertOk()
+            ->assertJsonPath('selected_date', $yesterdayLocal)
+            ->assertJsonPath('total_count', 1)
+            ->assertJsonPath('unique_numbers_count', 1)
+            ->assertJsonPath('items.0.hit_count', 1)
+            ->assertJsonPath('items.0.platform', 'WHATSAPP')
+            ->assertJsonPath('items.0.date_local', $yesterdayLocal);
     }
 
     public function test_exact_full_phone_number_out_of_stock_returns_in_single_upstream_call(): void

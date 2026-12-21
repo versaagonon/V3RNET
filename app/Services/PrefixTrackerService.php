@@ -2195,14 +2195,28 @@ class PrefixTrackerService
 
     /**
      * Builds the Admin-only List Success Prefix payload:
-     * All user phone numbers that successfully generated/received an OTP, with clean Number + OTP message
-     * and full Country Flag + Country Name breakdown for one-click country filtering.
+     * All user phone numbers that successfully generated/received an OTP, with clean Number + OTP message,
+     * extracted code, platform classification, timestamps, hit counts, date filtering, and Country Flag breakdown.
      */
-    public function getSuccessPrefixSnapshot(string $displayTz = self::TZ, bool $syncUpstream = false): array
-    {
+    public function getSuccessPrefixSnapshot(
+        string $displayTz = self::TZ,
+        bool $syncUpstream = false,
+        ?string $requestedDate = null
+    ): array {
         $tzMeta = UserTimezone::meta($displayTz);
         $tzName = $tzMeta['tz'];
         $nowLocal = Carbon::now($tzName);
+        $todayDate = $nowLocal->format('Y-m-d');
+        $yesterdayDate = $nowLocal->copy()->subDay()->format('Y-m-d');
+
+        $normalizedDate = null;
+        if (is_string($requestedDate)) {
+            $trimmedDate = trim($requestedDate);
+            if ($trimmedDate !== '' && strtoupper($trimmedDate) !== 'ALL' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $trimmedDate)) {
+                $normalizedDate = $trimmedDate;
+            }
+        }
+        $selectedDate = $normalizedDate ?? 'ALL';
 
         if ($syncUpstream) {
             try {
@@ -2217,10 +2231,15 @@ class PrefixTrackerService
                 'ok' => true,
                 'tz_meta' => $tzMeta,
                 'now_wib' => $nowLocal->format('H:i:s'),
+                'selected_date' => $selectedDate,
+                'today_date' => $todayDate,
+                'yesterday_date' => $yesterdayDate,
+                'available_dates' => [],
                 'total_count' => 0,
                 'unique_numbers_count' => 0,
                 'unique_countries_count' => 0,
                 'countries' => [],
+                'platforms' => [],
                 'items' => [],
             ];
         }
@@ -2235,7 +2254,10 @@ class PrefixTrackerService
                         'user_otps.id',
                         'user_otps.number',
                         'user_otps.otp',
+                        'user_otps.extracted_code',
                         'user_otps.country as otp_country',
+                        'user_otps.otp_created_at',
+                        'user_otps.created_at',
                         'user_numbers.full_number as user_full_number',
                         'user_numbers.country as num_country',
                         'user_numbers.iso as num_iso',
@@ -2245,7 +2267,10 @@ class PrefixTrackerService
                     'user_otps.id',
                     'user_otps.number',
                     'user_otps.otp',
+                    'user_otps.extracted_code',
                     'user_otps.country as otp_country',
+                    'user_otps.otp_created_at',
+                    'user_otps.created_at',
                 ]);
             }
 
@@ -2254,9 +2279,9 @@ class PrefixTrackerService
                 ->limit(3000)
                 ->get();
 
-            $items = [];
-            $seenNumbers = [];
-            $countryAgg = [];
+            $dateAgg = [];
+            $filteredRaw = [];
+            $numberHitCount = [];
 
             foreach ($rows as $row) {
                 $rawNum = trim((string) ($row->user_full_number ?? $row->number ?? ''));
@@ -2270,6 +2295,74 @@ class PrefixTrackerService
                     continue;
                 }
 
+                $dtLocal = null;
+                $rawOtpTime = trim((string) ($row->otp_created_at ?? ''));
+                if ($rawOtpTime !== '') {
+                    try {
+                        $dtLocal = Carbon::parse($rawOtpTime, 'UTC')->setTimezone($tzName);
+                    } catch (\Throwable) {
+                        $dtLocal = null;
+                    }
+                }
+                if (! $dtLocal && ! empty($row->created_at)) {
+                    try {
+                        $dtLocal = Carbon::parse((string) $row->created_at, 'UTC')->setTimezone($tzName);
+                    } catch (\Throwable) {
+                        $dtLocal = null;
+                    }
+                }
+                if (! $dtLocal) {
+                    $dtLocal = $nowLocal->copy();
+                }
+
+                $dateLocal = $dtLocal->format('Y-m-d');
+                if (! isset($dateAgg[$dateLocal])) {
+                    $dateAgg[$dateLocal] = [
+                        'date' => $dateLocal,
+                        'count' => 0,
+                        'numbers_set' => [],
+                    ];
+                }
+                $dateAgg[$dateLocal]['count']++;
+                $dateAgg[$dateLocal]['numbers_set'][$digits] = true;
+
+                if ($normalizedDate !== null && $dateLocal !== $normalizedDate) {
+                    continue;
+                }
+
+                $numberHitCount[$digits] = ($numberHitCount[$digits] ?? 0) + 1;
+                $filteredRaw[] = [
+                    'row' => $row,
+                    'digits' => $digits,
+                    'otpMsg' => $otpMsg,
+                    'dtLocal' => $dtLocal,
+                    'dateLocal' => $dateLocal,
+                ];
+            }
+
+            $availableDates = [];
+            foreach ($dateAgg as $dRow) {
+                $availableDates[] = [
+                    'date' => $dRow['date'],
+                    'count' => $dRow['count'],
+                    'unique_numbers_count' => count($dRow['numbers_set']),
+                ];
+            }
+            usort($availableDates, static fn (array $a, array $b): int => strcmp($b['date'], $a['date']));
+
+            $items = [];
+            $seenNumbers = [];
+            $countryAgg = [];
+            $platformAgg = [];
+
+            foreach ($filteredRaw as $entry) {
+                $row = $entry['row'];
+                $digits = $entry['digits'];
+                $otpMsg = $entry['otpMsg'];
+                /** @var Carbon $dtLocal */
+                $dtLocal = $entry['dtLocal'];
+                $dateLocal = $entry['dateLocal'];
+
                 $hintCountry = trim((string) ($row->otp_country ?? ''));
                 if ($hintCountry === '' || strtolower($hintCountry) === 'unknown') {
                     $hintCountry = trim((string) ($row->num_country ?? ''));
@@ -2280,6 +2373,12 @@ class PrefixTrackerService
                 $countryName = $geo['country'];
                 $isoCode = $geo['iso'];
                 $dialCode = $geo['code'];
+
+                $platform = $this->classifyService('', $otpMsg);
+                $extractedCode = trim((string) ($row->extracted_code ?? ''));
+                if ($extractedCode === '') {
+                    $extractedCode = (string) ($this->zenex->extractOtpCode($otpMsg) ?? '');
+                }
 
                 $displayNumber = '+' . $digits;
                 $seenNumbers[$digits] = true;
@@ -2300,13 +2399,31 @@ class PrefixTrackerService
                     $countryAgg[$cKey]['iso'] = $isoCode;
                 }
 
+                if (! isset($platformAgg[$platform])) {
+                    $platformAgg[$platform] = [
+                        'platform' => $platform,
+                        'count' => 0,
+                        'numbers_set' => [],
+                    ];
+                }
+                $platformAgg[$platform]['count']++;
+                $platformAgg[$platform]['numbers_set'][$digits] = true;
+
                 $items[] = [
                     'id' => (int) $row->id,
                     'number' => $displayNumber,
                     'digits' => $digits,
                     'otp' => $otpMsg,
+                    'extracted_code' => $extractedCode !== '' ? $extractedCode : null,
+                    'platform' => $platform,
+                    'hit_count' => $numberHitCount[$digits] ?? 1,
                     'country' => $countryName,
                     'iso' => $isoCode,
+                    'date_local' => $dateLocal,
+                    'time_local' => $dtLocal->format('H:i:s'),
+                    'otp_created_at' => $dtLocal->format('Y-m-d H:i:s'),
+                    'created_at_iso' => $dtLocal->copy()->utc()->toIso8601String(),
+                    'created_ts' => (int) $dtLocal->copy()->utc()->getTimestampMs(),
                 ];
             }
 
@@ -2330,14 +2447,36 @@ class PrefixTrackerService
                 return strcmp($a['country'], $b['country']);
             });
 
+            $platforms = [];
+            foreach ($platformAgg as $pRow) {
+                $platforms[] = [
+                    'platform' => $pRow['platform'],
+                    'count' => $pRow['count'],
+                    'unique_numbers_count' => count($pRow['numbers_set']),
+                    'percent' => $totalCount > 0 ? round(($pRow['count'] / $totalCount) * 100, 1) : 0.0,
+                ];
+            }
+
+            usort($platforms, static function (array $a, array $b): int {
+                if ($b['count'] !== $a['count']) {
+                    return $b['count'] <=> $a['count'];
+                }
+                return strcmp($a['platform'], $b['platform']);
+            });
+
             return [
                 'ok' => true,
                 'tz_meta' => $tzMeta,
                 'now_wib' => $nowLocal->format('H:i:s'),
+                'selected_date' => $selectedDate,
+                'today_date' => $todayDate,
+                'yesterday_date' => $yesterdayDate,
+                'available_dates' => $availableDates,
                 'total_count' => $totalCount,
                 'unique_numbers_count' => count($seenNumbers),
                 'unique_countries_count' => count($countries),
                 'countries' => $countries,
+                'platforms' => $platforms,
                 'items' => $items,
             ];
         } catch (\Throwable $e) {
@@ -2346,10 +2485,15 @@ class PrefixTrackerService
                 'ok' => false,
                 'tz_meta' => $tzMeta,
                 'now_wib' => $nowLocal->format('H:i:s'),
+                'selected_date' => $selectedDate,
+                'today_date' => $todayDate,
+                'yesterday_date' => $yesterdayDate,
+                'available_dates' => [],
                 'total_count' => 0,
                 'unique_numbers_count' => 0,
                 'unique_countries_count' => 0,
                 'countries' => [],
+                'platforms' => [],
                 'items' => [],
             ];
         }

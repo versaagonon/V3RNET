@@ -116,9 +116,10 @@ class PrefixTrackerController extends Controller
     {
         $this->ensureAdminOnly($request);
         $displayTz = UserTimezone::resolveFromRequest($request);
+        $date = $this->sanitizeDate($request->query('date'));
 
         return Inertia::render('PrefixTracker/SuccessList', [
-            'initialSuccess' => $this->tracker->getSuccessPrefixSnapshot($displayTz, false),
+            'initialSuccess' => $this->tracker->getSuccessPrefixSnapshot($displayTz, false, $date),
         ]);
     }
 
@@ -126,12 +127,13 @@ class PrefixTrackerController extends Controller
     {
         $this->ensureAdminOnly($request);
         $displayTz = UserTimezone::resolveFromRequest($request);
+        $date = $this->sanitizeDate($request->query('date'));
         if ($request->hasSession()) {
             $request->session()->save();
         }
 
         return response()->json(
-            $this->tracker->getSuccessPrefixSnapshot($displayTz, true)
+            $this->tracker->getSuccessPrefixSnapshot($displayTz, true, $date)
         );
     }
 
