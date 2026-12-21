@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, usePage } from '@inertiajs/react';
 import axios from 'axios';
+import CountryFlag from '@/Components/CountryFlag';
 import { useLang } from '@/lib/i18n';
+import { resolveCountryByDialCode, resolvePhoneCountry } from '@/lib/phoneCountry';
 import { DEFAULT_USER_TIMEZONE, getStoredClientTimezone } from '@/lib/timezone';
 import {
     ClientGachaProbeOverlay,
@@ -13,8 +15,10 @@ import {
     AlertCircle,
     Calendar,
     Check,
+    ChevronDown,
     ChevronLeft,
     ChevronRight,
+    ChevronUp,
     Copy,
     Crown,
     Download,
@@ -498,8 +502,13 @@ export default function ExtractorArchives({
     today_local?: string;
 }) {
     const { t } = useLang();
-    const pageProps = usePage().props as unknown as { auth?: { user?: { timezone?: string } } };
+    const pageProps = usePage().props as unknown as {
+        auth?: { user?: { timezone?: string } };
+        realtime?: { token?: string; path?: string; local_port?: number } | null;
+    };
     const activeTz = getStoredClientTimezone(pageProps.auth?.user?.timezone || DEFAULT_USER_TIMEZONE);
+    const rtToken = pageProps.realtime?.token || '';
+    const rtLocalPort = pageProps.realtime?.local_port || 3105;
 
     const todayIso = useMemo(
         () => serverTodayLocal || getTodayIsoInTz(activeTz),
@@ -592,6 +601,7 @@ export default function ExtractorArchives({
     const [copiedKey, setCopiedKey] = useState<string>('');
     const [deletingFile, setDeletingFile] = useState<string>('');
     const [copiedPhones, setCopiedPhones] = useState<Set<string>>(() => loadCopiedPhonesSet());
+    const [showAllCountries, setShowAllCountries] = useState<boolean>(false);
 
     const PAGE_SIZE = 50;
 
@@ -745,29 +755,60 @@ export default function ExtractorArchives({
                 if (effFolder && effFolder !== 'ALL') queryParams.folder_user = effFolder;
             }
 
-            const resp = await axios.get(route('v3rnet.api.extractor-archives.view', queryParams), {
-                timeout: 45000,
-            });
-            if (resp.data?.ok) {
-                const unpackedRows = unpackArchiveApiResponse(resp.data);
+            let respData: any = null;
+            if (rtToken && typeof window !== 'undefined') {
+                const qs = new URLSearchParams({
+                    ...queryParams,
+                    token: rtToken,
+                }).toString();
+                const tryRealtimeUrl = async (url: string) => {
+                    const r = await axios.get(url, { timeout: 12000, withCredentials: false });
+                    if (r.data?.ok) return r.data;
+                    throw new Error('realtime miss');
+                };
+                try {
+                    respData = await tryRealtimeUrl(`/v3rnet/realtime/archive-view?${qs}`);
+                } catch {
+                    if (
+                        window.location.protocol === 'http:' &&
+                        (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost')
+                    ) {
+                        try {
+                            respData = await tryRealtimeUrl(
+                                `http://${window.location.hostname}:${rtLocalPort}/archive-view?${qs}`
+                            );
+                        } catch {}
+                    }
+                }
+            }
+
+            if (!respData) {
+                const resp = await axios.get(route('v3rnet.api.extractor-archives.view', queryParams), {
+                    timeout: 45000,
+                });
+                respData = resp.data;
+            }
+
+            if (respData?.ok) {
+                const unpackedRows = unpackArchiveApiResponse(respData);
                 const payload: CachedViewPayload = {
-                    meta: resp.data.meta || null,
+                    meta: respData.meta || null,
                     rows: unpackedRows,
-                    rawRowsScanned: Number(resp.data.raw_rows_scanned || unpackedRows.length),
-                    premiumCount: Number(resp.data.premium_count || 0),
-                    regularCount: Number(resp.data.regular_count || 0),
-                    freshCount: Number(resp.data.fresh_count || 0),
-                    gachaTriedCount: Number(resp.data.gacha_tried_count || 0),
-                    gachaSuccessCount: Number(resp.data.gacha_success_count || 0),
-                    trackerTgMatchCount: Number(resp.data.tracker_tg_match_count || 0),
-                    trackerAnyMatchCount: Number(resp.data.tracker_any_match_count || 0),
-                    matchedPrefixes: resp.data.matched_prefixes || [],
+                    rawRowsScanned: Number(respData.raw_rows_scanned || unpackedRows.length),
+                    premiumCount: Number(respData.premium_count || 0),
+                    regularCount: Number(respData.regular_count || 0),
+                    freshCount: Number(respData.fresh_count || 0),
+                    gachaTriedCount: Number(respData.gacha_tried_count || 0),
+                    gachaSuccessCount: Number(respData.gacha_success_count || 0),
+                    trackerTgMatchCount: Number(respData.tracker_tg_match_count || 0),
+                    trackerAnyMatchCount: Number(respData.tracker_any_match_count || 0),
+                    matchedPrefixes: respData.matched_prefixes || [],
                     fetchedAt: Date.now(),
                 };
                 spaArchiveCache.set(cacheKey, payload);
                 applyPayloadToState(payload);
             } else if (!opts.silentBackground) {
-                setViewError(resp.data?.message || t('Gagal memuat arsip.', 'Failed to load archive.'));
+                setViewError(respData?.message || t('Gagal memuat arsip.', 'Failed to load archive.'));
             }
         } catch (err: any) {
             if (!opts.silentBackground) {
@@ -1051,16 +1092,50 @@ export default function ExtractorArchives({
     }, [rows]);
 
     const contactCountries = useMemo(() => {
-        const map = new Map<string, number>();
+        const map = new Map<
+            string,
+            { code: string; country: string; iso: string; count: number; freshCount: number }
+        >();
         for (const r of rows) {
-            if (r.contact_country_code && r.contact_country_code !== '-') {
-                map.set(r.contact_country_code, (map.get(r.contact_country_code) ?? 0) + 1);
+            const rawDigits = r.phone_digits || '';
+            const rawCode = r.contact_country_code && r.contact_country_code !== '-' ? r.contact_country_code : '';
+            if (!rawDigits && !rawCode) continue;
+
+            const info = rawDigits
+                ? resolvePhoneCountry(rawDigits)
+                : resolveCountryByDialCode(rawCode);
+            if (!info.code || info.code === '0') continue;
+
+            const existing = map.get(info.code);
+            const isFresh = (r.gacha?.status || 'never') === 'never';
+            if (existing) {
+                existing.count += 1;
+                if (isFresh) existing.freshCount += 1;
+            } else {
+                map.set(info.code, {
+                    code: info.code,
+                    country: info.country,
+                    iso: info.iso,
+                    count: 1,
+                    freshCount: isFresh ? 1 : 0,
+                });
             }
         }
-        return Array.from(map.entries())
-            .map(([code, count]) => ({ code, count }))
-            .sort((a, b) => b.count - a.count);
+        const total = Math.max(1, rows.length);
+        return Array.from(map.values())
+            .sort((a, b) => b.count - a.count)
+            .map((item) => ({
+                ...item,
+                percent: Number(((item.count / total) * 100).toFixed(1)),
+            }));
     }, [rows]);
+
+    const visibleCountryCards = useMemo(() => {
+        if (showAllCountries || contactCountries.length <= 8) {
+            return contactCountries;
+        }
+        return contactCountries.slice(0, 8);
+    }, [contactCountries, showAllCountries]);
 
     const filteredRows = useMemo(() => {
         const q = rowSearch.trim().toLowerCase();
@@ -1132,7 +1207,14 @@ export default function ExtractorArchives({
             if (usernameFilter === 'NO_USERNAME' && r.username && r.username !== '-') return false;
             if (mutualFilter === 'MUTUAL' && r.mutual_status !== 'MUTUAL') return false;
             if (mutualFilter === 'NON_MUTUAL' && r.mutual_status === 'MUTUAL') return false;
-            if (contactCountryFilter !== 'ALL' && r.contact_country_code !== contactCountryFilter) return false;
+            if (contactCountryFilter !== 'ALL') {
+                const resolvedCode = r.phone_digits
+                    ? resolvePhoneCountry(r.phone_digits).code
+                    : r.contact_country_code;
+                if (resolvedCode !== contactCountryFilter && r.contact_country_code !== contactCountryFilter) {
+                    return false;
+                }
+            }
 
             if (!q) return true;
 
@@ -1810,6 +1892,101 @@ export default function ExtractorArchives({
                             </div>
                         )}
 
+                        {/* Menu Negara Kontak (Bendera + Nama Negara seperti Prefix Tracker — Klik untuk Filter) */}
+                        {activeMeta && contactCountries.length > 0 && (
+                            <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-3.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                                    <span className="text-[10px] font-black uppercase tracking-widest text-neutral-400">
+                                        {t(
+                                            `Menu Negara Kontak (${contactCountries.length} Negara — Klik untuk Filter)`,
+                                            `Contact Countries Menu (${contactCountries.length} Countries — Click to Filter)`
+                                        )}
+                                    </span>
+                                    <div className="flex items-center gap-2">
+                                        {contactCountryFilter !== 'ALL' && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setContactCountryFilter('ALL');
+                                                    setPage(1);
+                                                }}
+                                                className="text-[10px] font-black uppercase text-lime-500 hover:underline"
+                                            >
+                                                {t('Reset Negara', 'Clear Country')} (+{contactCountryFilter})
+                                            </button>
+                                        )}
+                                        {contactCountries.length > 8 && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowAllCountries((prev) => !prev)}
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-neutral-100 dark:bg-neutral-800 text-[10px] font-black uppercase text-neutral-600 dark:text-neutral-300 hover:text-lime-500 transition-colors"
+                                            >
+                                                {showAllCountries ? (
+                                                    <>
+                                                        <span>{t('Ringkas (Top 8)', 'Compact (Top 8)')}</span>
+                                                        <ChevronUp size={12} />
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <span>
+                                                            {t(
+                                                                `Semua Negara (${contactCountries.length})`,
+                                                                `All Countries (${contactCountries.length})`
+                                                            )}
+                                                        </span>
+                                                        <ChevronDown size={12} />
+                                                    </>
+                                                )}
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                    {visibleCountryCards.map((cc) => {
+                                        const active = contactCountryFilter === cc.code;
+                                        return (
+                                            <button
+                                                key={cc.code}
+                                                type="button"
+                                                onClick={() => {
+                                                    setContactCountryFilter(active ? 'ALL' : cc.code);
+                                                    setPage(1);
+                                                }}
+                                                className={`p-2.5 rounded-lg border text-left transition-all ${
+                                                    active
+                                                        ? 'bg-lime-500/15 border-lime-500 text-neutral-900 dark:text-white shadow-sm shadow-lime-500/10'
+                                                        : 'bg-neutral-50 dark:bg-neutral-950 border-neutral-200 dark:border-neutral-800 hover:border-lime-500/40'
+                                                }`}
+                                            >
+                                                <div className="flex items-center justify-between gap-1.5">
+                                                    <div className="flex items-center gap-1.5 min-w-0">
+                                                        <CountryFlag
+                                                            iso={cc.iso}
+                                                            country={cc.country}
+                                                            className="w-4 h-3 rounded-[2px] flex-shrink-0"
+                                                        />
+                                                        <span className="text-xs font-black truncate">
+                                                            {cc.country}
+                                                        </span>
+                                                    </div>
+                                                    <span className="text-[10px] font-mono font-black text-lime-500">
+                                                        {cc.percent}%
+                                                    </span>
+                                                </div>
+                                                <div className="mt-1.5 flex items-center justify-between text-[10px] font-bold text-neutral-400">
+                                                    <span className="font-mono">+{cc.code}</span>
+                                                    <span className="font-mono text-emerald-400">
+                                                        {cc.count.toLocaleString()} ({cc.freshCount.toLocaleString()} fresh)
+                                                    </span>
+                                                </div>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
+
                         {/* Main Card */}
                         <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 overflow-hidden">
                             {/* Top Control Header */}
@@ -2234,7 +2411,7 @@ export default function ExtractorArchives({
                                                 </option>
                                                 {contactCountries.map((cc) => (
                                                     <option key={cc.code} value={cc.code}>
-                                                        +{cc.code} ({cc.count.toLocaleString()})
+                                                        {cc.country} (+{cc.code}) — {cc.count.toLocaleString()}
                                                     </option>
                                                 ))}
                                             </select>

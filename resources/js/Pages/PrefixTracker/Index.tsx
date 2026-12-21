@@ -22,6 +22,7 @@ import {
  BarChart3,
  Calendar,
  Check,
+ CheckCircle2,
  ChevronDown,
  ChevronLeft,
  ChevronRight,
@@ -625,7 +626,7 @@ export default function PrefixTrackerIndex() {
       {/* Top Mode & Analytics Navigation Row */}
       <div className="mt-3.5 flex flex-wrap items-center gap-2">
        {isAdmin && (
-        <div className="inline-flex items-center p-1 rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 gap-1">
+        <div className="inline-flex flex-wrap items-center p-1 rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 gap-1">
          <span className="px-3 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider bg-neutral-900 dark:bg-white text-white dark:text-neutral-950 flex items-center gap-1.5">
           <Radar size={12} />
           <span>{t('Live Tracker', 'Live Tracker')}</span>
@@ -636,6 +637,13 @@ export default function PrefixTrackerIndex() {
          >
           <BarChart3 size={12} className="text-lime-500" />
           <span>{t('Pola Jam OTP', 'Time Pattern')}</span>
+         </Link>
+         <Link
+          href="/list-success-prefix"
+          className="px-3 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider text-neutral-600 dark:text-neutral-300 hover:text-lime-500 dark:hover:text-lime-400 transition-colors flex items-center gap-1.5"
+         >
+          <CheckCircle2 size={12} className="text-lime-500" />
+          <span>{t('List Success Prefix', 'List Success Prefix')}</span>
          </Link>
         </div>
        )}

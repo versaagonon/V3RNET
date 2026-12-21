@@ -6,6 +6,7 @@ use App\Models\PrefixTrackerEntry;
 use App\Models\PrefixTrackerHourlyStat;
 use App\Models\PrefixTrackerNumber;
 use App\Models\PrefixTrackerState;
+use App\Support\PhoneCountryResolver;
 use App\Support\UserTimezone;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -2190,5 +2191,167 @@ class PrefixTrackerService
             ],
             'patterns' => [],
         ];
+    }
+
+    /**
+     * Builds the Admin-only List Success Prefix payload:
+     * All user phone numbers that successfully generated/received an OTP, with clean Number + OTP message
+     * and full Country Flag + Country Name breakdown for one-click country filtering.
+     */
+    public function getSuccessPrefixSnapshot(string $displayTz = self::TZ, bool $syncUpstream = false): array
+    {
+        $tzMeta = UserTimezone::meta($displayTz);
+        $tzName = $tzMeta['tz'];
+        $nowLocal = Carbon::now($tzName);
+
+        if ($syncUpstream) {
+            try {
+                $this->zenex->syncUpstreamOtpsIfDue();
+            } catch (\Throwable) {
+                // Non-blocking fallback to MySQL records
+            }
+        }
+
+        if (! Schema::hasTable('user_otps')) {
+            return [
+                'ok' => true,
+                'tz_meta' => $tzMeta,
+                'now_wib' => $nowLocal->format('H:i:s'),
+                'total_count' => 0,
+                'unique_numbers_count' => 0,
+                'unique_countries_count' => 0,
+                'countries' => [],
+                'items' => [],
+            ];
+        }
+
+        try {
+            $hasUserNumbers = Schema::hasTable('user_numbers');
+            $query = DB::table('user_otps');
+
+            if ($hasUserNumbers) {
+                $query->leftJoin('user_numbers', 'user_numbers.id', '=', 'user_otps.user_number_id')
+                    ->select([
+                        'user_otps.id',
+                        'user_otps.number',
+                        'user_otps.otp',
+                        'user_otps.country as otp_country',
+                        'user_numbers.full_number as user_full_number',
+                        'user_numbers.country as num_country',
+                        'user_numbers.iso as num_iso',
+                    ]);
+            } else {
+                $query->select([
+                    'user_otps.id',
+                    'user_otps.number',
+                    'user_otps.otp',
+                    'user_otps.country as otp_country',
+                ]);
+            }
+
+            $rows = $query
+                ->orderByDesc('user_otps.id')
+                ->limit(3000)
+                ->get();
+
+            $items = [];
+            $seenNumbers = [];
+            $countryAgg = [];
+
+            foreach ($rows as $row) {
+                $rawNum = trim((string) ($row->user_full_number ?? $row->number ?? ''));
+                $digits = preg_replace('/\D+/', '', $rawNum ?: (string) ($row->number ?? '')) ?? '';
+                if ($digits === '') {
+                    continue;
+                }
+
+                $otpMsg = trim($this->zenex->maskUpstreamBranding((string) ($row->otp ?? '')));
+                if ($otpMsg === '') {
+                    continue;
+                }
+
+                $hintCountry = trim((string) ($row->otp_country ?? ''));
+                if ($hintCountry === '' || strtolower($hintCountry) === 'unknown') {
+                    $hintCountry = trim((string) ($row->num_country ?? ''));
+                }
+                $hintIso = trim((string) ($row->num_iso ?? ''));
+
+                $geo = PhoneCountryResolver::resolve($digits, $hintCountry, $hintIso);
+                $countryName = $geo['country'];
+                $isoCode = $geo['iso'];
+                $dialCode = $geo['code'];
+
+                $displayNumber = '+' . $digits;
+                $seenNumbers[$digits] = true;
+
+                $cKey = strtoupper($countryName);
+                if (! isset($countryAgg[$cKey])) {
+                    $countryAgg[$cKey] = [
+                        'country' => $countryName,
+                        'iso' => $isoCode,
+                        'code' => $dialCode,
+                        'count' => 0,
+                        'numbers_set' => [],
+                    ];
+                }
+                $countryAgg[$cKey]['count']++;
+                $countryAgg[$cKey]['numbers_set'][$digits] = true;
+                if ($countryAgg[$cKey]['iso'] === 'UN' && $isoCode !== 'UN') {
+                    $countryAgg[$cKey]['iso'] = $isoCode;
+                }
+
+                $items[] = [
+                    'id' => (int) $row->id,
+                    'number' => $displayNumber,
+                    'digits' => $digits,
+                    'otp' => $otpMsg,
+                    'country' => $countryName,
+                    'iso' => $isoCode,
+                ];
+            }
+
+            $totalCount = count($items);
+            $countries = [];
+            foreach ($countryAgg as $cRow) {
+                $countries[] = [
+                    'country' => $cRow['country'],
+                    'iso' => $cRow['iso'],
+                    'code' => $cRow['code'],
+                    'count' => $cRow['count'],
+                    'unique_numbers_count' => count($cRow['numbers_set']),
+                    'percent' => $totalCount > 0 ? round(($cRow['count'] / $totalCount) * 100, 1) : 0.0,
+                ];
+            }
+
+            usort($countries, static function (array $a, array $b): int {
+                if ($b['count'] !== $a['count']) {
+                    return $b['count'] <=> $a['count'];
+                }
+                return strcmp($a['country'], $b['country']);
+            });
+
+            return [
+                'ok' => true,
+                'tz_meta' => $tzMeta,
+                'now_wib' => $nowLocal->format('H:i:s'),
+                'total_count' => $totalCount,
+                'unique_numbers_count' => count($seenNumbers),
+                'unique_countries_count' => count($countries),
+                'countries' => $countries,
+                'items' => $items,
+            ];
+        } catch (\Throwable $e) {
+            Log::warning('V3RNET getSuccessPrefixSnapshot warning', ['error' => $e->getMessage()]);
+            return [
+                'ok' => false,
+                'tz_meta' => $tzMeta,
+                'now_wib' => $nowLocal->format('H:i:s'),
+                'total_count' => 0,
+                'unique_numbers_count' => 0,
+                'unique_countries_count' => 0,
+                'countries' => [],
+                'items' => [],
+            ];
+        }
     }
 }

@@ -113,6 +113,10 @@ Route::middleware(['auth', 'verified', 'check.expiry'])->group(function () {
         Route::get('/v3rnet/api/prefix-analytics', [PrefixTrackerController::class, 'apiAnalytics'])
             ->middleware('throttle:90,1')
             ->name('v3rnet.api.prefix-analytics');
+        Route::get('/list-success-prefix', [PrefixTrackerController::class, 'successList'])->name('prefix-success');
+        Route::get('/v3rnet/api/list-success-prefix', [PrefixTrackerController::class, 'apiSuccessList'])
+            ->middleware('throttle:90,1')
+            ->name('v3rnet.api.prefix-success');
 
         Route::get('/extractor-archives', [ExtractorController::class, 'archivesIndex'])->name('extractor.archives');
         Route::get('/v3rnet/api/extractor-archives/files', [ExtractorController::class, 'archivesFilesApi'])

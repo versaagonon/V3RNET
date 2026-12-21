@@ -341,6 +341,9 @@ class ExtractorController extends Controller
         $userId = (int) $request->user()->id;
         $job = $request->session()->get('extractor_job');
         if (!is_array($job) || empty($job['job_id'])) {
+            if ($request->hasSession()) {
+                $request->session()->save();
+            }
             return response()->json([
                 'ok' => true,
                 'active' => false,
@@ -351,6 +354,7 @@ class ExtractorController extends Controller
         $sessionDir = $this->resolveSessionDir((string) $job['job_id'], $userId);
         if (!$sessionDir || !File::isDirectory($sessionDir)) {
             $request->session()->forget('extractor_job');
+            $request->session()->save();
             return response()->json([
                 'ok' => true,
                 'active' => false,
@@ -358,6 +362,9 @@ class ExtractorController extends Controller
             ]);
         }
 
+        if ($request->hasSession()) {
+            $request->session()->save();
+        }
         $afterNo = max(0, (int) $request->query('after', 0));
 
         return response()->json([
@@ -1193,10 +1200,21 @@ class ExtractorController extends Controller
         ]);
     }
 
+    public function getArchiveLookupMaps(): array
+    {
+        return [
+            'tracker' => $this->buildPrefixTrackerLookup(),
+            'gacha' => $this->buildGlobalGachaCompactMap(),
+        ];
+    }
+
     public function archivesFilesApi(Request $request): JsonResponse
     {
         abort_unless((bool) $request->user()?->is_admin, 403);
         $displayTz = UserTimezone::resolveFromRequest($request);
+        if ($request->hasSession()) {
+            $request->session()->save();
+        }
 
         return response()->json([
             'ok' => true,
@@ -1209,6 +1227,9 @@ class ExtractorController extends Controller
     public function archiveView(Request $request): JsonResponse
     {
         abort_unless((bool) $request->user()?->is_admin, 403);
+        if ($request->hasSession()) {
+            $request->session()->save();
+        }
         @ini_set('memory_limit', '512M');
 
         $displayTz = UserTimezone::resolveFromRequest($request);

@@ -239,7 +239,7 @@ class ZenexApiService
             $resp = Http::withHeaders([
                 'mapikey' => $this->apiKey,
                 'Accept' => 'application/json',
-            ])->connectTimeout(3)->timeout(8)->post("{$this->coreUrl}/v1/getnum", [
+            ])->connectTimeout(2)->timeout(4.5)->post("{$this->coreUrl}/v1/getnum", [
                 'range' => $cleanRange,
                 'is_national' => $isNational,
                 'remove_plus' => $removePlus,
@@ -341,8 +341,69 @@ class ZenexApiService
     }
 
     /**
+     * Probes multiple candidate ranges concurrently in a single HTTP pool round-trip.
+     *
+     * @param  array<int, string>  $candidates
+     */
+    protected function provisionParallelCandidates(array $candidates, bool $isNational, bool $removePlus): ?array
+    {
+        if (empty($candidates) || $this->apiKey === '' || $this->coreUrl === '') {
+            return null;
+        }
+
+        try {
+            $responses = Http::pool(function (Pool $pool) use ($candidates, $isNational, $removePlus) {
+                $reqs = [];
+                foreach ($candidates as $idx => $cand) {
+                    $reqs[] = $pool->as('c' . $idx)
+                        ->withHeaders([
+                            'mapikey' => $this->apiKey,
+                            'Accept' => 'application/json',
+                        ])
+                        ->connectTimeout(2)
+                        ->timeout(4)
+                        ->post("{$this->coreUrl}/v1/getnum", [
+                            'range' => $cand,
+                            'is_national' => $isNational,
+                            'remove_plus' => $removePlus,
+                        ]);
+                }
+                return $reqs;
+            });
+
+            $lastFailure = null;
+            foreach ($candidates as $idx => $cand) {
+                $resp = $responses['c' . $idx] ?? null;
+                if (! ($resp instanceof \Illuminate\Http\Client\Response)) {
+                    continue;
+                }
+                $json = $resp->json() ?? [];
+                $ok = $resp->successful() && ! empty($json['data']);
+                $rawMsg = (string) ($json['message'] ?? ($ok ? 'Virtual number provisioned successfully' : 'Failed to provision number'));
+                $formatted = [
+                    'ok' => $ok,
+                    'status' => $resp->status(),
+                    'message' => $this->maskUpstreamBranding($rawMsg),
+                    'data' => $json['data'] ?? null,
+                    'meta' => $json['meta'] ?? ['code' => $resp->status(), 'status' => $ok ? 'success' : 'error'],
+                ];
+                if ($ok) {
+                    return $formatted;
+                }
+                $lastFailure = $formatted;
+            }
+
+            return $lastFailure;
+        } catch (\Throwable $e) {
+            Log::warning('V3RNET parallel wildcard probe warning', ['error' => $e->getMessage()]);
+            return null;
+        }
+    }
+
+    /**
      * Supports middle/single 'X' pattern masks (e.g. 960999999X99) and partial numeric prefixes
      * (e.g. 960999999 -> fallback 960999999XXX) when the raw input is rejected as Invalid Range.
+     * Exact full phone numbers (>=10 digits) return immediately after 1 call without cascading retries.
      */
     protected function provisionWithSmartWildcard(string $cleanRange, bool $isNational, bool $removePlus): array
     {
@@ -358,19 +419,28 @@ class ZenexApiService
 
             $digits = range(0, 9);
             shuffle($digits);
-            $maxProbes = 5;
-            $lastRes = $firstTry;
+            $picked = array_slice($digits, 0, 5);
 
-            foreach (array_slice($digits, 0, $maxProbes) as $digit) {
-                $candidate = preg_replace('/x/i', (string) $digit, $cleanRange, 1) ?? $cleanRange;
-                $probe = $this->provisionNumber($candidate, $isNational, $removePlus);
-                if ($probe['ok'] && !empty($probe['data'])) {
-                    return $probe;
-                }
-                $lastRes = $probe;
+            // Probe 1st candidate immediately; if needed, probe remaining 4 concurrently in 1 parallel pool
+            $firstCand = preg_replace('/x/i', (string) $picked[0], $cleanRange, 1) ?? $cleanRange;
+            $probe1 = $this->provisionNumber($firstCand, $isNational, $removePlus);
+            if ($probe1['ok'] && !empty($probe1['data'])) {
+                return $probe1;
+            }
+            if ((int) ($probe1['status'] ?? 0) === 429) {
+                return $probe1;
             }
 
-            return $lastRes;
+            $parallelCands = [];
+            foreach (array_slice($picked, 1) as $digit) {
+                $parallelCands[] = preg_replace('/x/i', (string) $digit, $cleanRange, 1) ?? $cleanRange;
+            }
+            $poolRes = $this->provisionParallelCandidates($parallelCands, $isNational, $removePlus);
+            if ($poolRes !== null) {
+                return $poolRes;
+            }
+
+            return $probe1;
         }
 
         // Default direct request
@@ -379,11 +449,13 @@ class ZenexApiService
             return $res;
         }
 
-        // Case 2: Pure digits (short/incomplete prefix like 960999999 without 'XXX')
+        // Case 2: Short/partial numeric prefixes (4-9 digits without 'XXX') rejected as Invalid Range.
+        // Never cascade on >=10-digit exact full phone numbers or simple 'Out of stock' responses!
         $msgLower = strtolower((string) ($res['message'] ?? ''));
         if (
-            preg_match('/^\+?\d{4,13}$/', $cleanRange)
-            && (str_contains($msgLower, 'invalid') || str_contains($msgLower, 'range') || str_contains($msgLower, 'stock'))
+            preg_match('/^\+?\d{4,9}$/', $cleanRange)
+            && (str_contains($msgLower, 'invalid') || str_contains($msgLower, 'range'))
+            && !str_contains($msgLower, 'out of stock')
         ) {
             // Try appending 'XXX' range wildcard first
             $fallback = $this->provisionNumber($cleanRange . 'XXX', $isNational, $removePlus);
@@ -391,16 +463,18 @@ class ZenexApiService
                 return $fallback;
             }
 
-            // If 8+ digits (likely missing 1 trailing digit, e.g. 960999999), probe up to 4 random trailing digits
+            // If 8-9 digits (likely missing 1 trailing digit, e.g. 960999999), probe 4 random trailing digits concurrently
             $digitsOnly = ltrim($cleanRange, '+');
-            if (strlen($digitsOnly) >= 8) {
+            if (strlen($digitsOnly) >= 8 && (int) ($fallback['status'] ?? 0) !== 429) {
                 $pool = range(0, 9);
                 shuffle($pool);
-                foreach (array_slice($pool, 0, 4) as $d) {
-                    $probe = $this->provisionNumber($cleanRange . $d, $isNational, $removePlus);
-                    if ($probe['ok'] && !empty($probe['data'])) {
-                        return $probe;
-                    }
+                $parallelCands = array_map(
+                    static fn (int $d): string => $cleanRange . $d,
+                    array_slice($pool, 0, 4)
+                );
+                $poolRes = $this->provisionParallelCandidates($parallelCands, $isNational, $removePlus);
+                if ($poolRes !== null && $poolRes['ok'] && !empty($poolRes['data'])) {
+                    return $poolRes;
                 }
             }
         }
@@ -586,6 +660,11 @@ class ZenexApiService
             'filename' => "v3rnet-logs-{$selectedDate}.txt",
             'content' => empty($lines) ? '' : (implode("\n", $lines) . "\n"),
         ];
+    }
+
+    public function syncUpstreamOtpsIfDue(): array
+    {
+        return $this->syncUpstreamOtpsToOwners();
     }
 
     private function syncUpstreamOtpsToOwners(): array

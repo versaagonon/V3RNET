@@ -20,6 +20,7 @@ import {
     ArrowUpRight,
     BarChart3,
     Check,
+    CheckCircle2,
     Clock,
     Copy,
     FastForward,
@@ -601,9 +602,9 @@ export default function PrefixTimePatternAnalytics() {
                         PREFIX TIME <span className="text-lime-500">PATTERN</span>
                     </h2>
 
-                    {/* Navigation Switcher: Live Tracker <-> Pola Jam OTP */}
+                    {/* Navigation Switcher: Live Tracker <-> Pola Jam OTP <-> List Success Prefix */}
                     <div className="mt-3.5 flex flex-wrap items-center gap-2">
-                        <div className="inline-flex items-center p-1 rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 gap-1">
+                        <div className="inline-flex flex-wrap items-center p-1 rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 gap-1">
                             <Link
                                 href="/prefix-tracker"
                                 className="px-3 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider text-neutral-600 dark:text-neutral-300 hover:text-lime-500 dark:hover:text-lime-400 transition-colors flex items-center gap-1.5"
@@ -615,6 +616,13 @@ export default function PrefixTimePatternAnalytics() {
                                 <BarChart3 size={12} />
                                 <span>{t('Pola Jam OTP', 'Time Pattern')}</span>
                             </span>
+                            <Link
+                                href="/list-success-prefix"
+                                className="px-3 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider text-neutral-600 dark:text-neutral-300 hover:text-lime-500 dark:hover:text-lime-400 transition-colors flex items-center gap-1.5"
+                            >
+                                <CheckCircle2 size={12} className="text-lime-500" />
+                                <span>{t('List Success Prefix', 'List Success Prefix')}</span>
+                            </Link>
                         </div>
                     </div>
                 </div>

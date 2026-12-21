@@ -94,7 +94,8 @@ interface UnifiedNumberRow {
 
 const MAX_BULK_ITEMS_USER = 5;
 const MAX_BULK_ITEMS_ADMIN = 10;
-const BULK_DELAY_MS = 2000;
+const BULK_DELAY_MS = 250;
+const BULK_CONCURRENCY = 2;
 
 const LEGACY_STORAGE_KEYS = [
     'v3rnet_number_queue_v1',
@@ -603,11 +604,15 @@ export default function GetNumberIndex() {
         const maxAttempts = 3;
         for (let attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
-                const resp = await axios.post(route('v3rnet.api.getnum'), {
-                    range: cleanRange,
-                    is_national: false,
-                    remove_plus: false,
-                });
+                const resp = await axios.post(
+                    route('v3rnet.api.getnum'),
+                    {
+                        range: cleanRange,
+                        is_national: false,
+                        remove_plus: false,
+                    },
+                    { timeout: 12000 }
+                );
                 const savedItem = resp.data?.queue_item as ProvisionedNumber | undefined;
                 if (resp.data?.ok && resp.data?.data) {
                     if (savedItem) {
@@ -729,15 +734,27 @@ export default function GetNumberIndex() {
         setProvisioning(true);
         setBulkProgress({ done: 0, total: targets.length });
         let okCount = 0;
+        let doneCount = 0;
+        let nextIndex = 0;
         try {
-            for (let i = 0; i < targets.length; i++) {
-                const ok = await provisionSingleRange(targets[i]);
-                if (ok) okCount++;
-                setBulkProgress({ done: i + 1, total: targets.length });
-                if (i < targets.length - 1) {
-                    await new Promise((r) => setTimeout(r, BULK_DELAY_MS));
+            const workerCount = Math.min(BULK_CONCURRENCY, targets.length);
+            const runWorker = async (workerIdx: number) => {
+                if (workerIdx > 0) {
+                    await new Promise((r) => setTimeout(r, workerIdx * 140));
                 }
-            }
+                while (true) {
+                    const idx = nextIndex++;
+                    if (idx >= targets.length) break;
+                    const ok = await provisionSingleRange(targets[idx]);
+                    if (ok) okCount++;
+                    doneCount++;
+                    setBulkProgress({ done: doneCount, total: targets.length });
+                    if (nextIndex < targets.length) {
+                        await new Promise((r) => setTimeout(r, BULK_DELAY_MS));
+                    }
+                }
+            };
+            await Promise.all(Array.from({ length: workerCount }, (_, w) => runWorker(w)));
             if (okCount === 0) {
                 setProvError(t(`Semua ${targets.length} target gagal diambil.`, `All ${targets.length} targets failed.`));
             }

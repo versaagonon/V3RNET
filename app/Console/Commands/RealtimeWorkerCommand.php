@@ -139,6 +139,20 @@ class RealtimeWorkerCommand extends Command
                         $results[$key] = $prefixTracker->getTimePatternAnalytics($days, $service, true, $tz);
                     }
                     $response['data'] = $results;
+                } elseif ($op === 'prefix_success') {
+                    $doSync = (bool) ($cmd['sync'] ?? false);
+                    $specs = is_array($cmd['specs'] ?? null) ? $cmd['specs'] : [];
+                    $results = [];
+                    $didSync = false;
+                    foreach ($specs as $spec) {
+                        $key = (string) ($spec['key'] ?? 'default');
+                        $tz = UserTimezone::normalize((string) ($spec['tz'] ?? UserTimezone::DEFAULT_TZ));
+                        $results[$key] = $prefixTracker->getSuccessPrefixSnapshot($tz, $doSync && ! $didSync);
+                        $didSync = true;
+                    }
+                    $response['data'] = $results;
+                } elseif ($op === 'archive_lookups') {
+                    $response['data'] = $extractor->getArchiveLookupMaps();
                 } elseif ($op === 'nav_global') {
                     $scopes = is_array($cmd['scopes'] ?? null) ? $cmd['scopes'] : ['base'];
                     $scopeMap = array_flip($scopes);
@@ -170,10 +184,13 @@ class RealtimeWorkerCommand extends Command
                     if ($includeAdmin) {
                         if (isset($scopeMap['all']) || isset($scopeMap['tracker'])) {
                             $analyticsByTz = [];
+                            $successByTz = [];
                             foreach ($tzList as $tz) {
                                 $analyticsByTz[$tz] = $prefixTracker->getTimePatternAnalytics(7, 'ALL', true, $tz);
+                                $successByTz[$tz] = $prefixTracker->getSuccessPrefixSnapshot($tz, false);
                             }
                             $out['analytics_by_tz'] = $analyticsByTz;
+                            $out['success_by_tz'] = $successByTz;
                         }
                         if (isset($scopeMap['all']) || isset($scopeMap['monitoring'])) {
                             $monByTz = [];

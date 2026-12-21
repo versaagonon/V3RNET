@@ -2,12 +2,16 @@ import { FormEventHandler, useEffect, useMemo, useRef, useState } from 'react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, usePage } from '@inertiajs/react';
 import axios from 'axios';
+import CountryFlag from '@/Components/CountryFlag';
 import { useLang } from '@/lib/i18n';
+import { resolvePhoneCountry } from '@/lib/phoneCountry';
 import { patchExtractorJobInNavStore } from '@/lib/realtimeNav';
 import {
     AlertTriangle,
     Check,
     CheckCircle2,
+    ChevronDown,
+    ChevronUp,
     Copy,
     Crown,
     Download,
@@ -94,6 +98,8 @@ export default function ExtractorIndex() {
     const [statusNotice, setStatusNotice] = useState<string>('');
     const [copiedKey, setCopiedKey] = useState<string>('');
     const [filterTier, setFilterTier] = useState<'ALL' | 'PREMIUM' | 'REGULAR'>('ALL');
+    const [selectedCountry, setSelectedCountry] = useState<string>('ALL');
+    const [showAllCountries, setShowAllCountries] = useState<boolean>(false);
     const [searchQuery, setSearchQuery] = useState<string>('');
     const [currentPage, setCurrentPage] = useState<number>(1);
     const [finishModalOpen, setFinishModalOpen] = useState<boolean>(false);
@@ -213,7 +219,7 @@ export default function ExtractorIndex() {
         fetchStatus();
         const timer = setInterval(() => {
             fetchStatus();
-        }, 1800);
+        }, 1000);
 
         return () => {
             active = false;
@@ -375,6 +381,7 @@ export default function ExtractorIndex() {
             seenRowKeysRef.current.clear();
             fetchInFlightRef.current = false;
             setRows([]);
+            setSelectedCountry('ALL');
             setCurrentPage(1);
             setScrape({
                 status: 'auth',
@@ -396,11 +403,53 @@ export default function ExtractorIndex() {
         }
     };
 
+    const scrapedCountries = useMemo(() => {
+        const map = new Map<
+            string,
+            { code: string; country: string; iso: string; count: number; premiumCount: number }
+        >();
+        for (const r of rows) {
+            const info = resolvePhoneCountry(r.digits || r.phone);
+            if (!info.code || info.code === '0') continue;
+            const existing = map.get(info.code);
+            if (existing) {
+                existing.count += 1;
+                if (r.is_premium) existing.premiumCount += 1;
+            } else {
+                map.set(info.code, {
+                    code: info.code,
+                    country: info.country,
+                    iso: info.iso,
+                    count: 1,
+                    premiumCount: r.is_premium ? 1 : 0,
+                });
+            }
+        }
+        const total = Math.max(1, rows.length);
+        return Array.from(map.values())
+            .sort((a, b) => b.count - a.count)
+            .map((item) => ({
+                ...item,
+                percent: Number(((item.count / total) * 100).toFixed(1)),
+            }));
+    }, [rows]);
+
+    const visibleCountries = useMemo(() => {
+        if (showAllCountries || scrapedCountries.length <= 8) {
+            return scrapedCountries;
+        }
+        return scrapedCountries.slice(0, 8);
+    }, [scrapedCountries, showAllCountries]);
+
     const filteredRows = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
         return rows.filter((r) => {
             if (filterTier === 'PREMIUM' && !r.is_premium) return false;
             if (filterTier === 'REGULAR' && r.is_premium) return false;
+            if (selectedCountry !== 'ALL') {
+                const info = resolvePhoneCountry(r.digits || r.phone);
+                if (info.code !== selectedCountry) return false;
+            }
             if (!q) return true;
             return (
                 r.phone.toLowerCase().includes(q) ||
@@ -408,7 +457,7 @@ export default function ExtractorIndex() {
                 r.user_id.toLowerCase().includes(q)
             );
         });
-    }, [rows, filterTier, searchQuery]);
+    }, [rows, filterTier, selectedCountry, searchQuery]);
 
     const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
     const safePage = Math.min(currentPage, totalPages);
@@ -419,7 +468,7 @@ export default function ExtractorIndex() {
 
     useEffect(() => {
         setCurrentPage(1);
-    }, [filterTier, searchQuery]);
+    }, [filterTier, selectedCountry, searchQuery]);
 
     const progressPct = useMemo(() => {
         if (scrape.status === 'done') return 100;
@@ -638,6 +687,94 @@ export default function ExtractorIndex() {
                         </div>
                     )}
                 </div>
+
+                {/* COUNTRY FILTER MENU (Bendera + Nama Negara seperti Prefix Tracker — Klik untuk Filter) */}
+                {scrapedCountries.length > 0 && (
+                    <div className="rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-4 shadow-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                            <span className="text-[10px] font-black uppercase tracking-widest text-neutral-400">
+                                {t(
+                                    `Menu Negara Hasil Scrape (${scrapedCountries.length} Negara — Klik untuk Filter)`,
+                                    `Scraped Countries Menu (${scrapedCountries.length} Countries — Click to Filter)`
+                                )}
+                            </span>
+                            <div className="flex items-center gap-2">
+                                {selectedCountry !== 'ALL' && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setSelectedCountry('ALL')}
+                                        className="text-[10px] font-black uppercase text-lime-500 hover:underline"
+                                    >
+                                        {t('Reset Negara', 'Clear Country')} (+{selectedCountry})
+                                    </button>
+                                )}
+                                {scrapedCountries.length > 8 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowAllCountries((prev) => !prev)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-neutral-100 dark:bg-neutral-800 text-[10px] font-black uppercase text-neutral-600 dark:text-neutral-300 hover:text-lime-500 transition-colors"
+                                    >
+                                        {showAllCountries ? (
+                                            <>
+                                                <span>{t('Ringkas (Top 8)', 'Compact (Top 8)')}</span>
+                                                <ChevronUp size={12} />
+                                            </>
+                                        ) : (
+                                            <>
+                                                <span>
+                                                    {t(
+                                                        `Semua Negara (${scrapedCountries.length})`,
+                                                        `All Countries (${scrapedCountries.length})`
+                                                    )}
+                                                </span>
+                                                <ChevronDown size={12} />
+                                            </>
+                                        )}
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            {visibleCountries.map((cc) => {
+                                const active = selectedCountry === cc.code;
+                                return (
+                                    <button
+                                        key={cc.code}
+                                        type="button"
+                                        onClick={() => setSelectedCountry(active ? 'ALL' : cc.code)}
+                                        className={`p-2.5 rounded-lg border text-left transition-all ${
+                                            active
+                                                ? 'bg-lime-500/15 border-lime-500 text-neutral-900 dark:text-white shadow-sm shadow-lime-500/10'
+                                                : 'bg-neutral-50 dark:bg-neutral-950 border-neutral-200 dark:border-neutral-800 hover:border-lime-500/40'
+                                        }`}
+                                    >
+                                        <div className="flex items-center justify-between gap-1.5">
+                                            <div className="flex items-center gap-1.5 min-w-0">
+                                                <CountryFlag
+                                                    iso={cc.iso}
+                                                    country={cc.country}
+                                                    className="w-4 h-3 rounded-[2px] flex-shrink-0"
+                                                />
+                                                <span className="text-xs font-black truncate">{cc.country}</span>
+                                            </div>
+                                            <span className="text-[10px] font-mono font-black text-lime-500">
+                                                {cc.percent}%
+                                            </span>
+                                        </div>
+                                        <div className="mt-1.5 flex items-center justify-between text-[10px] font-bold text-neutral-400">
+                                            <span className="font-mono">+{cc.code}</span>
+                                            <span className="font-mono text-emerald-400">
+                                                {cc.count.toLocaleString()}{' '}
+                                                {cc.premiumCount > 0 ? `(${cc.premiumCount} prem)` : ''}
+                                            </span>
+                                        </div>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                )}
 
                 {/* BOTTOM CARD: LIVE SCRAPED NUMBERS TABLE */}
                 <div className="rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 overflow-hidden shadow-sm">

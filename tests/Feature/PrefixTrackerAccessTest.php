@@ -4,8 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Models\UserNumber;
+use App\Models\UserOtp;
 use App\Services\PrefixTrackerService;
+use App\Services\ZenexApiService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class PrefixTrackerAccessTest extends TestCase
@@ -97,5 +100,100 @@ class PrefixTrackerAccessTest extends TestCase
         $adminRes->assertOk()
             ->assertJsonPath('archive.is_today', false)
             ->assertJsonCount(2, 'queue');
+    }
+
+    public function test_list_success_prefix_is_strictly_admin_only_and_returns_numbers_with_otps_and_countries(): void
+    {
+        $user = User::factory()->create(['role' => 'user', 'is_admin' => false]);
+        $vvip = User::factory()->create(['role' => 'vvip', 'is_admin' => false]);
+        $admin = User::factory()->create(['role' => 'admin', 'is_admin' => true]);
+
+        $numId = UserNumber::create([
+            'user_id' => $user->id,
+            'range_used' => '62812XXX',
+            'number' => '628123456789',
+            'full_number' => '+628123456789',
+            'copy_value' => '628123456789',
+            'country' => 'Unknown',
+            'operator' => 'Telkomsel',
+            'iso' => null,
+            'status' => 'success',
+            'requested_at' => now(),
+        ]);
+
+        UserOtp::create([
+            'user_id' => $user->id,
+            'user_number_id' => $numId->id,
+            'nid' => 'V3R_1',
+            'dedup_key' => 'nid:V3R_1',
+            'number' => '628123456789',
+            'otp' => 'Login code: 77412. Do not give this code to anyone.',
+            'extracted_code' => '77412',
+            'country' => 'Unknown',
+            'operator' => 'Telkomsel',
+            'otp_created_at' => now()->format('Y-m-d H:i:s'),
+            'is_read' => true,
+            'is_cleared' => true, // Even cleared user history remains visible to Admin
+        ]);
+
+        UserOtp::create([
+            'user_id' => $vvip->id,
+            'user_number_id' => null,
+            'nid' => 'V3R_2',
+            'dedup_key' => 'nid:V3R_2',
+            'number' => '2250709112233',
+            'otp' => 'Your WhatsApp code: 889-120',
+            'extracted_code' => '889120',
+            'country' => 'Ivory Coast',
+            'operator' => 'Orange',
+            'otp_created_at' => now()->format('Y-m-d H:i:s'),
+            'is_read' => false,
+            'is_cleared' => false,
+        ]);
+
+        // Guest, Regular User, and VVIP are blocked
+        $this->get('/list-success-prefix')->assertRedirect('/login');
+        $this->actingAs($user)->get('/list-success-prefix')->assertNotFound();
+        $this->actingAs($user)->getJson('/v3rnet/api/list-success-prefix')->assertNotFound();
+        $this->actingAs($vvip)->get('/list-success-prefix')->assertNotFound();
+        $this->actingAs($vvip)->getJson('/v3rnet/api/list-success-prefix')->assertNotFound();
+
+        // Admin can access both Inertia page and JSON API
+        $this->actingAs($admin)->get('/list-success-prefix')->assertOk();
+        $apiRes = $this->actingAs($admin)->getJson('/v3rnet/api/list-success-prefix');
+        $apiRes->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('total_count', 2)
+            ->assertJsonPath('unique_numbers_count', 2)
+            ->assertJsonPath('unique_countries_count', 2)
+            ->assertJsonPath('items.0.number', '+2250709112233')
+            ->assertJsonPath('items.0.otp', 'Your WhatsApp code: 889-120')
+            ->assertJsonPath('items.0.iso', 'CI')
+            ->assertJsonPath('items.1.number', '+628123456789')
+            ->assertJsonPath('items.1.country', 'Indonesia')
+            ->assertJsonPath('items.1.iso', 'ID');
+    }
+
+    public function test_exact_full_phone_number_out_of_stock_returns_in_single_upstream_call(): void
+    {
+        config([
+            'services.zenex.api_key' => 'test-key',
+            'services.zenex.core_url' => 'https://upstream.test',
+        ]);
+
+        $user = User::factory()->create();
+
+        Http::fake([
+            '*' => Http::response([
+                'message' => 'Out of stock',
+                'data' => null,
+            ], 400),
+        ]);
+
+        $service = app(ZenexApiService::class);
+        $res = $service->provisionNumberForUser($user->id, '225071234567', false, false);
+
+        $this->assertFalse($res['ok']);
+        Http::assertSentCount(1);
     }
 }

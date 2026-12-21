@@ -161,9 +161,6 @@ export default function Dashboard() {
  <div className="rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-5 sm:p-6">
  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
  <div className="flex items-center gap-3">
- <div className="w-10 h-10 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-center flex-shrink-0">
- <Trophy size={18} className="text-amber-400" />
- </div>
  <div>
  <div className="flex items-center gap-2">
  <h3 className="text-base sm:text-lg font-black uppercase tracking-tight italic">

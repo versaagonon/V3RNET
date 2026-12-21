@@ -34,6 +34,9 @@ class PrefixTrackerController extends Controller
         $this->ensureAuthorized($request);
         $date = $this->sanitizeDate($request->query('date'));
         $displayTz = UserTimezone::resolveFromRequest($request);
+        if ($request->hasSession()) {
+            $request->session()->save();
+        }
 
         // Opportunistic 30-second standby sync (non-blocking if another worker holds the lock)
         $this->tracker->syncIfDue(PrefixTrackerService::DEFAULT_INTERVAL_SECONDS, false, 'web-standby');
@@ -97,12 +100,38 @@ class PrefixTrackerController extends Controller
         $days = (int) $request->query('days', 7);
         $service = trim((string) $request->query('service', 'ALL')) ?: 'ALL';
         $displayTz = UserTimezone::resolveFromRequest($request);
+        if ($request->hasSession()) {
+            $request->session()->save();
+        }
 
         // Opportunistic 5-second standby sync so live probability stays fresh
         $this->tracker->syncIfDue(PrefixTrackerService::DEFAULT_INTERVAL_SECONDS, false, 'analytics-standby');
 
         return response()->json(
             $this->tracker->getTimePatternAnalytics($days, $service, true, $displayTz)
+        );
+    }
+
+    public function successList(Request $request): Response
+    {
+        $this->ensureAdminOnly($request);
+        $displayTz = UserTimezone::resolveFromRequest($request);
+
+        return Inertia::render('PrefixTracker/SuccessList', [
+            'initialSuccess' => $this->tracker->getSuccessPrefixSnapshot($displayTz, false),
+        ]);
+    }
+
+    public function apiSuccessList(Request $request): JsonResponse
+    {
+        $this->ensureAdminOnly($request);
+        $displayTz = UserTimezone::resolveFromRequest($request);
+        if ($request->hasSession()) {
+            $request->session()->save();
+        }
+
+        return response()->json(
+            $this->tracker->getSuccessPrefixSnapshot($displayTz, true)
         );
     }
 

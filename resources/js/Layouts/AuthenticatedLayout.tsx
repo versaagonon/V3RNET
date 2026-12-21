@@ -25,6 +25,7 @@ import {
     Wrench,
     Send,
     FolderOpen,
+    CheckCircle2,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { clsx, type ClassValue } from 'clsx';
@@ -61,8 +62,12 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
     const isAdminUser = Boolean(user?.is_admin);
     const canAccessPrefixTracker = Boolean(isAdminUser || user?.role === 'vvip');
     const isAnalyticsRouteActive = currentPath.startsWith('/prefix-analytics');
+    const isSuccessPrefixRouteActive = currentPath.startsWith('/list-success-prefix');
     const isPrefixRouteActive = Boolean(
-        route().current('ranges') || route().current('prefix-tracker') || isAnalyticsRouteActive
+        route().current('ranges') ||
+            route().current('prefix-tracker') ||
+            isAnalyticsRouteActive ||
+            isSuccessPrefixRouteActive
     );
     const isToolsRouteActive = Boolean(route().current('extractor'));
 
@@ -238,6 +243,14 @@ export default function Authenticated({ children, header }: PropsWithChildren<{ 
             href: '/prefix-analytics',
             active: isAnalyticsRouteActive,
             badge: 'PROB',
+        });
+        prefixChildren.push({
+            name: t('List Success Prefix', 'List Success Prefix'),
+            desc: t('Nomor Pengguna & Pesan OTP Sukses', 'Successful User Numbers & OTPs'),
+            icon: CheckCircle2,
+            href: '/list-success-prefix',
+            active: isSuccessPrefixRouteActive,
+            badge: 'OTP',
         });
     }
 

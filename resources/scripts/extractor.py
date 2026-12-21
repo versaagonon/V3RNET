@@ -12,8 +12,10 @@ import re
 import sqlite3
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
+import threading
 from typing import Iterable
 
 from telethon import TelegramClient, functions
@@ -196,17 +198,44 @@ class LiveScraperTracker:
         self.seen_user_ids: set[int] = set()
 
         write_mode = "w" if overwrite else "a"
-        self._prem_fh = premium_out.open(write_mode, encoding="utf-8")
-        self._reg_fh = regular_out.open(write_mode, encoding="utf-8")
+        self._prem_fh = premium_out.open(write_mode, encoding="utf-8", buffering=65536)
+        self._reg_fh = regular_out.open(write_mode, encoding="utf-8", buffering=65536)
+        self._io_lock = threading.Lock()
+        self._pool = ThreadPoolExecutor(
+            max_workers=min(12, max(4, os.cpu_count() or 8)),
+            thread_name_prefix="v3r-cli-io",
+        )
+        self._last_flush = time.monotonic()
 
         self.added_prem = 0
         self.added_reg = 0
         self.skipped_no_phone = 0
         self.skipped_excluded = 0
 
+    def _write_line(self, is_prem: bool, text: str, force_flush: bool) -> None:
+        with self._io_lock:
+            fh = self._prem_fh if is_prem else self._reg_fh
+            if not fh.closed:
+                fh.write(text)
+                if force_flush:
+                    fh.flush()
+
     def close(self) -> None:
-        self._prem_fh.close()
-        self._reg_fh.close()
+        try:
+            self._pool.shutdown(wait=True)
+        except Exception:
+            pass
+        with self._io_lock:
+            try:
+                self._prem_fh.flush()
+                self._prem_fh.close()
+            except Exception:
+                pass
+            try:
+                self._reg_fh.flush()
+                self._reg_fh.close()
+            except Exception:
+                pass
 
     def process_user(self, entity: object) -> None:
         if not isinstance(entity, User) or entity.bot or entity.deleted:
@@ -242,9 +271,12 @@ class LiveScraperTracker:
         if getattr(entity, "premium", False):
             if phone_digits not in self.seen_premium:
                 self.seen_premium.add(phone_digits)
-                self._prem_fh.write(entry + "\n")
-                self._prem_fh.flush()
                 self.added_prem += 1
+                now_m = time.monotonic()
+                do_flush = (self.added_prem % 32 == 0) or (now_m - self._last_flush >= 0.35)
+                if do_flush:
+                    self._last_flush = now_m
+                self._pool.submit(self._write_line, True, entry + "\n", do_flush)
                 print(
                     f"      {BG_GRN} ✦ PREMIUM {R} {GRN}+{phone_digits:<15}{R} │ {uname_disp:<22} "
                     f"{GRY}(prefix: {matched_prefix} -> {self.premium_out.name}){R}"
@@ -252,9 +284,12 @@ class LiveScraperTracker:
         else:
             if phone_digits not in self.seen_regular:
                 self.seen_regular.add(phone_digits)
-                self._reg_fh.write(entry + "\n")
-                self._reg_fh.flush()
                 self.added_reg += 1
+                now_m = time.monotonic()
+                do_flush = (self.added_reg % 32 == 0) or (now_m - self._last_flush >= 0.35)
+                if do_flush:
+                    self._last_flush = now_m
+                self._pool.submit(self._write_line, False, entry + "\n", do_flush)
                 print(
                     f"      {BG_CYN} • BIASA   {R} {GLD}+{phone_digits:<15}{R} │ {uname_disp:<22} "
                     f"{GRY}(prefix: {matched_prefix} -> {self.regular_out.name}){R}"
@@ -302,7 +337,8 @@ async def _scan_one_group(
     """Inspect group visibility, skip hidden groups (in groups/all mode), and scan fast."""
     async with semaphore:
         if mode in ("all", "groups"):
-            count, is_hidden = await _inspect_group_visibility(client, entity)
+            count = getattr(entity, "participants_count", None)
+            is_hidden = bool(getattr(entity, "participants_hidden", False))
             count_str = f"{count:,}" if isinstance(count, int) else "?"
             if is_hidden:
                 print(
@@ -317,13 +353,20 @@ async def _scan_one_group(
                 f"{GRY}(Prem: {tracker.added_prem} | Biasa: {tracker.added_reg}){R}"
             )
             try:
-                async for member in client.iter_participants(entity):
+                async for member in client.iter_participants(entity, aggressive=False):
                     tracker.process_user(member)
             except ChatAdminRequiredError:
-                print(f"      {AMB}⚠ Member list disembunyikan admin (skip).{R}")
+                print(f"      {AMB}⚠ Member list disembunyikan admin (fallback pesan terbaru).{R}")
+                if msg_limit > 0:
+                    try:
+                        async for msg in client.iter_messages(entity, limit=min(msg_limit, 200)):
+                            if msg.sender:
+                                tracker.process_user(msg.sender)
+                    except Exception:
+                        pass
             except FloodWaitError as exc:
                 print(f"      {RED}⏳ [FloodWait] Tidur {exc.seconds + 1}s...{R}")
-                await asyncio.sleep(exc.seconds + 1)
+                await asyncio.sleep(min(exc.seconds + 1, 35))
             except Exception as exc:
                 print(f"      {RED}✘ Gagal scan member: {exc}{R}")
             return
@@ -378,8 +421,12 @@ async def collect_and_stream_users(
                 groups.append((title, entity))
 
     if mode in ("all", "groups", "messages"):
-        print(f"{GRN}[+]{R} Ditemukan {GLD}{len(groups)}{R} grup untuk dipindai (paralel 3x).\n{LINE_SGL}")
-        semaphore = asyncio.Semaphore(3)
+        parallel_workers = min(14, max(8, (os.cpu_count() or 8) + 2))
+        groups.sort(key=lambda g: int(getattr(g[1], "participants_count", 0) or 500))
+        print(
+            f"{GRN}[+]{R} Ditemukan {GLD}{len(groups)}{R} grup untuk dipindai (paralel {parallel_workers}x + multi-thread I/O).\n{LINE_SGL}"
+        )
+        semaphore = asyncio.Semaphore(parallel_workers)
         await asyncio.gather(
             *(
                 _scan_one_group(

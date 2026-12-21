@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 /**
- * V3RNET Real-Time SSE Push Engine (realtime.js)
- * ------------------------------------------------
- * Pure Node.js 20+ zero-dependency real-time push server for:
- *   1. Monitoring Akses (/monitoring)         [Admin Only - Instant Event + Live Radar]
- *   2. Ambil Nomor & Live OTP (/get-number)   [Per-User Isolated Stream]
- *   3. Prefix Tracker (/prefix-tracker)       [Admin & VVIP]
- *   4. Pola Jam OTP / PROB (/prefix-analytics)[Admin Only]
- *   5. Konsol Live (/console)                 [All Authenticated Users]
+ * V3RNET Real-Time SSE Push & Multi-Threaded Archive Engine (realtime.js)
+ * -----------------------------------------------------------------------
+ * Pure Node.js 20+ zero-dependency real-time push & worker_threads server
+ * tuned for multi-core servers (8C / 32GB RAM):
+ *   1. Monitoring Akses (/monitoring)              [Admin Only - Instant Event + Live Radar]
+ *   2. Ambil Nomor & Live OTP (/get-number)        [Per-User Isolated Fast-Lane Stream]
+ *   3. Prefix Tracker (/prefix-tracker)            [Admin & VVIP]
+ *   4. Pola Jam OTP / PROB (/prefix-analytics)     [Admin Only]
+ *   5. List Success Prefix (/list-success-prefix)  [Admin Only - Live User OTP Stream]
+ *   6. Konsol Live (/console)                      [All Authenticated Users]
+ *   7. Multi-Threaded Archive Reader (/archive-view)[Admin Only - node:worker_threads Pool]
  *
  * Run with PM2:
  *   pm2 start /var/www/V3RNET/realtime.js --name v3rnet-realtime
@@ -16,13 +19,18 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { spawn } from 'node:child_process';
+import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const BASE_DIR = path.dirname(__filename);
+const ARCHIVE_DIR = path.join(BASE_DIR, 'storage', 'app', 'extractor_archives');
+const ARCHIVE_WORKER_PATH = path.join(BASE_DIR, 'realtime_archive_worker.mjs');
 const FRAME_PREFIX = '\x02JSON:';
 
 /**
@@ -56,6 +64,16 @@ const getConf = (key, fallback = '') => process.env[key] ?? fileEnv[key] ?? fall
 const PORT = Number(getConf('REALTIME_PORT', '3105')) || 3105;
 const HOST = String(getConf('REALTIME_HOST', '127.0.0.1')).trim() || '127.0.0.1';
 const PHP_BIN = String(getConf('PHP_BIN', 'php')).trim() || 'php';
+
+const CPU_CORES = Math.max(2, os.cpus()?.length || 8);
+const PHP_WORKERS_COUNT = Math.min(
+    8,
+    Math.max(2, Number(getConf('REALTIME_PHP_WORKERS', String(Math.min(4, Math.ceil(CPU_CORES / 2))))) || 4)
+);
+const ARCHIVE_THREADS_COUNT = Math.min(
+    12,
+    Math.max(2, Number(getConf('REALTIME_ARCHIVE_THREADS', String(Math.max(2, CPU_CORES - 2)))) || 6)
+);
 
 function resolveRawAppKey() {
     const raw = String(getConf('APP_KEY', '')).trim();
@@ -131,11 +149,13 @@ function sha1Json(obj) {
  * Supervised Persistent Warm Laravel Worker (php artisan v3rnet:realtime-worker).
  */
 class WarmArtisanWorker {
-    constructor() {
+    constructor(slotIndex = 0) {
+        this.slotIndex = slotIndex;
         this.proc = null;
         this.ready = false;
         this.shuttingDown = false;
         this.seq = 0;
+        this.inFlight = 0;
         this.pending = new Map();
         this.queue = Promise.resolve();
         this.respawnTimer = null;
@@ -165,7 +185,9 @@ class WarmArtisanWorker {
                 const msg = JSON.parse(jsonPart);
                 if (msg && msg.ready) {
                     this.ready = true;
-                    console.log(`[realtime.js] Warm Laravel worker ready (PID ${msg.pid})`);
+                    console.log(
+                        `[realtime.js] Warm Laravel worker #${this.slotIndex} ready (PID ${msg.pid})`
+                    );
                     return;
                 }
                 if (msg && msg.id !== undefined && this.pending.has(msg.id)) {
@@ -185,7 +207,7 @@ class WarmArtisanWorker {
         child.stderr.on('data', (chunk) => {
             const txt = chunk.toString('utf8').trim();
             if (txt) {
-                console.error('[realtime.js][worker-stderr]', txt.slice(0, 400));
+                console.error(`[realtime.js][worker-${this.slotIndex}-stderr]`, txt.slice(0, 400));
             }
         });
 
@@ -206,9 +228,13 @@ class WarmArtisanWorker {
     }
 
     call(op, payload = {}, timeoutMs = 14000) {
+        this.inFlight++;
         this.queue = this.queue
             .catch(() => {})
-            .then(() => this._sendRaw(op, payload, timeoutMs));
+            .then(() => this._sendRaw(op, payload, timeoutMs))
+            .finally(() => {
+                this.inFlight = Math.max(0, this.inFlight - 1);
+            });
         return this.queue;
     }
 
@@ -227,7 +253,6 @@ class WarmArtisanWorker {
                 if (this.pending.has(id)) {
                     this.pending.delete(id);
                     reject(new Error(`Worker op '${op}' timed out after ${timeoutMs}ms`));
-                    // Force restart hung worker
                     try {
                         this.proc?.kill('SIGKILL');
                     } catch {}
@@ -265,8 +290,399 @@ class WarmArtisanWorker {
     }
 }
 
-const worker = new WarmArtisanWorker();
+/**
+ * Multi-Process Warm Laravel Worker Pool with Dedicated Fast-Lane Routing!
+ * Worker #0 prioritizes fast user-facing ops (`otps`, `prefix_success`, `archive_lookups`, `nav_user`)
+ * so `/get-number` live OTPs NEVER wait behind upstream `prefix_tracker` or `nav_global` sweeps.
+ */
+const FAST_LANE_OPS = new Set(['otps', 'prefix_success', 'archive_lookups', 'nav_user', 'ping']);
+
+class WarmArtisanWorkerPool {
+    constructor(size) {
+        this.workers = Array.from({ length: size }, (_, idx) => new WarmArtisanWorker(idx));
+        this.rr = 1;
+    }
+
+    start() {
+        for (const w of this.workers) {
+            w.start();
+        }
+    }
+
+    get ready() {
+        return this.workers.some((w) => w.ready);
+    }
+
+    get readyCount() {
+        return this.workers.filter((w) => w.ready).length;
+    }
+
+    pickWorker(op) {
+        if (this.workers.length === 1) return this.workers[0];
+
+        if (FAST_LANE_OPS.has(op)) {
+            const fastLane = this.workers[0];
+            if (fastLane.ready && fastLane.inFlight === 0) {
+                return fastLane;
+            }
+            // Pick any idle ready worker first, else least inFlight across all workers
+            let best = fastLane;
+            for (const w of this.workers) {
+                if (w.ready && (!best.ready || w.inFlight < best.inFlight)) {
+                    best = w;
+                }
+            }
+            return best;
+        }
+
+        // Background / heavy ops use workers #1..#N-1 so Worker #0 stays free for instant OTPs!
+        let best = null;
+        for (let i = 1; i < this.workers.length; i++) {
+            const offset = ((this.rr + i - 1) % (this.workers.length - 1)) + 1;
+            const cand = this.workers[offset];
+            if (!cand.ready) continue;
+            if (!best || cand.inFlight < best.inFlight) {
+                best = cand;
+                if (cand.inFlight === 0) break;
+            }
+        }
+        this.rr = (this.rr + 1) % Math.max(1, this.workers.length - 1);
+        return best || this.workers[0];
+    }
+
+    call(op, payload = {}, timeoutMs = 14000) {
+        return this.pickWorker(op).call(op, payload, timeoutMs);
+    }
+
+    shutdown() {
+        for (const w of this.workers) {
+            w.shutdown();
+        }
+    }
+}
+
+const worker = new WarmArtisanWorkerPool(PHP_WORKERS_COUNT);
 worker.start();
+
+/**
+ * Multi-Threaded Archive Engine (`node:worker_threads`) tuned for 8C/32GB servers.
+ * Fans out .txt parsing and 100k+ row matching across OS threads while keeping parsed tuples warm in 32GB RAM.
+ */
+class ArchiveWorkerThreadPool {
+    constructor(threadCount) {
+        this.size = threadCount;
+        this.threads = [];
+        this.seq = 0;
+        this.rr = 0;
+        this.shuttingDown = false;
+    }
+
+    start() {
+        if (!fs.existsSync(ARCHIVE_WORKER_PATH)) return;
+        for (let i = 0; i < this.size; i++) {
+            this._spawnSlot(i);
+        }
+    }
+
+    _spawnSlot(slotIdx) {
+        if (this.shuttingDown) return;
+        const w = new Worker(ARCHIVE_WORKER_PATH);
+        const slot = {
+            slotIdx,
+            worker: w,
+            inFlight: 0,
+            pending: new Map(),
+        };
+
+        w.on('message', (msg) => {
+            if (!msg || msg.id === undefined) return;
+            const entry = slot.pending.get(msg.id);
+            if (!entry) return;
+            slot.pending.delete(msg.id);
+            slot.inFlight = Math.max(0, slot.inFlight - 1);
+            clearTimeout(entry.timer);
+            if (msg.ok) {
+                entry.resolve(msg.data);
+            } else {
+                entry.reject(new Error(msg.error || 'Archive worker thread error'));
+            }
+        });
+
+        w.on('error', (err) => {
+            console.error(`[realtime.js][archive-thread-${slotIdx}]`, err.message);
+        });
+
+        w.on('exit', (code) => {
+            for (const [, entry] of slot.pending) {
+                clearTimeout(entry.timer);
+                entry.reject(new Error(`Archive thread #${slotIdx} exited (${code})`));
+            }
+            slot.pending.clear();
+            slot.inFlight = 0;
+            if (!this.shuttingDown) {
+                setTimeout(() => this._spawnSlot(slotIdx), 400);
+            }
+        });
+
+        this.threads[slotIdx] = slot;
+    }
+
+    run(op, payload, timeoutMs = 25000) {
+        if (this.threads.length === 0) {
+            return Promise.reject(new Error('Archive worker threads unavailable'));
+        }
+
+        let best = this.threads[this.rr % this.threads.length];
+        this.rr = (this.rr + 1) % this.threads.length;
+        for (const slot of this.threads) {
+            if (slot && slot.inFlight < best.inFlight) {
+                best = slot;
+                if (slot.inFlight === 0) break;
+            }
+        }
+
+        return new Promise((resolve, reject) => {
+            const id = ++this.seq;
+            best.inFlight++;
+            const timer = setTimeout(() => {
+                if (best.pending.has(id)) {
+                    best.pending.delete(id);
+                    best.inFlight = Math.max(0, best.inFlight - 1);
+                    reject(new Error(`Archive thread op '${op}' timed out`));
+                }
+            }, timeoutMs);
+
+            best.pending.set(id, { resolve, reject, timer });
+            best.worker.postMessage({ id, op, payload });
+        });
+    }
+
+    async shutdown() {
+        this.shuttingDown = true;
+        await Promise.allSettled(this.threads.map((s) => s?.worker?.terminate()));
+    }
+}
+
+const archiveThreads = new ArchiveWorkerThreadPool(ARCHIVE_THREADS_COUNT);
+archiveThreads.start();
+
+/**
+ * 32GB RAM Hot Archive Store:
+ *   archiveTupleRamCache: Map<filename, { mtime, size_bytes, row_count, username, country_code, captured_ts, tuples }>
+ *   archiveLookupCache:   { ts, tracker, gacha }
+ */
+const archiveTupleRamCache = new Map();
+let archiveLookupCache = { ts: 0, tracker: null, gacha: null };
+let archiveLookupPromise = null;
+
+function invalidateArchiveLookups() {
+    archiveLookupCache.ts = 0;
+}
+
+async function getFreshArchiveLookups() {
+    if (archiveLookupCache.tracker && Date.now() - archiveLookupCache.ts < 4000) {
+        return archiveLookupCache;
+    }
+    if (archiveLookupPromise) {
+        return archiveLookupPromise;
+    }
+    archiveLookupPromise = (async () => {
+        try {
+            const res = await worker.call('archive_lookups', {}, 10000);
+            if (res?.ok && res.data) {
+                archiveLookupCache = {
+                    ts: Date.now(),
+                    tracker: res.data.tracker || { map: {}, min_len: 3, max_len: 0 },
+                    gacha: res.data.gacha || {},
+                };
+            }
+        } catch {
+            // Retain last warm lookup if worker is recycling
+        } finally {
+            archiveLookupPromise = null;
+        }
+        return archiveLookupCache;
+    })();
+    return archiveLookupPromise;
+}
+
+function formatEpochInTz(epochSec, tz) {
+    const safeMs = Math.max(0, Number(epochSec) || Math.floor(Date.now() / 1000)) * 1000;
+    try {
+        const parts = new Intl.DateTimeFormat('en-CA', {
+            timeZone: tz || 'Asia/Jakarta',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false,
+        }).formatToParts(new Date(safeMs));
+        const m = {};
+        for (const p of parts) m[p.type] = p.value;
+        const hr = m.hour === '24' ? '00' : m.hour;
+        const dateStr = `${m.year}-${m.month}-${m.day}`;
+        return {
+            captured_date: dateStr,
+            captured_at: `${dateStr} ${hr}:${m.minute}:${m.second}`,
+        };
+    } catch {
+        const iso = new Date(safeMs).toISOString();
+        return {
+            captured_date: iso.slice(0, 10),
+            captured_at: iso.slice(0, 19).replace('T', ' '),
+        };
+    }
+}
+
+function parseFilenameArchiveMeta(filename, mtimeSec, sizeBytes) {
+    let username = '-';
+    let country_code = '-';
+    let captured_ts = mtimeSec;
+
+    const m = /^v3rnet_extract_(.+)_(\d{8})_(\d{6})_(\d+)\.txt$/.exec(filename);
+    if (m) {
+        username = m[1];
+        country_code = m[4];
+        const y = Number(m[2].slice(0, 4));
+        const mo = Number(m[2].slice(4, 6)) - 1;
+        const d = Number(m[2].slice(6, 8));
+        const h = Number(m[3].slice(0, 2));
+        const mi = Number(m[3].slice(2, 4));
+        const s = Number(m[3].slice(4, 6));
+        const parsedMs = Date.UTC(y, mo, d, h, mi, s);
+        if (!Number.isNaN(parsedMs)) {
+            captured_ts = Math.floor(parsedMs / 1000);
+        }
+    } else {
+        const m2 = /^v3rnet_extract_([^_]+)_/.exec(filename);
+        if (m2) username = m2[1];
+    }
+
+    return {
+        filename,
+        username,
+        country_code,
+        captured_ts,
+        mtime: mtimeSec,
+        size_bytes: sizeBytes,
+    };
+}
+
+/**
+ * Scans storage/app/extractor_archives/*.txt asynchronously and parses any uncached/modified files
+ * in parallel across all worker threads (`ARCHIVE_THREADS_COUNT`).
+ */
+async function syncArchiveFilesIntoRam(displayTz) {
+    if (!fs.existsSync(ARCHIVE_DIR)) {
+        return [];
+    }
+
+    let phpMetaIndex = {};
+    const indexPath = path.join(ARCHIVE_DIR, '.meta_index_v2.json');
+    if (fs.existsSync(indexPath)) {
+        try {
+            const rawIdx = await fsp.readFile(indexPath, 'utf8');
+            const parsed = JSON.parse(rawIdx);
+            if (parsed && typeof parsed === 'object') {
+                phpMetaIndex = parsed;
+            }
+        } catch {}
+    }
+
+    const entries = await fsp.readdir(ARCHIVE_DIR, { withFileTypes: true });
+    const txtNames = entries
+        .filter((e) => e.isFile() && /^[a-zA-Z0-9._-]+\.txt$/.test(e.name))
+        .map((e) => e.name);
+
+    const seenSet = new Set(txtNames);
+    for (const cachedKey of archiveTupleRamCache.keys()) {
+        if (!seenSet.has(cachedKey)) {
+            archiveTupleRamCache.delete(cachedKey);
+        }
+    }
+
+    const statsList = await Promise.all(
+        txtNames.map(async (filename) => {
+            const fullPath = path.join(ARCHIVE_DIR, filename);
+            try {
+                const st = await fsp.stat(fullPath);
+                return {
+                    filename,
+                    fullPath,
+                    mtime: Math.floor(st.mtimeMs / 1000),
+                    size_bytes: st.size,
+                };
+            } catch {
+                return null;
+            }
+        })
+    );
+
+    const validStats = statsList.filter(Boolean);
+    const toParse = [];
+
+    for (const st of validStats) {
+        const cached = archiveTupleRamCache.get(st.filename);
+        if (!cached || cached.mtime !== st.mtime || cached.size_bytes !== st.size_bytes) {
+            toParse.push(st);
+        }
+    }
+
+    if (toParse.length > 0) {
+        // Fan out uncached files across all worker_threads concurrently!
+        const chunkCount = Math.min(ARCHIVE_THREADS_COUNT, toParse.length);
+        const buckets = Array.from({ length: chunkCount }, () => []);
+        toParse.forEach((item, idx) => {
+            buckets[idx % chunkCount].push(item);
+        });
+
+        const threadResults = await Promise.all(
+            buckets.map((filesBatch) => archiveThreads.run('parse_files', { files: filesBatch }))
+        );
+
+        for (const batchOut of threadResults) {
+            if (!Array.isArray(batchOut)) continue;
+            for (const parsedFile of batchOut) {
+                const phpMeta = phpMetaIndex[parsedFile.filename];
+                const baseMeta = parseFilenameArchiveMeta(
+                    parsedFile.filename,
+                    parsedFile.mtime,
+                    parsedFile.size_bytes
+                );
+                archiveTupleRamCache.set(parsedFile.filename, {
+                    ...baseMeta,
+                    captured_ts: Number(phpMeta?.captured_ts ?? baseMeta.captured_ts),
+                    row_count: parsedFile.row_count,
+                    tuples: parsedFile.tuples,
+                });
+            }
+        }
+    }
+
+    const filesMeta = [];
+    for (const st of validStats) {
+        const entry = archiveTupleRamCache.get(st.filename);
+        if (!entry) continue;
+        const dt = formatEpochInTz(entry.captured_ts || entry.mtime, displayTz);
+        filesMeta.push({
+            filename: entry.filename,
+            username: entry.username,
+            country_code: entry.country_code,
+            captured_at: dt.captured_at,
+            captured_date: dt.captured_date,
+            captured_ts: entry.captured_ts,
+            mtime: entry.mtime,
+            size_bytes: entry.size_bytes,
+            row_count: entry.row_count,
+            tuples: entry.tuples,
+        });
+    }
+
+    filesMeta.sort((a, b) => (b.captured_ts || b.mtime) - (a.captured_ts || a.mtime));
+    return filesMeta;
+}
 
 /**
  * Active SSE Clients Registry
@@ -287,6 +703,7 @@ const navRamStore = {
     siteLinks: null,
     trackerByTz: new Map(),
     analyticsByTz: new Map(),
+    successByTz: new Map(),
     monitoringByTz: new Map(),
     archivesByTz: new Map(),
     usersAdmin: null,
@@ -401,6 +818,13 @@ function assembleUserNavSnapshot(user, tz) {
                 props: { initialAnalytics: ana, initialSearch: '' },
             };
         }
+        const succ = navRamStore.successByTz.get(tz);
+        if (succ) {
+            pages['prefix-success'] = {
+                component: 'PrefixTracker/SuccessList',
+                props: { initialSuccess: succ },
+            };
+        }
         const arch = navRamStore.archivesByTz.get(tz);
         if (arch) {
             pages['extractor-archives'] = {
@@ -488,7 +912,6 @@ async function pushMonitoringChannel(forceAll = false) {
                 navRamStore.monitoringByTz.set(c.params.tz, snap);
             }
 
-            // Hash meaningful fields (exclude now_local clock so we push immediately on real changes, and every ~8s for clock)
             const coreHash = sha1Json({
                 s: snap.summary,
                 u: snap.users,
@@ -503,7 +926,7 @@ async function pushMonitoringChannel(forceAll = false) {
                 sendSse(c.res, 'monitoring', snap);
             }
         }
-    } catch (err) {
+    } catch {
         // Keep silent during worker warm-up
     } finally {
         monitoringBusy = false;
@@ -733,6 +1156,51 @@ async function pushPrefixAnalyticsChannel(forceAll = false) {
     }
 }
 
+let successPrefixBusy = false;
+async function pushPrefixSuccessChannel(forceAll = false) {
+    const subs = getClientsByChannel('prefix_success');
+    if (subs.length === 0 || successPrefixBusy) return;
+    successPrefixBusy = true;
+
+    try {
+        const specsMap = new Map();
+        for (const c of subs) {
+            const key = c.params.tz;
+            if (!specsMap.has(key)) {
+                specsMap.set(key, { key, tz: c.params.tz });
+            }
+        }
+
+        const res = await worker.call('prefix_success', {
+            sync: getClientsByChannel('otps').length === 0,
+            specs: Array.from(specsMap.values()),
+        });
+        if (!res?.ok || !res.data) return;
+
+        for (const c of subs) {
+            const snap = res.data[c.params.tz];
+            if (!snap) continue;
+            navRamStore.successByTz.set(c.params.tz, snap);
+
+            const coreHash = sha1Json({
+                tot: snap.total_count,
+                firstId: snap.items?.[0]?.id,
+                cnt: snap.items?.length,
+            });
+
+            if (forceAll || !c.sentInitial || c.lastHash !== coreHash || Date.now() - c.lastSentAt >= 6000) {
+                c.lastHash = coreHash;
+                c.lastSentAt = Date.now();
+                c.sentInitial = true;
+                sendSse(c.res, 'prefix_success', snap);
+            }
+        }
+    } catch {
+    } finally {
+        successPrefixBusy = false;
+    }
+}
+
 let navBusy = false;
 let navPendingRerun = false;
 async function refreshNavRamAndPush({
@@ -791,6 +1259,11 @@ async function refreshNavRamAndPush({
                 if (d.analytics_by_tz) {
                     for (const [z, v] of Object.entries(d.analytics_by_tz)) {
                         navRamStore.analyticsByTz.set(z, v);
+                    }
+                }
+                if (d.success_by_tz) {
+                    for (const [z, v] of Object.entries(d.success_by_tz)) {
+                        navRamStore.successByTz.set(z, v);
                     }
                 }
                 if (d.monitoring_by_tz) {
@@ -903,10 +1376,11 @@ function scheduleNavPush(opts = {}, delayMs = 80) {
 }
 
 // --- Background Push Loops (active only for subscribed channels) ---
-setInterval(() => pushOtpsChannel(null, false), 2200);
+setInterval(() => pushOtpsChannel(null, false), 1500);
 setInterval(() => pushConsoleChannel(false), 3000);
 setInterval(() => pushPrefixTrackerChannel(false), 3500);
 setInterval(() => pushPrefixAnalyticsChannel(false), 4500);
+setInterval(() => pushPrefixSuccessChannel(false), 3800);
 setInterval(() => pushMonitoringChannel(false), 6000);
 setInterval(() => refreshNavRamAndPush({ scopes: ['all'], refreshUsers: true }), 9000);
 
@@ -942,6 +1416,7 @@ const VALID_CHANNELS = new Set([
     'otps',
     'prefix_tracker',
     'prefix_analytics',
+    'prefix_success',
     'console',
 ]);
 
@@ -981,9 +1456,13 @@ const server = http.createServer((req, res) => {
         res.end(
             JSON.stringify({
                 ok: true,
-                engine: 'v3rnet-realtime-node',
+                engine: 'v3rnet-realtime-node-multithread',
                 uptime_sec: Math.floor(process.uptime()),
                 worker_ready: worker.ready,
+                php_workers: PHP_WORKERS_COUNT,
+                php_workers_ready: worker.readyCount,
+                archive_threads: ARCHIVE_THREADS_COUNT,
+                archive_cached_files: archiveTupleRamCache.size,
                 connected_clients: clients.size,
                 channels: counts,
             })
@@ -1021,22 +1500,183 @@ const server = http.createServer((req, res) => {
                     scheduleInstantMonitoringPush();
                     scheduleNavPush({ scopes: ['monitoring'], refreshUsers: false }, 220);
                 } else if (topic === 'otps') {
+                    invalidateArchiveLookups();
                     const uid = typeof body?.payload?.uid === 'number' ? body.payload.uid : null;
-                    setTimeout(() => pushOtpsChannel(uid, true), 30);
-                    scheduleNavPush({ scopes: ['base'], targetUid: uid, refreshUsers: true }, 90);
+                    setTimeout(() => {
+                        pushOtpsChannel(uid, true);
+                        pushPrefixSuccessChannel(true);
+                    }, 10);
+                    scheduleNavPush({ scopes: ['base', 'tracker'], targetUid: uid, refreshUsers: true }, 75);
+                } else if (topic === 'prefix_success') {
+                    invalidateArchiveLookups();
+                    setTimeout(() => pushPrefixSuccessChannel(true), 15);
+                    scheduleNavPush({ scopes: ['tracker'], refreshUsers: false }, 100);
                 } else if (topic === 'prefix_tracker') {
+                    invalidateArchiveLookups();
                     setTimeout(() => {
                         pushPrefixTrackerChannel(true);
                         pushPrefixAnalyticsChannel(true);
-                    }, 30);
+                    }, 20);
                     scheduleNavPush({ scopes: ['tracker'], refreshUsers: false }, 120);
                 } else if (topic === 'nav_refresh') {
+                    invalidateArchiveLookups();
                     const scope = String(body?.payload?.scope || 'all');
                     const uid = typeof body?.payload?.uid === 'number' ? body.payload.uid : null;
                     scheduleNavPush({ scopes: [scope], targetUid: uid, refreshUsers: true }, 45);
                 }
             } catch {}
         });
+        return;
+    }
+
+    // 2a. Multi-Threaded Admin Archive View Endpoint (/archive-view or /v3rnet/realtime/archive-view)
+    if (req.method === 'GET' && cleanPath === '/archive-view') {
+        const token = parsedUrl.searchParams.get('token') || '';
+        const user = verifyRealtimeToken(token);
+        if (!user) {
+            res.writeHead(401, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: 'Unauthorized token' }));
+            return;
+        }
+        if (!user.adm) {
+            res.writeHead(403, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: 'Admin role required' }));
+            return;
+        }
+
+        const displayTz = (parsedUrl.searchParams.get('tz') || user.tz || 'Asia/Jakarta').trim();
+        const fileQuery = (parsedUrl.searchParams.get('file') || '').trim();
+        const isAllLatest = fileQuery === '__ALL_LATEST__';
+        let dateFrom = (parsedUrl.searchParams.get('date_from') || '').trim();
+        let dateTo = (parsedUrl.searchParams.get('date_to') || '').trim();
+        const folderUser = (parsedUrl.searchParams.get('folder_user') || '').trim();
+
+        if (dateFrom && !/^\d{4}-\d{2}-\d{2}$/.test(dateFrom)) dateFrom = '';
+        if (dateTo && !/^\d{4}-\d{2}-\d{2}$/.test(dateTo)) dateTo = '';
+
+        const acceptEncoding = String(req.headers['accept-encoding'] || '');
+        const wantsGzip = /\bgzip\b/i.test(acceptEncoding);
+
+        (async () => {
+            try {
+                const [allFiles, lookups] = await Promise.all([
+                    syncArchiveFilesIntoRam(displayTz),
+                    getFreshArchiveLookups(),
+                ]);
+
+                let sourcesWithTuples = [];
+                let meta = null;
+
+                if (isAllLatest) {
+                    const matchingFiles = allFiles.filter((f) => {
+                        const fDate = f.captured_date || f.captured_at.slice(0, 10);
+                        if (dateFrom && fDate < dateFrom) return false;
+                        if (dateTo && fDate > dateTo) return false;
+                        if (folderUser && folderUser !== 'ALL' && f.username !== folderUser) return false;
+                        return true;
+                    });
+
+                    let totalSize = 0;
+                    for (const f of matchingFiles) {
+                        totalSize += Number(f.size_bytes || 0);
+                        sourcesWithTuples.push({
+                            filename: f.filename,
+                            username: f.username,
+                            captured_at: f.captured_at,
+                            tuples: f.tuples,
+                        });
+                    }
+
+                    let dateRangeLabel = '';
+                    if (dateFrom && dateTo) {
+                        dateRangeLabel = dateFrom === dateTo ? ` • ${dateFrom}` : ` • ${dateFrom} s/d ${dateTo}`;
+                    } else if (dateFrom) {
+                        dateRangeLabel = ` • >= ${dateFrom}`;
+                    } else if (dateTo) {
+                        dateRangeLabel = ` • <= ${dateTo}`;
+                    }
+
+                    const userScope = folderUser && folderUser !== 'ALL' ? folderUser : 'SEMUA USER';
+                    const nowFmt = formatEpochInTz(Math.floor(Date.now() / 1000), displayTz);
+                    meta = {
+                        filename: '__ALL_LATEST__',
+                        username: `${userScope} (${matchingFiles.length} file${dateRangeLabel})`,
+                        country_code: 'ALL',
+                        captured_at: matchingFiles[0]?.captured_at || nowFmt.captured_at,
+                        captured_date: matchingFiles[0]?.captured_date || nowFmt.captured_date,
+                        mtime: matchingFiles[0]?.mtime || Math.floor(Date.now() / 1000),
+                        size_bytes: totalSize,
+                        row_count: 0,
+                        merged_files_count: matchingFiles.length,
+                        raw_rows_scanned: 0,
+                    };
+                } else {
+                    const cleanName = path.basename(fileQuery);
+                    if (!cleanName || !/^[a-zA-Z0-9._-]+\.txt$/.test(cleanName)) {
+                        res.writeHead(404, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({ ok: false, message: 'File arsip tidak ditemukan.' }));
+                        return;
+                    }
+                    const found = allFiles.find((f) => f.filename === cleanName);
+                    if (!found) {
+                        res.writeHead(404, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({ ok: false, message: 'File arsip tidak ditemukan.' }));
+                        return;
+                    }
+                    meta = {
+                        filename: found.filename,
+                        username: found.username,
+                        country_code: found.country_code,
+                        captured_at: found.captured_at,
+                        captured_date: found.captured_date,
+                        captured_ts: found.captured_ts,
+                        mtime: found.mtime,
+                        size_bytes: found.size_bytes,
+                        row_count: found.row_count,
+                    };
+                    sourcesWithTuples = [
+                        {
+                            filename: found.filename,
+                            username: found.username,
+                            captured_at: found.captured_at,
+                            tuples: found.tuples,
+                        },
+                    ];
+                }
+
+                const assembled = await archiveThreads.run('assemble_view', {
+                    sourcesWithTuples,
+                    meta,
+                    isAllLatest,
+                    trackerLookup: lookups?.tracker || { map: {}, min_len: 3, max_len: 0 },
+                    gachaLookup: lookups?.gacha || {},
+                    wantsGzip,
+                });
+
+                if (assembled.gzipped && assembled.buffer) {
+                    res.writeHead(200, {
+                        'Content-Type': 'application/json; charset=utf-8',
+                        'Content-Encoding': 'gzip',
+                        'Cache-Control': 'no-store',
+                    });
+                    res.end(Buffer.from(assembled.buffer));
+                } else {
+                    res.writeHead(200, {
+                        'Content-Type': 'application/json; charset=utf-8',
+                        'Cache-Control': 'no-store',
+                    });
+                    res.end(assembled.jsonString);
+                }
+            } catch (err) {
+                res.writeHead(500, { 'Content-Type': 'application/json' });
+                res.end(
+                    JSON.stringify({
+                        ok: false,
+                        error: err instanceof Error ? err.message : 'Archive thread engine error',
+                    })
+                );
+            }
+        })();
         return;
     }
 
@@ -1088,7 +1728,7 @@ const server = http.createServer((req, res) => {
                         ts: Date.now(),
                     })
                 );
-            } catch (err) {
+            } catch {
                 res.writeHead(500, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify({ ok: false, error: 'Node nav error' }));
             }
@@ -1115,7 +1755,12 @@ const server = http.createServer((req, res) => {
         }
 
         // Enforce strict RBAC per channel
-        if ((channel === 'monitoring' || channel === 'prefix_analytics') && !user.adm) {
+        if (
+            (channel === 'monitoring' ||
+                channel === 'prefix_analytics' ||
+                channel === 'prefix_success') &&
+            !user.adm
+        ) {
             res.writeHead(403, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ ok: false, error: 'Admin role required' }));
             return;
@@ -1172,7 +1817,6 @@ const server = http.createServer((req, res) => {
         setTimeout(() => {
             if (!clients.has(clientId)) return;
             if (channel === 'nav') {
-                // If RAM already has warm snapshot INCLUDING this user's isolated otps, push 0ms immediately!
                 const uKey = `${user.uid}|${params.tz}`;
                 const warm = assembleUserNavSnapshot(user, params.tz);
                 if (navRamStore.perUser.has(uKey) && Object.keys(warm.pages).length >= 7) {
@@ -1191,6 +1835,7 @@ const server = http.createServer((req, res) => {
             else if (channel === 'console') pushConsoleChannel(false);
             else if (channel === 'prefix_tracker') pushPrefixTrackerChannel(false);
             else if (channel === 'prefix_analytics') pushPrefixAnalyticsChannel(false);
+            else if (channel === 'prefix_success') pushPrefixSuccessChannel(false);
         }, 15);
 
         const cleanup = () => {
@@ -1206,7 +1851,9 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-    console.log(`[realtime.js] V3RNET Real-Time SSE Server listening on http://${HOST}:${PORT}`);
+    console.log(
+        `[realtime.js] V3RNET Real-Time SSE & Multi-Thread Engine listening on http://${HOST}:${PORT} (${PHP_WORKERS_COUNT} PHP workers, ${ARCHIVE_THREADS_COUNT} archive threads)`
+    );
 });
 
 function gracefulExit() {
@@ -1218,6 +1865,7 @@ function gracefulExit() {
     }
     clients.clear();
     worker.shutdown();
+    archiveThreads.shutdown().catch(() => {});
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 1500).unref();
 }

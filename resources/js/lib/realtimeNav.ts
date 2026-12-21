@@ -88,6 +88,7 @@ export function warmupPageChunksForRole(isAdmin: boolean, role: string): void {
     if (isAdmin) {
         targets.push(
             'PrefixTracker/Analytics',
+            'PrefixTracker/SuccessList',
             'Extractor/Archives',
             'Admin/Monitoring',
             'Users/Index',
@@ -169,6 +170,12 @@ export function syncRealtimeChannelToNavStore(channel: string, payload: any): vo
         liveNavPages.set('prefix-analytics', {
             component: 'PrefixTracker/Analytics',
             props: { initialAnalytics: payload, initialSearch: '' },
+            updatedAt: now,
+        });
+    } else if (channel === 'prefix_success' && Array.isArray(payload.items)) {
+        liveNavPages.set('prefix-success', {
+            component: 'PrefixTracker/SuccessList',
+            props: { initialSuccess: payload },
             updatedAt: now,
         });
     } else if (channel === 'monitoring' && payload.summary) {
@@ -253,6 +260,12 @@ export function seedNavStoreFromInertiaPage(page: any): void {
         liveNavPages.set('prefix-analytics', {
             component: 'PrefixTracker/Analytics',
             props: { initialAnalytics: p.initialAnalytics, initialSearch: '' },
+            updatedAt: now,
+        });
+    } else if (comp === 'PrefixTracker/SuccessList' && p.initialSuccess) {
+        liveNavPages.set('prefix-success', {
+            component: 'PrefixTracker/SuccessList',
+            props: { initialSuccess: p.initialSuccess },
             updatedAt: now,
         });
     } else if (comp === 'Extractor/Index') {
@@ -382,6 +395,9 @@ function resolveInstantRoute(url: URL, user: any): ResolvedInstantRoute | null {
                 },
             };
         }
+        case '/list-success-prefix':
+            if (!isAdmin) return null;
+            return { key: 'prefix-success', component: 'PrefixTracker/SuccessList', dynamicProps: {} };
         case '/extractor-archives':
             if (!isAdmin) return null;
             return { key: 'extractor-archives', component: 'Extractor/Archives', dynamicProps: {} };

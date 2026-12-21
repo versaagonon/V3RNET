@@ -62,6 +62,11 @@ class ZenexController extends Controller
 
     public function apiProvisionNumber(Request $request): JsonResponse
     {
+        $userId = (int) $request->user()->id;
+        if ($request->hasSession()) {
+            $request->session()->save();
+        }
+
         $rawRange = (string) $request->input('range', '');
         $normalizedRange = strtoupper(preg_replace('/[\s\-()]+/', '', trim($rawRange)) ?? '');
         $request->merge(['range' => $normalizedRange]);
@@ -75,14 +80,14 @@ class ZenexController extends Controller
         $cleanRange = ltrim($validated['range'], '+');
 
         $res = $this->zenex->provisionNumberForUser(
-            (int) $request->user()->id,
+            $userId,
             $cleanRange,
             (bool) ($validated['is_national'] ?? false),
             (bool) ($validated['remove_plus'] ?? false),
         );
 
         if (! empty($res['ok'])) {
-            RealtimeBridge::notify('otps', ['uid' => (int) $request->user()->id]);
+            RealtimeBridge::notify('otps', ['uid' => $userId]);
         }
 
         return response()->json($res, $res['ok'] ? 200 : ($res['status'] >= 400 ? $res['status'] : 400));
@@ -91,14 +96,19 @@ class ZenexController extends Controller
     public function apiFetchOtps(Request $request): JsonResponse
     {
         $user = $request->user();
+        $userId = (int) $user->id;
+        $isAdmin = (bool) $user->is_admin;
+        if ($request->hasSession()) {
+            $request->session()->save();
+        }
 
         return response()->json(
             $this->zenex->getUserQueueAndOtps(
-                (int) $user->id,
+                $userId,
                 false,
                 $request->query('date'),
                 $request->query('tz'),
-                (bool) $user->is_admin
+                $isAdmin
             )
         );
     }

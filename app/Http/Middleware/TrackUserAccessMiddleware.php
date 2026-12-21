@@ -15,8 +15,11 @@ class TrackUserAccessMiddleware
 
     public function handle(Request $request, Closure $next): Response
     {
-        $response = $next($request);
+        return $next($request);
+    }
 
+    public function terminate(Request $request, Response $response): void
+    {
         try {
             if ($request->user()) {
                 $this->monitor->recordRequest($request);
@@ -24,7 +27,5 @@ class TrackUserAccessMiddleware
         } catch (\Throwable) {
             // Never disrupt user traffic if telemetry write fails
         }
-
-        return $response;
     }
 }

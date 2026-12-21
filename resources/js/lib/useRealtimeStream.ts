@@ -7,6 +7,7 @@ export type RealtimeChannel =
     | 'otps'
     | 'prefix_tracker'
     | 'prefix_analytics'
+    | 'prefix_success'
     | 'console';
 
 export type RealtimeStatus = 'connecting' | 'live' | 'fallback';
