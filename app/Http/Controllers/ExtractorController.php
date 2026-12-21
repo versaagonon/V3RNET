@@ -123,6 +123,33 @@ class ExtractorController extends Controller
         ]);
     }
 
+    private function decodeScriptJson(string $rawOutput): ?array
+    {
+        $trimmed = trim($rawOutput);
+        if ($trimmed === '') {
+            return null;
+        }
+        $direct = json_decode($trimmed, true);
+        if (is_array($direct)) {
+            return $direct;
+        }
+
+        // Fallback: if Python/Telethon wrote any stray warning lines to stdout before the JSON result
+        $lines = preg_split('/\r\n|\r|\n/', $trimmed) ?: [];
+        for ($i = count($lines) - 1; $i >= 0; $i--) {
+            $line = trim($lines[$i]);
+            if ($line === '' || ($line[0] ?? '') !== '{') {
+                continue;
+            }
+            $decoded = json_decode($line, true);
+            if (is_array($decoded)) {
+                return $decoded;
+            }
+        }
+
+        return null;
+    }
+
     public function sendCode(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -154,22 +181,35 @@ class ExtractorController extends Controller
         $sessionDir = $this->sessionBaseDir() . DIRECTORY_SEPARATOR . $jobId;
         File::ensureDirectoryExists($sessionDir);
 
-        $result = Process::timeout(30)->run([
-            $this->pythonBin(),
-            $this->scriptPath(),
-            'send-code',
-            '--session-dir',
-            $sessionDir,
-            '--phone',
-            '+' . $digits,
-        ]);
+        try {
+            $result = Process::timeout(25)->run([
+                $this->pythonBin(),
+                $this->scriptPath(),
+                'send-code',
+                '--session-dir',
+                $sessionDir,
+                '--phone',
+                '+' . $digits,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('V3RNET Extractor sendCode exception/timeout', [
+                'user_id' => $userId,
+                'error' => $e->getMessage(),
+            ]);
+            $this->terminateAndDeleteSessionDir($sessionDir);
+            return response()->json([
+                'ok' => false,
+                'message' => 'Koneksi ke server Telegram timeout saat meminta OTP. Silakan coba kirim ulang.',
+            ], 504);
+        }
 
-        $json = json_decode(trim($result->output()), true);
+        $json = $this->decodeScriptJson($result->output());
         if (!is_array($json)) {
             Log::error('V3RNET Extractor sendCode failure', [
                 'user_id' => $userId,
                 'exit_code' => $result->exitCode(),
-                'stderr' => trim($result->errorOutput()),
+                'stdout' => mb_substr(trim($result->output()), 0, 500),
+                'stderr' => mb_substr(trim($result->errorOutput()), 0, 500),
             ]);
             $this->terminateAndDeleteSessionDir($sessionDir);
             return response()->json([
@@ -276,23 +316,35 @@ class ExtractorController extends Controller
             'step' => $currentStep,
         ], JSON_UNESCAPED_UNICODE);
 
-        $result = Process::timeout(30)
-            ->input($stdinPayload ?: '{}')
-            ->run([
-                $this->pythonBin(),
-                $this->scriptPath(),
-                'verify',
-                '--session-dir',
-                $sessionDir,
-                '--stdin-json',
+        try {
+            $result = Process::timeout(25)
+                ->input($stdinPayload ?: '{}')
+                ->run([
+                    $this->pythonBin(),
+                    $this->scriptPath(),
+                    'verify',
+                    '--session-dir',
+                    $sessionDir,
+                    '--stdin-json',
+                ]);
+        } catch (\Throwable $e) {
+            Log::error('V3RNET Extractor verify exception/timeout', [
+                'user_id' => $userId,
+                'error' => $e->getMessage(),
             ]);
+            return response()->json([
+                'ok' => false,
+                'message' => 'Koneksi ke server Telegram timeout saat verifikasi OTP. Silakan coba lagi.',
+            ], 504);
+        }
 
-        $json = json_decode(trim($result->output()), true);
+        $json = $this->decodeScriptJson($result->output());
         if (!is_array($json)) {
             Log::error('V3RNET Extractor verify failure', [
                 'user_id' => $userId,
                 'exit_code' => $result->exitCode(),
-                'stderr' => trim($result->errorOutput()),
+                'stdout' => mb_substr(trim($result->output()), 0, 500),
+                'stderr' => mb_substr(trim($result->errorOutput()), 0, 500),
             ]);
             return response()->json([
                 'ok' => false,

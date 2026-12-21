@@ -231,31 +231,54 @@ class WarmArtisanWorker {
         this.ready = false;
         this.needsRecycle = false;
 
-        const rl = readline.createInterface({ input: child.stdout, crlfDelay: Infinity });
-        rl.on('line', (line) => {
-            const idx = line.indexOf(FRAME_PREFIX);
-            if (idx === -1) return;
-            const jsonPart = line.slice(idx + FRAME_PREFIX.length);
-            try {
-                const msg = JSON.parse(jsonPart);
-                if (msg && msg.ready) {
-                    this.ready = true;
-                    console.log(
-                        `[realtime.js] Warm Laravel worker #${this.slotIndex} ready (PID ${msg.pid})`
-                    );
-                    return;
-                }
-                if (msg && msg.id !== undefined && this.pending.has(msg.id)) {
-                    const entry = this.pending.get(msg.id);
-                    this.pending.delete(msg.id);
-                    clearTimeout(entry.timer);
-                    if (msg.recycle) {
-                        this.needsRecycle = true;
+        // Absorb EPIPE errors when the worker exits while a write is in flight
+        child.stdin.on('error', (err) => {
+            if (err && err.code === 'EPIPE') return;
+            console.error(`[realtime.js][worker-${this.slotIndex}-stdin]`, err?.message || err);
+        });
+
+        // Strict LF (\n) frame buffering (avoids readline splitting on Unicode \u2028/\u2029 or huge JSON chunks)
+        let stdoutBuf = '';
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', (chunk) => {
+            stdoutBuf += chunk;
+            let nlIdx;
+            while ((nlIdx = stdoutBuf.indexOf('\n')) !== -1) {
+                const rawLine = stdoutBuf.slice(0, nlIdx);
+                stdoutBuf = stdoutBuf.slice(nlIdx + 1);
+                const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+                const idx = line.indexOf(FRAME_PREFIX);
+                if (idx === -1) continue;
+                const jsonPart = line.slice(idx + FRAME_PREFIX.length);
+                try {
+                    const msg = JSON.parse(jsonPart);
+                    if (msg && msg.ready) {
+                        this.ready = true;
+                        console.log(
+                            `[realtime.js] Warm Laravel worker #${this.slotIndex} ready (PID ${msg.pid})`
+                        );
+                        continue;
                     }
-                    entry.resolve(msg);
+                    if (msg && msg.id !== undefined && this.pending.has(msg.id)) {
+                        const entry = this.pending.get(msg.id);
+                        this.pending.delete(msg.id);
+                        clearTimeout(entry.timer);
+                        if (msg.recycle) {
+                            this.needsRecycle = true;
+                        }
+                        entry.resolve(msg);
+                    }
+                } catch (err) {
+                    console.error(
+                        `[realtime.js][worker-${this.slotIndex}] JSON parse error:`,
+                        err.message,
+                        `(len=${jsonPart.length})`
+                    );
                 }
-            } catch (err) {
-                console.error('[realtime.js] Worker JSON parse error:', err.message);
+            }
+            // Safety cap if runaway non-framed output grows beyond 32 MB
+            if (stdoutBuf.length > 32 * 1024 * 1024) {
+                stdoutBuf = '';
             }
         });
 
@@ -267,6 +290,7 @@ class WarmArtisanWorker {
         });
 
         child.on('exit', (code, signal) => {
+            stdoutBuf = '';
             this.proc = null;
             this.ready = false;
             for (const [, entry] of this.pending) {
@@ -298,7 +322,7 @@ class WarmArtisanWorker {
             if (this.shuttingDown) {
                 return reject(new Error('Shutting down'));
             }
-            if (!this.proc || !this.proc.stdin.writable) {
+            if (!this.proc || !this.proc.stdin || !this.proc.stdin.writable || this.proc.stdin.destroyed) {
                 this.start();
                 return reject(new Error('Worker starting'));
             }
@@ -316,15 +340,29 @@ class WarmArtisanWorker {
 
             this.pending.set(id, { resolve, reject, timer });
             const line = JSON.stringify({ id, op, ...payload }) + '\n';
-            this.proc.stdin.write(line, 'utf8', (err) => {
-                if (err) {
-                    clearTimeout(timer);
-                    this.pending.delete(id);
-                    reject(err);
-                }
-            });
+            try {
+                this.proc.stdin.write(line, 'utf8', (err) => {
+                    if (err) {
+                        clearTimeout(timer);
+                        this.pending.delete(id);
+                        reject(err);
+                    }
+                });
+            } catch (err) {
+                clearTimeout(timer);
+                this.pending.delete(id);
+                reject(err);
+            }
         }).finally(() => {
-            if (this.needsRecycle && this.pending.size === 0 && this.proc && !this.shuttingDown) {
+            if (
+                this.needsRecycle &&
+                this.pending.size === 0 &&
+                this.proc &&
+                this.proc.stdin &&
+                this.proc.stdin.writable &&
+                !this.proc.stdin.destroyed &&
+                !this.shuttingDown
+            ) {
                 this.needsRecycle = false;
                 try {
                     this.proc.stdin.write(JSON.stringify({ id: 0, op: 'shutdown' }) + '\n');

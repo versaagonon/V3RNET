@@ -105,6 +105,29 @@ def should_stop(session_dir: Path) -> bool:
     return (not session_dir.exists()) or (session_dir / "stop.flag").exists()
 
 
+async def _safe_disconnect(client: TelegramClient, timeout: float = 3.0) -> None:
+    try:
+        if client.is_connected():
+            await asyncio.wait_for(client.disconnect(), timeout=timeout)
+    except Exception:
+        pass
+
+
+def _make_oneshot_client(session_file: Path) -> TelegramClient:
+    """Fast, non-hanging Telethon client for one-shot CLI steps (send-code / verify)."""
+    return TelegramClient(
+        str(session_file),
+        DEFAULT_API_ID,
+        DEFAULT_API_HASH,
+        timeout=12,
+        request_retries=2,
+        connection_retries=2,
+        retry_delay=1,
+        auto_reconnect=False,
+        receive_updates=False,
+    )
+
+
 async def cmd_send_code(session_dir: Path, phone: str) -> dict:
     session_dir.mkdir(parents=True, exist_ok=True)
     clean_phone = normalize_phone(phone)
@@ -112,9 +135,9 @@ async def cmd_send_code(session_dir: Path, phone: str) -> dict:
         return {"ok": False, "status": "error", "message": "Nomor HP tidak valid."}
 
     session_file = session_dir / "telegram.session"
-    client = TelegramClient(str(session_file), DEFAULT_API_ID, DEFAULT_API_HASH, timeout=15)
+    client = _make_oneshot_client(session_file)
     try:
-        await client.connect()
+        await asyncio.wait_for(client.connect(), timeout=14)
         if await client.is_user_authorized():
             me = await client.get_me()
             return {
@@ -129,7 +152,7 @@ async def cmd_send_code(session_dir: Path, phone: str) -> dict:
                 "message": "Sesi sudah aktif, langsung memulai scrape.",
             }
 
-        sent = await client.send_code_request(clean_phone)
+        sent = await asyncio.wait_for(client.send_code_request(clean_phone), timeout=16)
         return {
             "ok": True,
             "status": "otp_required",
@@ -137,6 +160,8 @@ async def cmd_send_code(session_dir: Path, phone: str) -> dict:
             "phone_code_hash": sent.phone_code_hash,
             "message": f"Kode OTP dikirim ke {clean_phone}.",
         }
+    except asyncio.TimeoutError:
+        return {"ok": False, "status": "error", "message": "Koneksi ke server Telegram timeout. Coba kirim ulang OTP."}
     except PhoneNumberInvalidError:
         return {"ok": False, "status": "error", "message": "Nomor HP Telegram tidak valid."}
     except FloodWaitError as exc:
@@ -144,7 +169,7 @@ async def cmd_send_code(session_dir: Path, phone: str) -> dict:
     except Exception as exc:
         return {"ok": False, "status": "error", "message": f"Gagal mengirim OTP: {exc}"}
     finally:
-        await client.disconnect()
+        await _safe_disconnect(client)
 
 
 async def cmd_verify(
@@ -157,9 +182,9 @@ async def cmd_verify(
 ) -> dict:
     clean_phone = normalize_phone(phone)
     session_file = session_dir / "telegram.session"
-    client = TelegramClient(str(session_file), DEFAULT_API_ID, DEFAULT_API_HASH, timeout=15)
+    client = _make_oneshot_client(session_file)
     try:
-        await client.connect()
+        await asyncio.wait_for(client.connect(), timeout=14)
         if not await client.is_user_authorized():
             if step == "password" or (password and not code):
                 if not password:
@@ -168,17 +193,20 @@ async def cmd_verify(
                         "status": "password_required",
                         "message": "Masukkan password 2FA Telegram.",
                     }
-                await client.sign_in(password=password)
+                await asyncio.wait_for(client.sign_in(password=password), timeout=16)
             else:
                 try:
-                    await client.sign_in(
-                        phone=clean_phone,
-                        code=code.strip(),
-                        phone_code_hash=phone_code_hash.strip(),
+                    await asyncio.wait_for(
+                        client.sign_in(
+                            phone=clean_phone,
+                            code=code.strip(),
+                            phone_code_hash=phone_code_hash.strip(),
+                        ),
+                        timeout=16,
                     )
                 except SessionPasswordNeededError:
                     if password:
-                        await client.sign_in(password=password)
+                        await asyncio.wait_for(client.sign_in(password=password), timeout=16)
                     else:
                         return {
                             "ok": False,
@@ -197,6 +225,8 @@ async def cmd_verify(
             },
             "message": "Login berhasil! Memulai proses scrape...",
         }
+    except asyncio.TimeoutError:
+        return {"ok": False, "status": "error", "message": "Koneksi ke server Telegram timeout saat verifikasi. Coba lagi."}
     except PhoneCodeInvalidError:
         return {"ok": False, "status": "error", "message": "Kode OTP salah."}
     except PhoneCodeExpiredError:
@@ -214,7 +244,7 @@ async def cmd_verify(
     except Exception as exc:
         return {"ok": False, "status": "error", "message": f"Gagal verifikasi: {exc}"}
     finally:
-        await client.disconnect()
+        await _safe_disconnect(client)
 
 
 _COUNTRY_CODES_3 = frozenset({
@@ -717,7 +747,7 @@ def main() -> None:
 
     if args.cmd == "send-code":
         res = asyncio.run(cmd_send_code(session_dir, args.phone))
-        print(json.dumps(res, ensure_ascii=False))
+        print(json.dumps(res, ensure_ascii=False), flush=True)
     elif args.cmd == "verify":
         phone = args.phone
         code = args.code
@@ -743,7 +773,7 @@ def main() -> None:
                 step=step,
             )
         )
-        print(json.dumps(res, ensure_ascii=False))
+        print(json.dumps(res, ensure_ascii=False), flush=True)
     elif args.cmd == "scrape":
         asyncio.run(cmd_scrape(session_dir))
 

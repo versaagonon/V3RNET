@@ -269,9 +269,30 @@ class RealtimeWorkerCommand extends Command
                 $response['error'] = $e->getMessage();
             }
 
-            // Capture & discard any accidental output buffer so STDOUT stays strictly framed
-            fwrite($stdout, self::FRAME_PREFIX . json_encode($response, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n");
-            fflush($stdout);
+            // Capture & discard any accidental output buffer so STDOUT stays strictly framed.
+            // Escape Unicode separators (\u2028/\u2029) and write full payload reliably across pipe buffers.
+            $encoded = json_encode($response, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+            if ($encoded === false) {
+                $encoded = json_encode([
+                    'id' => $response['id'] ?? 0,
+                    'ok' => false,
+                    'error' => 'JSON encode failed: ' . json_last_error_msg(),
+                    'data' => null,
+                    'recycle' => true,
+                ], JSON_UNESCAPED_SLASHES) ?: '{"id":0,"ok":false,"error":"JSON encode error","data":null}';
+            }
+
+            $frame = self::FRAME_PREFIX . $encoded . "\n";
+            $totalLen = strlen($frame);
+            $written = 0;
+            while ($written < $totalLen) {
+                $n = @fwrite($stdout, $written === 0 ? $frame : substr($frame, $written));
+                if ($n === false || $n === 0) {
+                    break;
+                }
+                $written += $n;
+            }
+            @fflush($stdout);
         }
 
         return self::SUCCESS;

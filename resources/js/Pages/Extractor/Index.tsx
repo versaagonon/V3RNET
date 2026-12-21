@@ -237,9 +237,11 @@ export default function ExtractorIndex() {
         }
         setSubmitting(true);
         try {
-            const resp = await axios.post(route('v3rnet.api.extractor.send-code'), {
-                phone: phone.trim(),
-            });
+            const resp = await axios.post(
+                route('v3rnet.api.extractor.send-code'),
+                { phone: phone.trim() },
+                { timeout: 35000 }
+            );
             if (resp.data?.ok) {
                 const nextStep = resp.data.step === 'scraping' ? 'scraping' : 'otp';
                 setStep(nextStep);
@@ -251,7 +253,11 @@ export default function ExtractorIndex() {
                 setErrorMsg(resp.data?.message || t('Gagal mengirim kode OTP.', 'Failed to send OTP code.'));
             }
         } catch (err: any) {
-            setErrorMsg(err?.response?.data?.message || t('Terjadi kesalahan saat mengirim OTP.', 'Failed to send OTP.'));
+            setErrorMsg(
+                err?.code === 'ECONNABORTED'
+                    ? t('Permintaan OTP timeout. Silakan coba klik Kirim Kode OTP lagi.', 'OTP request timed out. Please try again.')
+                    : err?.response?.data?.message || t('Terjadi kesalahan saat mengirim OTP.', 'Failed to send OTP.')
+            );
         } finally {
             setSubmitting(false);
         }
@@ -271,10 +277,14 @@ export default function ExtractorIndex() {
         }
         setSubmitting(true);
         try {
-            const resp = await axios.post(route('v3rnet.api.extractor.verify'), {
-                code: step === 'password' ? '' : otpCode.trim(),
-                password: password2FA,
-            });
+            const resp = await axios.post(
+                route('v3rnet.api.extractor.verify'),
+                {
+                    code: step === 'password' ? '' : otpCode.trim(),
+                    password: password2FA,
+                },
+                { timeout: 35000 }
+            );
             if (resp.data?.ok) {
                 setStep('scraping');
                 lastRowNoRef.current = 0;
