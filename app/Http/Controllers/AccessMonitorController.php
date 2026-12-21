@@ -97,6 +97,9 @@ class AccessMonitorController extends Controller
                 \Illuminate\Support\Facades\DB::table('sessions')->where('user_id', $user->id)->delete();
             } catch (\Throwable) {
             }
+            RealtimeBridge::notify('user_revoked', ['uid' => (int) $user->id]);
+        } else {
+            RealtimeBridge::notify('user_unrevoked', ['uid' => (int) $user->id]);
         }
         RealtimeBridge::notify('monitoring', ['uid' => $user->id]);
         RealtimeBridge::notify('nav_refresh', ['scope' => 'users', 'uid' => (int) $user->id]);

@@ -18,14 +18,18 @@ class SiteSettings
 
     public static function normalizeCommunityUrl(?string $raw): string
     {
-        $val = trim((string) $raw);
+        $val = preg_replace('/[\x00-\x1F\x7F]+/', '', trim((string) $raw)) ?? '';
         if ($val === '') {
             return self::DEFAULT_COMMUNITY_URL;
         }
         if (preg_match('#^https?://#i', $val)) {
-            return $val;
+            return filter_var($val, FILTER_VALIDATE_URL) ? $val : self::DEFAULT_COMMUNITY_URL;
         }
-        $clean = ltrim($val, '@/');
+        if (str_contains($val, ':')) {
+            // Reject non-http schemes such as javascript:, data:, vbscript:
+            return self::DEFAULT_COMMUNITY_URL;
+        }
+        $clean = preg_replace('/[^a-zA-Z0-9_+.-]/', '', ltrim($val, '@/')) ?? '';
         return $clean !== '' ? 'https://t.me/' . $clean : self::DEFAULT_COMMUNITY_URL;
     }
 

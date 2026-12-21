@@ -1,9 +1,12 @@
 @php
     $forwardedProto = strtolower((string) request()->header('X-Forwarded-Proto', ''));
     $scheme = (request()->isSecure() || $forwardedProto === 'https') ? 'https' : request()->getScheme();
-    $host = request()->getHttpHost();
-    $origin = $host !== '' ? ($scheme . '://' . $host) : rtrim((string) config('app.url'), '/');
-    $currentUrl = $origin . request()->getRequestUri();
+    $rawHost = trim((string) request()->getHttpHost());
+    $safeHost = preg_match('/^[a-zA-Z0-9.-]+(?::\d{1,5})?$/', $rawHost) ? $rawHost : '';
+    $fallbackOrigin = rtrim((string) config('app.url', 'http://localhost'), '/');
+    $origin = $safeHost !== '' ? ($scheme . '://' . $safeHost) : $fallbackOrigin;
+    $safePath = '/' . ltrim((string) request()->getPathInfo(), '/');
+    $currentUrl = $origin . $safePath;
     $ogImage = $origin . '/images/og-thumbnail.jpg';
     $ogImagePng = $origin . '/images/og-thumbnail.png';
     $ogTitle = 'V3RNET — Jaringan Nomor Virtual & OTP Real-Time';

@@ -98,6 +98,13 @@ class ProfileController extends Controller
         if (! File::isDirectory($directory)) {
             File::makeDirectory($directory, 0755, true);
         }
+        $htaccessPath = $directory . DIRECTORY_SEPARATOR . '.htaccess';
+        if (! File::exists($htaccessPath)) {
+            @File::put(
+                $htaccessPath,
+                "Options -Indexes -ExecCGI\n<FilesMatch \"\\.(php|php[0-9]|phtml|phar|pl|py|cgi|sh|html|htm|svg|js)$\">\n    Require all denied\n</FilesMatch>\n"
+            );
+        }
 
         if ($user->avatar_path) {
             $oldRelative = ltrim((string) $user->avatar_path, '/');
@@ -109,8 +116,9 @@ class ProfileController extends Controller
             }
         }
 
-        $extension = strtolower($file->extension() ?: 'png');
-        $filename = sprintf('user_%d_%s.%s', $user->id, Str::random(12), $extension);
+        $rawExt = strtolower((string) ($file->extension() ?: $file->guessExtension() ?: 'png'));
+        $extension = in_array($rawExt, ['jpg', 'jpeg', 'png', 'webp'], true) ? $rawExt : 'png';
+        $filename = sprintf('user_%d_%s.%s', $user->id, Str::random(16), $extension);
         $file->move($directory, $filename);
 
         $user->avatar_path = 'avatars/' . $filename;

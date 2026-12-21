@@ -38,7 +38,7 @@
                 <td>{{ $session->last_active ?? 'NEVER' }}</td>
                 <td>
                     @if($session->status == 'qr' && $session->qr_data)
-                        <button onclick="showQR('{{ $session->qr_data }}', '{{ $session->session_id }}')" style="background-color: var(--accent-color);">SHOW QR</button>
+                        <button type="button" data-qr="{{ $session->qr_data }}" data-sid="{{ $session->session_id }}" onclick="showQR(this.dataset.qr, this.dataset.sid)" style="background-color: var(--accent-color);">SHOW QR</button>
                     @endif
                     <form action="/sessions/{{ $session->id }}" method="POST" style="display:inline;">
                         @csrf

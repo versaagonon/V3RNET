@@ -11,9 +11,226 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
+use Symfony\Component\HttpFoundation\IpUtils;
 
 class AccessMonitorService
 {
+    private const TRUSTED_PROXY_CIDRS = [
+        '127.0.0.1',
+        '::1',
+        '10.0.0.0/8',
+        '172.16.0.0/12',
+        '192.168.0.0/16',
+        // Official Cloudflare IPv4 & IPv6 edge CIDR blocks
+        '173.245.48.0/20',
+        '103.21.244.0/22',
+        '103.22.200.0/22',
+        '103.31.4.0/22',
+        '141.101.64.0/18',
+        '108.162.192.0/18',
+        '190.93.240.0/20',
+        '188.114.96.0/20',
+        '197.234.240.0/22',
+        '198.41.128.0/17',
+        '162.158.0.0/15',
+        '104.16.0.0/13',
+        '104.24.0.0/14',
+        '172.64.0.0/13',
+        '131.0.72.0/22',
+        '2400:cb00::/32',
+        '2606:4700::/32',
+        '2803:f800::/32',
+        '2405:b500::/32',
+        '2405:8100::/32',
+        '2a06:98c0::/29',
+        '2c0f:f248::/32',
+    ];
+
+    private function isTrustedProxyIp(string $ip): bool
+    {
+        if ($ip === '' || ! filter_var($ip, FILTER_VALIDATE_IP)) {
+            return false;
+        }
+        $envProxies = trim((string) env('TRUSTED_PROXIES', ''));
+        if ($envProxies === '*') {
+            return true;
+        }
+        $cidrs = $envProxies !== ''
+            ? array_values(array_filter(array_map('trim', explode(',', $envProxies))))
+            : self::TRUSTED_PROXY_CIDRS;
+
+        return IpUtils::checkIp($ip, $cidrs);
+    }
+
+    /**
+     * Parses compact client hardware & integrity header (`X-V3R-HW`).
+     *
+     * @return array{hw_id:?string, hw_summary:?string, screen:?string, tz:?string, webdriver:bool, framed:bool, client_host:?string}
+     */
+    private function parseClientHardwareHeader(string $rawHeader): array
+    {
+        $default = [
+            'hw_id' => null,
+            'hw_summary' => null,
+            'screen' => null,
+            'tz' => null,
+            'webdriver' => false,
+            'framed' => false,
+            'client_host' => null,
+        ];
+        $trimmed = trim($rawHeader);
+        if ($trimmed === '' || strlen($trimmed) > 600 || $trimmed[0] !== '{') {
+            return $default;
+        }
+        $decoded = json_decode($trimmed, true);
+        if (! is_array($decoded)) {
+            return $default;
+        }
+
+        $hwId = preg_replace('/[^a-f0-9]/i', '', (string) ($decoded['hw'] ?? '')) ?? '';
+        $hwId = strlen($hwId) >= 6 ? substr(strtolower($hwId), 0, 16) : null;
+
+        $screen = preg_replace('/[^0-9x.@]/i', '', (string) ($decoded['sc'] ?? '')) ?? '';
+        $screen = ($screen !== '' && $screen !== '0x0') ? substr($screen, 0, 24) : null;
+
+        $cores = max(0, min(256, (int) ($decoded['c'] ?? 0)));
+        $mem = max(0, min(512, (float) ($decoded['m'] ?? 0)));
+        $gpu = trim((string) (preg_replace('/[^a-zA-Z0-9 _\/-]/', '', (string) ($decoded['g'] ?? '')) ?? ''));
+        $gpu = $gpu !== '' ? substr($gpu, 0, 36) : null;
+
+        $tz = trim((string) (preg_replace('/[^a-zA-Z0-9_\/+-]/', '', (string) ($decoded['tz'] ?? '')) ?? ''));
+        $tz = $tz !== '' ? substr($tz, 0, 40) : null;
+
+        $clientHost = strtolower(trim((string) ($decoded['h'] ?? '')));
+        $clientHost = preg_match('/^[a-z0-9.-]+(?::\d{1,5})?$/', $clientHost) ? substr($clientHost, 0, 80) : null;
+
+        $parts = [];
+        if ($screen) {
+            $parts[] = $screen;
+        }
+        if ($cores > 0 || $mem > 0) {
+            $cm = $cores > 0 ? "{$cores}C" : '';
+            if ($mem > 0) {
+                $cm .= ($cm !== '' ? '/' : '') . "{$mem}GB";
+            }
+            $parts[] = $cm;
+        }
+        if ($gpu) {
+            $parts[] = $gpu;
+        }
+        if ($tz) {
+            $parts[] = $tz;
+        }
+
+        return [
+            'hw_id' => $hwId,
+            'hw_summary' => ! empty($parts) ? substr(implode(' • ', $parts), 0, 140) : null,
+            'screen' => $screen,
+            'tz' => $tz,
+            'webdriver' => ! empty($decoded['wd']),
+            'framed' => ! empty($decoded['fr']),
+            'client_host' => $clientHost,
+        ];
+    }
+
+    /**
+     * Detects Web Clones, Reverse-Proxy Phishing Mirrors, Cross-Origin API Hijacking, and Unauthorized Iframes.
+     *
+     * @return array{is_clone:bool, reason:?string, clone_domain:?string}
+     */
+    private function detectWebCloneSignals(
+        Request $request,
+        bool $isApiEndpoint,
+        string $origin,
+        string $referer,
+        string $secFetchSite,
+        string $secFetchDest,
+        array $hwInfo
+    ): array {
+        $allowedHosts = ['localhost', '127.0.0.1'];
+        $appUrlHost = strtolower((string) parse_url((string) config('app.url', ''), PHP_URL_HOST));
+        if ($appUrlHost !== '') {
+            $allowedHosts[] = $appUrlHost;
+            $allowedHosts[] = preg_replace('/^www\./', '', $appUrlHost) ?: $appUrlHost;
+            $allowedHosts[] = 'www.' . (preg_replace('/^www\./', '', $appUrlHost) ?: $appUrlHost);
+        }
+        $reqHost = strtolower(trim((string) $request->getHost()));
+        if ($reqHost !== '' && preg_match('/^[a-z0-9.-]+$/', $reqHost)) {
+            $allowedHosts[] = $reqHost;
+            $baseReq = preg_replace('/^www\./', '', $reqHost) ?: $reqHost;
+            $allowedHosts[] = $baseReq;
+            $allowedHosts[] = 'www.' . $baseReq;
+        }
+        $allowedHosts = array_values(array_unique(array_filter($allowedHosts)));
+
+        // 1) Unauthorized iframe / wrapper embedding
+        if (! empty($hwInfo['framed']) || in_array($secFetchDest, ['iframe', 'frame', 'embed', 'object'], true)) {
+            $refHost = strtolower((string) parse_url($referer, PHP_URL_HOST));
+            return [
+                'is_clone' => true,
+                'reason' => 'Website V3RNET dibungkus di dalam Iframe / Web Wrapper eksternal' . ($refHost ? " ({$refHost})" : ''),
+                'clone_domain' => $refHost ?: 'iframe-wrapper',
+            ];
+        }
+
+        // 2) Foreign Origin header on XHR/POST/API
+        if ($origin !== '' && strtolower($origin) !== 'null') {
+            $originHost = strtolower((string) parse_url($origin, PHP_URL_HOST));
+            if ($originHost !== '' && ! in_array($originHost, $allowedHosts, true)) {
+                return [
+                    'is_clone' => true,
+                    'reason' => "Request lintas-domain dari Web Clone / Domain Asing (Origin: {$originHost})",
+                    'clone_domain' => $originHost,
+                ];
+            }
+        }
+
+        // 3) Foreign Referer or Sec-Fetch-Site: cross-site on internal /v3rnet/api/* or non-GET mutations
+        $method = strtoupper($request->method());
+        if ($isApiEndpoint || ! in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)) {
+            if ($referer !== '') {
+                $refHost = strtolower((string) parse_url($referer, PHP_URL_HOST));
+                if ($refHost !== '' && ! in_array($refHost, $allowedHosts, true)) {
+                    return [
+                        'is_clone' => true,
+                        'reason' => "API / Aksi dipanggil dari halaman Web Clone / Mirror eksternal (Referer: {$refHost})",
+                        'clone_domain' => $refHost,
+                    ];
+                }
+            }
+            if ($isApiEndpoint && $secFetchSite === 'cross-site') {
+                return [
+                    'is_clone' => true,
+                    'reason' => 'Browser melaporkan pemanggilan API lintas-situs (Sec-Fetch-Site: cross-site / Clone Mirror)',
+                    'clone_domain' => 'cross-site-api',
+                ];
+            }
+        }
+
+        // 4) Reverse-Proxy Clone Domain (victim opened evil-clone.xyz which proxies HTML/JS to V3RNET)
+        if (! empty($hwInfo['client_host'])) {
+            $clientHostname = strtolower((string) preg_replace('/:\d+$/', '', $hwInfo['client_host']));
+            if ($clientHostname !== '' && ! in_array($clientHostname, $allowedHosts, true)) {
+                return [
+                    'is_clone' => true,
+                    'reason' => "Terdeteksi Reverse-Proxy Web Clone! Browser membuka domain '{$clientHostname}'",
+                    'clone_domain' => $clientHostname,
+                ];
+            }
+        }
+
+        // 5) Unauthorized Cloudflare Worker proxy mirror
+        $cfWorker = strtolower(trim((string) $request->header('CF-Worker', '')));
+        if ($cfWorker !== '' && ! in_array($cfWorker, $allowedHosts, true)) {
+            return [
+                'is_clone' => true,
+                'reason' => "Traffic diproksi melalui Cloudflare Worker pihak ketiga ({$cfWorker})",
+                'clone_domain' => $cfWorker,
+            ];
+        }
+
+        return ['is_clone' => false, 'reason' => null, 'clone_domain' => null];
+    }
     public function tablesReady(): bool
     {
         try {
@@ -37,7 +254,9 @@ class AccessMonitorService
         $xffRaw = trim((string) $request->header('X-Forwarded-For', ''));
         $viaRaw = trim((string) $request->header('Via', ''));
         $forwardedRaw = trim((string) $request->header('Forwarded', ''));
-        $fallbackIp = trim((string) $request->ip()) ?: '0.0.0.0';
+        $remoteAddr = trim((string) $request->server('REMOTE_ADDR', ''));
+        $fallbackIp = trim((string) $request->ip()) ?: ($remoteAddr ?: '0.0.0.0');
+        $isTrustedProxy = $remoteAddr === '' || $this->isTrustedProxyIp($remoteAddr);
 
         $xffHops = [];
         if ($xffRaw !== '') {
@@ -50,13 +269,27 @@ class AccessMonitorService
         }
         $xffUnique = array_values(array_unique($xffHops));
 
+        $isHeaderSpoofed = false;
         $primaryIp = $fallbackIp;
-        if ($cfIp !== '' && filter_var($cfIp, FILTER_VALIDATE_IP)) {
-            $primaryIp = $cfIp;
-        } elseif (! empty($xffUnique)) {
-            $primaryIp = $xffUnique[0];
-        } elseif ($realIp !== '' && filter_var($realIp, FILTER_VALIDATE_IP)) {
-            $primaryIp = $realIp;
+        if ($isTrustedProxy) {
+            if ($cfIp !== '' && filter_var($cfIp, FILTER_VALIDATE_IP)) {
+                $primaryIp = $cfIp;
+            } elseif (! empty($xffUnique)) {
+                $primaryIp = $xffUnique[0];
+            } elseif ($realIp !== '' && filter_var($realIp, FILTER_VALIDATE_IP)) {
+                $primaryIp = $realIp;
+            }
+        } else {
+            $primaryIp = ($remoteAddr !== '' && filter_var($remoteAddr, FILTER_VALIDATE_IP))
+                ? $remoteAddr
+                : $fallbackIp;
+            if (
+                ($cfIp !== '' && $cfIp !== $primaryIp) ||
+                (! empty($xffUnique) && $xffUnique[0] !== $primaryIp) ||
+                ($realIp !== '' && $realIp !== $primaryIp)
+            ) {
+                $isHeaderSpoofed = true;
+            }
         }
 
         $chainParts = [];
@@ -75,6 +308,9 @@ class AccessMonitorService
         if ($forwardedRaw !== '') {
             $chainParts[] = 'Fwd:' . substr($forwardedRaw, 0, 80);
         }
+        if ($isHeaderSpoofed && $remoteAddr !== '') {
+            $chainParts[] = "SPOOF_FROM:{$remoteAddr}";
+        }
         $forwardedChain = ! empty($chainParts) ? substr(implode(' | ', $chainParts), 0, 500) : null;
 
         // Proxy / Multi-hop detection (ignoring single standard Cloudflare/Nginx reverse proxy hop)
@@ -82,15 +318,17 @@ class AccessMonitorService
             $xffUnique,
             static fn (string $ip): bool => (bool) filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)
         ));
-        $isProxyForwarded = $viaRaw !== '' || $forwardedRaw !== '' || $publicXffCount >= 2;
+        $isProxyForwarded = $viaRaw !== '' || $forwardedRaw !== '' || $publicXffCount >= 2 || $isHeaderSpoofed;
 
-        // Country Code from CDN headers or cached GeoIP
+        // Country Code from trusted CDN headers or cached GeoIP (never trust spoofed CF-IPCountry from untrusted peers)
         $countryCode = null;
-        foreach (['CF-IPCountry', 'X-Country-Code', 'X-Vercel-IP-Country', 'GeoIP-Country-Code'] as $hName) {
-            $cc = strtoupper(trim((string) $request->header($hName, '')));
-            if (preg_match('/^[A-Z]{2}$/', $cc) && ! in_array($cc, ['XX', 'T1'], true)) {
-                $countryCode = $cc;
-                break;
+        if ($isTrustedProxy) {
+            foreach (['CF-IPCountry', 'X-Country-Code', 'X-Vercel-IP-Country', 'GeoIP-Country-Code'] as $hName) {
+                $cc = strtoupper(trim((string) $request->header($hName, '')));
+                if (preg_match('/^[A-Z]{2}$/', $cc) && ! in_array($cc, ['XX', 'T1'], true)) {
+                    $countryCode = $cc;
+                    break;
+                }
             }
         }
         if ($countryCode === null && $primaryIp !== '') {
@@ -109,26 +347,44 @@ class AccessMonitorService
         $secChPlatform = substr(trim((string) $request->header('Sec-CH-UA-Platform', ''), " \t\"'"), 0, 40);
         $secFetchMode = strtolower(trim((string) $request->header('Sec-Fetch-Mode', '')));
         $secFetchSite = strtolower(trim((string) $request->header('Sec-Fetch-Site', '')));
+        $secFetchDest = strtolower(trim((string) $request->header('Sec-Fetch-Dest', '')));
         $acceptLang = substr(trim((string) $request->header('Accept-Language', '')), 0, 80);
         $xRequestedWith = trim((string) $request->header('X-Requested-With', ''));
         $xInertia = trim((string) $request->header('X-Inertia', ''));
         $referer = substr(trim((string) $request->header('Referer', '')), 0, 140);
         $origin = substr(trim((string) $request->header('Origin', '')), 0, 100);
+        $hwInfo = $this->parseClientHardwareHeader((string) $request->header('X-V3R-HW', ''));
+        $cloneInfo = $this->detectWebCloneSignals(
+            $request,
+            $isApiEndpoint,
+            $origin,
+            $referer,
+            $secFetchSite,
+            $secFetchDest,
+            $hwInfo
+        );
 
         $headerSignals = array_filter([
             'sec_ch_ua' => $secChUa ?: null,
             'sec_ch_platform' => $secChPlatform ?: null,
             'sec_fetch_mode' => $secFetchMode ?: null,
             'sec_fetch_site' => $secFetchSite ?: null,
+            'sec_fetch_dest' => $secFetchDest ?: null,
             'accept_lang' => $acceptLang ?: null,
             'x_req_with' => $xRequestedWith ?: null,
             'x_inertia' => $xInertia ?: null,
             'origin' => $origin ?: null,
             'referer' => $referer ?: null,
             'via' => $viaRaw ?: null,
+            'hw_id' => $hwInfo['hw_id'],
+            'hw_summary' => $hwInfo['hw_summary'],
+            'hw_tz' => $hwInfo['tz'],
+            'client_host' => $hwInfo['client_host'],
+            'clone_domain' => $cloneInfo['clone_domain'],
+            'spoofed_proxy' => $isHeaderSpoofed ? '1' : null,
         ]);
 
-        // Classify Client Runtime / Script / Forwarder vs Real Browser
+        // Classify Client Runtime / Script / Forwarder / Web Clone vs Real Browser
         $clientKind = 'browser';
         $clientLabel = 'Browser';
         $deviceType = 'desktop';
@@ -137,14 +393,20 @@ class AccessMonitorService
         $deviceModel = null;
         $isAutomated = false;
 
-        if ($ua === '' || strlen($ua) < 10) {
+        if ($cloneInfo['is_clone']) {
+            [$osName, $deviceType, $deviceModel] = $this->parseOsAndModel($ua, $secChPlatform);
+            $browserName = $this->parseBrowserName($ua, $secChUa);
+            $clientKind = 'web_clone';
+            $clientLabel = 'Web Clone / Proxy Mirror (' . ($cloneInfo['clone_domain'] ?: 'External') . ')';
+            $isAutomated = true;
+        } elseif ($ua === '' || strlen($ua) < 10) {
             $clientKind = 'cookie_forwarder';
             $clientLabel = 'Script / Forwarder (Tanpa User-Agent)';
             $deviceType = 'bot_script';
             $browserName = 'Empty UA';
             $osName = 'Script Runtime';
             $isAutomated = true;
-        } elseif (preg_match('/(python-requests|python-urllib|aiohttp|httpx|urllib3|pycurl|scrapy|telethon|pyrogram|python\/[\d.]+)/i', $ua, $m)) {
+        } elseif (preg_match('/(python-requests|python-urllib|python-httpx|aiohttp|httpx|urllib3|pycurl|curl_cffi|tls-client|scrapy|telethon|pyrogram|python\/[\d.]+)/i', $ua, $m)) {
             $lib = strtolower($m[1]);
             $clientKind = 'python';
             $clientLabel = 'Python Script (' . $m[1] . ')';
@@ -152,6 +414,8 @@ class AccessMonitorService
                 $clientLabel = 'Python Async (aiohttp)';
             } elseif (str_contains($lib, 'httpx')) {
                 $clientLabel = 'Python Bot (httpx)';
+            } elseif (str_contains($lib, 'curl_cffi') || str_contains($lib, 'tls-client')) {
+                $clientLabel = 'TLS-Spoof Bot (' . $m[1] . ')';
             } elseif (str_contains($lib, 'python-requests')) {
                 $clientLabel = 'Python Requests';
             }
@@ -159,7 +423,7 @@ class AccessMonitorService
             $browserName = 'Python';
             $osName = 'Python Runtime';
             $isAutomated = true;
-        } elseif (preg_match('/(node-fetch|undici|axios\/[\d.]+|got\s*\(|superagent|node\/v?[\d.]+|nodejs|bun\/[\d.]+|deno\/[\d.]+)/i', $ua, $m)) {
+        } elseif (preg_match('/(node-fetch|undici|axios\/[\d.]+|got\s*\(|superagent|jsdom|node\/v?[\d.]+|nodejs|bun\/[\d.]+|deno\/[\d.]+)/i', $ua, $m)) {
             $clientKind = 'nodejs';
             $clientLabel = 'Node.js / JS Forwarder (' . trim($m[1]) . ')';
             $deviceType = 'bot_script';
@@ -187,7 +451,7 @@ class AccessMonitorService
             $browserName = $m[1];
             $osName = 'API Client';
             $isAutomated = true;
-        } elseif (preg_match('/(headlesschrome|phantomjs|playwright|puppeteer|selenium|webdriver|cypress)/i', $ua, $m)) {
+        } elseif (preg_match('/(headlesschrome|phantomjs|slimerjs|playwright|puppeteer|selenium|webdriver|cypress|electron\/[\d.]+|cefsharp)/i', $ua, $m)) {
             $clientKind = 'headless_bot';
             $clientLabel = 'Headless Bot (' . $m[1] . ')';
             $deviceType = 'bot_script';
@@ -199,26 +463,33 @@ class AccessMonitorService
             [$osName, $deviceType, $deviceModel] = $this->parseOsAndModel($ua, $secChPlatform);
             $browserName = $this->parseBrowserName($ua, $secChUa);
 
-            if (in_array($browserName, ['Telegram WebView', 'WhatsApp WebView', 'Instagram WebView', 'Facebook WebView'], true)) {
-                $clientKind = 'in_app';
-            }
-
-            // Detect Spoofed-UA Cookie Forwarders hitting internal JSON APIs without browser headers!
-            $missingBrowserLang = $acceptLang === '';
-            $missingAllFetchSignals = $secFetchMode === ''
-                && $secFetchSite === ''
-                && strtolower($xRequestedWith) !== 'xmlhttprequest'
-                && $xInertia === ''
-                && $referer === '';
-
-            if ($isApiEndpoint && ($missingBrowserLang || $missingAllFetchSignals)) {
-                $clientKind = 'cookie_forwarder';
-                $clientLabel = 'Cookie Forwarder / Script (Spoofed ' . ($browserName ?: 'Browser') . ')';
+            if ($hwInfo['webdriver']) {
+                $clientKind = 'headless_bot';
+                $clientLabel = 'Stealth WebDriver / Headless GPU (' . ($browserName ?: 'Browser') . ')';
                 $deviceType = 'bot_script';
                 $isAutomated = true;
             } else {
-                $modelSuffix = $deviceModel ? " ({$deviceModel})" : '';
-                $clientLabel = trim(($browserName ?: 'Browser') . ' • ' . ($osName ?: 'Unknown OS') . $modelSuffix);
+                if (in_array($browserName, ['Telegram WebView', 'WhatsApp WebView', 'Instagram WebView', 'Facebook WebView'], true)) {
+                    $clientKind = 'in_app';
+                }
+
+                // Detect Spoofed-UA Cookie Forwarders hitting internal JSON APIs without browser headers!
+                $missingBrowserLang = $acceptLang === '';
+                $missingAllFetchSignals = $secFetchMode === ''
+                    && $secFetchSite === ''
+                    && strtolower($xRequestedWith) !== 'xmlhttprequest'
+                    && $xInertia === ''
+                    && $referer === '';
+
+                if ($isApiEndpoint && ($missingBrowserLang || $missingAllFetchSignals)) {
+                    $clientKind = 'cookie_forwarder';
+                    $clientLabel = 'Cookie Forwarder / Script (Spoofed ' . ($browserName ?: 'Browser') . ')';
+                    $deviceType = 'bot_script';
+                    $isAutomated = true;
+                } else {
+                    $modelSuffix = $deviceModel ? " ({$deviceModel})" : '';
+                    $clientLabel = trim(($browserName ?: 'Browser') . ' • ' . ($osName ?: 'Unknown OS') . $modelSuffix);
+                }
             }
         }
 
@@ -273,6 +544,12 @@ class AccessMonitorService
             'header_signals' => $headerSignals,
             'is_automated' => $isAutomated,
             'is_proxy_forwarded' => $isProxyForwarded,
+            'is_header_spoofed' => $isHeaderSpoofed,
+            'is_web_clone' => (bool) $cloneInfo['is_clone'],
+            'clone_reason' => $cloneInfo['reason'],
+            'clone_domain' => $cloneInfo['clone_domain'],
+            'hw_id' => $hwInfo['hw_id'],
+            'hw_summary' => $hwInfo['hw_summary'],
             'session_id_hash' => $sessionHash,
             'is_api_endpoint' => $isApiEndpoint,
         ];
@@ -424,8 +701,47 @@ class AccessMonitorService
             return;
         }
 
-        // 1) CRITICAL: Python / Node.js / cURL / Headless / Cookie Forwarder Detection
-        if ($sig['is_automated']) {
+        // 0) CRITICAL: Proxy / IP Header Spoofing Detection
+        if (! empty($sig['is_header_spoofed'])) {
+            $spoofDedupKey = "v3r_mon_spoof:{$userId}:{$sig['ip_address']}";
+            if (! Cache::has($spoofDedupKey)) {
+                Cache::put($spoofDedupKey, 1, 180);
+                $this->writeEventLog(
+                    $userId,
+                    $sig,
+                    $method,
+                    $path,
+                    $routeName,
+                    'header_spoofing',
+                    'critical',
+                    "Percobaan Spoofing IP/Header Proxy dari koneksi langsung {$sig['ip_address']} ({$sig['forwarded_chain']})"
+                );
+            }
+        }
+
+        // 1A) CRITICAL: Web Clone / Reverse-Proxy Mirror / Unauthorized Iframe Detection
+        if (! empty($sig['is_web_clone'])) {
+            $cloneDomain = (string) ($sig['clone_domain'] ?: 'external');
+            $cloneDedupKey = "v3r_mon_webclone:{$userId}:" . md5($cloneDomain . '|' . $sig['ip_address']);
+            if (! Cache::has($cloneDedupKey)) {
+                Cache::put($cloneDedupKey, 1, 180);
+                $reasonTxt = (string) ($sig['clone_reason'] ?: "Terdeteksi akses melalui Web Clone / Mirror ({$cloneDomain})");
+                $this->writeEventLog(
+                    $userId,
+                    $sig,
+                    $method,
+                    $path,
+                    $routeName,
+                    'web_clone_detected',
+                    'critical',
+                    "{$reasonTxt} pada /{$path}",
+                    ['clone_domain' => $cloneDomain]
+                );
+            }
+        }
+
+        // 1B) CRITICAL: Python / Node.js / cURL / Headless / Cookie Forwarder Detection
+        if ($sig['is_automated'] && empty($sig['is_web_clone'])) {
             $autoDedupKey = "v3r_mon_auto:{$userId}:{$sig['client_kind']}:{$sig['ip_address']}";
             if (! Cache::has($autoDedupKey)) {
                 Cache::put($autoDedupKey, 1, 90);
@@ -437,7 +753,65 @@ class AccessMonitorService
             }
         }
 
-        // 2) Concurrent Account Sharing / Cloned Session Cookie Detection (Dual-Stack IPv4/IPv6 + Multi-Pool CGNAT + Personal 2-Device aware)
+        // 1C) Machine-Gun Gacha Velocity Detection (>= 28 /v3rnet/api/getnum calls within 60s)
+        if ($routeName === 'v3rnet.api.getnum') {
+            $velKey = "v3r_mon_vel_getnum:{$userId}";
+            $nowTs = time();
+            $timestamps = Cache::get($velKey);
+            $timestamps = is_array($timestamps)
+                ? array_values(array_filter($timestamps, static fn ($t): bool => ($nowTs - (int) $t) <= 60))
+                : [];
+            $timestamps[] = $nowTs;
+            Cache::put($velKey, $timestamps, 70);
+
+            if (count($timestamps) >= 28 && ! Cache::has("v3r_mon_vel_alert:{$userId}")) {
+                Cache::put("v3r_mon_vel_alert:{$userId}", 1, 180);
+                $cntReq = count($timestamps);
+                $this->writeEventLog(
+                    $userId,
+                    $sig,
+                    $method,
+                    $path,
+                    $routeName,
+                    'bot_velocity',
+                    'critical',
+                    "Kecepatan Gacha Tidak Wajar ({$cntReq} req/60d) pada /{$path} — Indikasi Bot Auto-Click / Script Massal!",
+                    ['requests_60s' => $cntReq]
+                );
+            }
+        }
+
+        // 1D) Simultaneous IP Ping-Pong on Same Session Cookie (A -> B -> A within 180s)
+        $bouncedPeerIp = $this->detectSimultaneousIpPingPong($userId, $sig);
+        if (
+            $bouncedPeerIp !== null &&
+            $bouncedPeerIp !== $sig['ip_address'] &&
+            ! $this->isDualStackPair($bouncedPeerIp, (string) $sig['ip_address']) &&
+            ! $this->isSameHomeWifiNetwork($bouncedPeerIp, (string) $sig['ip_address'])
+        ) {
+            $ppDedupKey = "v3r_mon_pp_alert:{$userId}:" . md5($bouncedPeerIp . '|' . $sig['ip_address']);
+            if (! Cache::has($ppDedupKey)) {
+                Cache::put($ppDedupKey, 1, 480);
+                $this->writeEventLog(
+                    $userId,
+                    $sig,
+                    $method,
+                    $path,
+                    $routeName,
+                    'cloned_cookie_sharing',
+                    'critical',
+                    "Sesi yang SAMA aktif bolak-balik (Ping-Pong <3m) antara IP {$bouncedPeerIp} ↔ {$sig['ip_address']} — Indikasi Kuat Cookie Share / 2 Orang Bersamaan!",
+                    [
+                        'peer_ip' => $bouncedPeerIp,
+                        'peer_client' => $sig['client_label'],
+                        'true_clone_divergence' => true,
+                        'ping_pong' => true,
+                    ]
+                );
+            }
+        }
+
+        // 2) Concurrent Account Sharing / Cloned Session Cookie Detection (Hardware Signature + Dual-Stack + Home WiFi aware)
         $concurrentPeers = UserAccessDevice::query()
             ->where('user_id', $userId)
             ->where('fingerprint_hash', '!=', $fp)
@@ -460,6 +834,7 @@ class AccessMonitorService
         }
         $totalLiveSessionsCount = count($liveLogicalKeys);
         $isCrossCountryLive = count($liveCountries) >= 2;
+        $curHwId = $sig['hw_id'] ?? null;
 
         foreach ($concurrentPeers as $peer) {
             $diffIp = $peer->ip_address !== $sig['ip_address'];
@@ -476,13 +851,16 @@ class AccessMonitorService
                 && $peer->country_code !== $sig['country_code'];
             $involvedBot = (bool) $peer->is_automated || (bool) $sig['is_automated'];
 
+            $peerSignals = is_array($peer->header_signals) ? $peer->header_signals : [];
+            $peerHwId = ! empty($peerSignals['hw_id']) ? (string) $peerSignals['hw_id'] : null;
+            $diffHardware = $curHwId !== null && $peerHwId !== null && $curHwId !== $peerHwId;
+            $sameDeviceClass = $peer->device_type === $sig['device_type'] && in_array($sig['device_type'], ['desktop', 'mobile'], true);
+
             $sameSession = ! empty($sig['session_id_hash'])
                 && $peer->session_id_hash === $sig['session_id_hash'];
 
             if ($sameSession) {
-                // Same HttpOnly session cookie is ONLY a true Cloned Cookie if OS, Browser, explicit Phone Model, Country, or Bot status differs!
-                // Identical browser + OS + country across IPv4/IPv6 Dual-Stack or ISP multi-pool CGNAT is 100% the same physical browser!
-                $isTrueClonedCookie = $involvedBot || $diffCountry || $diffOsFamily || $diffBrowser || $diffExplicitModel;
+                $isTrueClonedCookie = $involvedBot || $diffCountry || $diffOsFamily || $diffBrowser || $diffExplicitModel || ($diffIp && $diffHardware);
                 if (! $isTrueClonedCookie) {
                     continue;
                 }
@@ -492,6 +870,7 @@ class AccessMonitorService
                 $pairKey = "v3r_mon_clone:{$userId}:" . md5(implode('|', $sortedFps));
                 if (! Cache::has($pairKey)) {
                     Cache::put($pairKey, 1, 600);
+                    $hwNote = $diffHardware ? ' [Hardware Berbeda Terkonfirmasi]' : '';
                     $this->writeEventLog(
                         $userId,
                         $sig,
@@ -500,11 +879,12 @@ class AccessMonitorService
                         $routeName,
                         'cloned_cookie_sharing',
                         'critical',
-                        "Cookie sesi yang SAMA dipakai di perangkat/negara berbeda ({$peer->client_label} [{$peer->ip_address}] vs {$sig['client_label']} [{$sig['ip_address']}]) — Indikasi Cloned Cookie!",
+                        "Cookie sesi yang SAMA dipakai di mesin/negara berbeda{$hwNote} ({$peer->client_label} [{$peer->ip_address}] vs {$sig['client_label']} [{$sig['ip_address']}]) — Indikasi Cloned Cookie!",
                         [
                             'peer_ip' => $peer->ip_address,
                             'peer_client' => $peer->client_label,
                             'true_clone_divergence' => true,
+                            'diff_hardware' => $diffHardware,
                         ]
                     );
                 }
@@ -512,12 +892,11 @@ class AccessMonitorService
             }
 
             // Different login sessions active concurrently (<15m):
-            // 1) Ignore Android UA-reduction on exact same IP + same browser
-            if (! $diffIp && ! $diffOsFamily && ! $diffBrowser && ! $involvedBot) {
+            if (! $diffIp && ! $diffOsFamily && ! $diffBrowser && ! $diffHardware && ! $involvedBot) {
                 continue;
             }
-            // 2) Ignore 1 PC + 1 HP on the EXACT SAME Home WiFi router (<= 2 devices, same country, no bot)
-            if ($sameHomeWifi && $totalLiveSessionsCount <= 2 && ! $involvedBot && ! $diffCountry) {
+            // Ignore 1 PC + 1 HP on the EXACT SAME Home WiFi router (<= 2 devices, same country, different device class, no bot)
+            if ($sameHomeWifi && ! $sameDeviceClass && $totalLiveSessionsCount <= 2 && ! $involvedBot && ! $diffCountry) {
                 continue;
             }
 
@@ -527,15 +906,20 @@ class AccessMonitorService
             if (! Cache::has($pairKey)) {
                 Cache::put($pairKey, 1, 600);
 
-                // Tier severity: 2 personal devices in the SAME country (e.g. 1 Laptop + 1 HP) = 'warning';
-                // 3+ concurrent sessions, multi-country (e.g. MY + ID), or bot involvement = 'critical'!
-                $isHighConfidenceAbuse = $involvedBot || $diffCountry || $isCrossCountryLive || $totalLiveSessionsCount >= 3;
+                // Two distinct PCs (desktop+desktop with different IP/HW) or two distinct phones (mobile+mobile with different model/HW)
+                // on different networks is high-confidence 2-person sharing, whereas 1 PC + 1 HP in 1 country is warning!
+                $isTwoSameClassMachines = $diffIp && ! $sameHomeWifi && $sameDeviceClass && ($diffHardware || $diffExplicitModel || $diffBrowser);
+                $isHighConfidenceAbuse = $involvedBot || $diffCountry || $isCrossCountryLive || $totalLiveSessionsCount >= 3 || $isTwoSameClassMachines;
                 $sev = $isHighConfidenceAbuse ? 'critical' : 'warning';
 
                 if ($diffCountry) {
                     $reasonDetail = "Multi-Negara aktif bersamaan ({$peer->country_code} [{$peer->ip_address}] vs {$sig['country_code']} [{$sig['ip_address']}])";
                 } elseif ($totalLiveSessionsCount >= 3) {
                     $reasonDetail = "{$totalLiveSessionsCount} perangkat/sesi aktif bersamaan ({$peer->client_label} [{$peer->ip_address}] vs {$sig['client_label']} [{$sig['ip_address']}])";
+                } elseif ($isTwoSameClassMachines) {
+                    $peerHw = $peerSignals['hw_summary'] ?? $peer->client_label;
+                    $curHw = $sig['hw_summary'] ?? $sig['client_label'];
+                    $reasonDetail = "2 mesin {$sig['device_type']} berbeda aktif bersamaan di jaringan berbeda ({$peerHw} [{$peer->ip_address}] vs {$curHw} [{$sig['ip_address']}])";
                 } elseif ($diffOsFamily) {
                     $reasonDetail = "2 perangkat aktif bersamaan dalam 1 negara ({$peer->client_label} vs {$sig['client_label']}) — Cek apakah PC+HP pribadi atau share";
                 } else {
@@ -557,6 +941,7 @@ class AccessMonitorService
                         'peer_client' => $peer->client_label,
                         'high_confidence_share' => $isHighConfidenceAbuse,
                         'live_sessions' => $totalLiveSessionsCount,
+                        'diff_hardware' => $diffHardware,
                     ]
                 );
             }
@@ -666,7 +1051,15 @@ class AccessMonitorService
 
         $recentAlertsByUser = UserAccessLog::query()
             ->where('created_at', '>=', $since7d)
-            ->whereIn('event_type', ['concurrent_sharing', 'cloned_cookie_sharing', 'script_detected', 'forwarder_detected'])
+            ->whereIn('event_type', [
+                'concurrent_sharing',
+                'cloned_cookie_sharing',
+                'script_detected',
+                'forwarder_detected',
+                'web_clone_detected',
+                'header_spoofing',
+                'bot_velocity',
+            ])
             ->select(['id', 'user_id', 'event_type', 'severity', 'ip_address', 'client_label', 'meta'])
             ->get()
             ->reject(fn (UserAccessLog $lg): bool => $this->isLegacyCgnatFalsePositiveLog($lg))
@@ -679,6 +1072,7 @@ class AccessMonitorService
         $online15mUsers = 0;
         $sharingSuspects = 0;
         $automatedUsersCount = 0;
+        $cloneWebUsersCount = 0;
 
         foreach ($allUsers as $uid => $u) {
             $isBanned = (bool) $u->is_banned;
@@ -703,9 +1097,12 @@ class AccessMonitorService
             $osFamilies7d = [];
             $osLabels7d = [];
             $automatedHits = 0;
+            $cloneHits = 0;
             $totalHits = 0;
             $apiHits = 0;
             $detectedScripts = [];
+            $detectedCloneDomains = [];
+            $distinctHwIds7d = [];
             $hasProxyForwarder = false;
             $latestSeen = null;
 
@@ -728,7 +1125,15 @@ class AccessMonitorService
                 if ($dev->is_proxy_forwarded) {
                     $hasProxyForwarder = true;
                 }
-                if ($dev->is_automated) {
+                $dSigs = is_array($dev->header_signals) ? $dev->header_signals : [];
+                if (! empty($dSigs['hw_id']) && $dev->last_seen_at && $dev->last_seen_at->gte($since7d)) {
+                    $distinctHwIds7d[(string) $dSigs['hw_id']] = true;
+                }
+                if ($dev->client_kind === 'web_clone' || ! empty($dSigs['clone_domain'])) {
+                    $cloneHits += max(1, (int) $dev->total_hits);
+                    $cDom = (string) ($dSigs['clone_domain'] ?? 'external-clone');
+                    $detectedCloneDomains[$cDom] = true;
+                } elseif ($dev->is_automated) {
                     $automatedHits += max(1, (int) $dev->total_hits);
                     $detectedScripts[$dev->client_label] = $dev->client_kind;
                 }
@@ -766,14 +1171,18 @@ class AccessMonitorService
                 ->where('severity', '!=', 'critical')
                 ->count();
             $clonedCookieCount = $uAlerts->where('event_type', 'cloned_cookie_sharing')->count();
-            $scriptEventsCount = $uAlerts->whereIn('event_type', ['script_detected', 'forwarder_detected'])->count();
+            $scriptEventsCount = $uAlerts->whereIn('event_type', ['script_detected', 'forwarder_detected', 'bot_velocity'])->count();
+            $botVelocityCount = $uAlerts->where('event_type', 'bot_velocity')->count();
+            $webCloneEventsCount = $uAlerts->where('event_type', 'web_clone_detected')->count();
+            $headerSpoofCount = $uAlerts->where('event_type', 'header_spoofing')->count();
 
             $distinctLiveSessions15m = count($liveConcurrencySlots15m);
             // If <= 2 live devices share the exact same home WiFi router (/32 IPv4 or /64 IPv6) in 1 country without bots, treat as 1 home owner
             $isSameHomeWifiPair15m = $distinctLiveSessions15m === 2
                 && count($homeWifiBuckets15m) === 1
                 && count($countries24h) <= 1
-                && $automatedHits === 0;
+                && $automatedHits === 0
+                && $cloneHits === 0;
 
             $isOnlineNow = count($ips15m) > 0;
             if (! $isWhitelisted && ! $isBanned && $isOnlineNow) {
@@ -783,21 +1192,36 @@ class AccessMonitorService
             $riskScore = 0;
             $riskReasons = [];
             $hasCriticalTrigger = false;
+            $hasCloneTrigger = $cloneHits > 0 || $webCloneEventsCount > 0 || $headerSpoofCount > 0;
 
+            if ($cloneHits > 0 || $webCloneEventsCount > 0) {
+                $riskScore += 85;
+                $hasCriticalTrigger = true;
+                $domList = ! empty($detectedCloneDomains) ? implode(', ', array_keys($detectedCloneDomains)) : 'Domain Eksternal';
+                $riskReasons[] = "Clone Web / Proxy Mirror ({$domList})";
+            }
+            if ($headerSpoofCount > 0) {
+                $riskScore += 80;
+                $hasCriticalTrigger = true;
+                $riskReasons[] = "Spoofing IP / Header Proxy ({$headerSpoofCount}x)";
+            }
             if ($automatedHits > 0 || $scriptEventsCount > 0) {
                 $riskScore += 75;
                 $hasCriticalTrigger = true;
                 foreach (array_keys($detectedScripts) as $sLabel) {
                     $riskReasons[] = "Script/Bot: {$sLabel}";
                 }
-                if (empty($detectedScripts)) {
+                if ($botVelocityCount > 0) {
+                    $riskReasons[] = "Bot Auto-Gacha Burst ({$botVelocityCount}x)";
+                }
+                if (empty($detectedScripts) && $botVelocityCount === 0) {
                     $riskReasons[] = 'Terdeteksi Script / Cookie Forwarder';
                 }
             }
             if ($clonedCookieCount > 0) {
                 $riskScore += 70;
                 $hasCriticalTrigger = true;
-                $riskReasons[] = "Cloned Session Cookie ({$clonedCookieCount}x)";
+                $riskReasons[] = "Cloned Session Cookie / Ping-Pong IP ({$clonedCookieCount}x)";
             }
             if (count($countries24h) >= 2) {
                 $riskScore += 65;
@@ -815,6 +1239,12 @@ class AccessMonitorService
             } elseif ($distinctLiveSessions15m === 2 && ! $isSameHomeWifiPair15m) {
                 $riskScore += 38;
                 $riskReasons[] = '2 Perangkat Aktif Bersamaan (Cek PC+HP Pribadi / Share)';
+            }
+
+            if (count($distinctHwIds7d) >= 3) {
+                $riskScore += 55;
+                $hasCriticalTrigger = true;
+                $riskReasons[] = count($distinctHwIds7d) . ' Mesin Fisik (Hardware) Berbeda Terdeteksi';
             }
 
             if (count($sessions24h) >= 4) {
@@ -852,17 +1282,44 @@ class AccessMonitorService
                 $riskLevel = 'warning';
             }
 
+            $verdictCode = 'normal';
+            $verdictLabel = 'AMAN / WAJAR';
+            if ($hasCloneTrigger) {
+                $verdictCode = 'web_clone';
+                $verdictLabel = $webCloneEventsCount > 0 || $cloneHits > 0
+                    ? 'CLONE WEB / PROXY MIRROR'
+                    : 'SPOOFING HEADER / PROXY';
+            } elseif ($automatedHits > 0 || $scriptEventsCount > 0) {
+                $verdictCode = 'bot_forwarder';
+                $verdictLabel = 'BOT / SCRIPT / FORWARDER';
+            } elseif (
+                $clonedCookieCount > 0 ||
+                $criticalShareCount > 0 ||
+                $distinctLiveSessions15m >= 3 ||
+                count($countries24h) >= 2 ||
+                count($sessions24h) >= 4 ||
+                count($distinctHwIds7d) >= 3 ||
+                count($osFamilies7d) >= 3
+            ) {
+                $verdictCode = 'confirmed_share';
+                $verdictLabel = 'SHARE AKUN TERKONFIRMASI';
+            } elseif ($riskLevel === 'warning') {
+                $verdictCode = 'personal_2_device';
+                $verdictLabel = '2 DEVICE (PC+HP / CEK SHARE)';
+            }
+
             if (! $isWhitelisted && ! $isBanned) {
                 if (
-                    $hasCriticalTrigger ||
-                    ($distinctLiveSessions15m >= 2 && ! $isSameHomeWifiPair15m) ||
-                    $warningShareCount > 0 ||
-                    (count($osFamilies7d) >= 2 && ! $isSameHomeWifiPair15m)
+                    in_array($verdictCode, ['confirmed_share', 'personal_2_device'], true) ||
+                    ($distinctLiveSessions15m >= 2 && ! $isSameHomeWifiPair15m)
                 ) {
                     $sharingSuspects++;
                 }
                 if ($automatedHits > 0 || $scriptEventsCount > 0) {
                     $automatedUsersCount++;
+                }
+                if ($hasCloneTrigger) {
+                    $cloneWebUsersCount++;
                 }
             }
 
@@ -916,6 +1373,9 @@ class AccessMonitorService
                 'risk_level' => ($isWhitelisted && ! $isBanned) ? 'normal' : $riskLevel,
                 'risk_score' => ($isWhitelisted && ! $isBanned) ? 0 : $riskScore,
                 'risk_reasons' => ($isWhitelisted && ! $isBanned) ? [] : $riskReasons,
+                'verdict_code' => ($isWhitelisted && ! $isBanned) ? 'normal' : $verdictCode,
+                'verdict_label' => ($isWhitelisted && ! $isBanned) ? 'WHITELISTED' : $verdictLabel,
+                'clone_hits' => $cloneHits + $webCloneEventsCount + $headerSpoofCount,
                 'active_ips_15m' => $distinctLiveSessions15m,
                 'unique_ips_24h' => count($ips24h),
                 'unique_ips_total' => count($ipsAll),
@@ -974,7 +1434,9 @@ class AccessMonitorService
         if ($cat === 'sharing') {
             $logsQuery->whereIn('event_type', ['concurrent_sharing', 'cloned_cookie_sharing', 'new_device', 'ip_change']);
         } elseif ($cat === 'automated') {
-            $logsQuery->whereIn('event_type', ['script_detected', 'forwarder_detected']);
+            $logsQuery->whereIn('event_type', ['script_detected', 'forwarder_detected', 'bot_velocity']);
+        } elseif ($cat === 'clone') {
+            $logsQuery->whereIn('event_type', ['web_clone_detected', 'header_spoofing']);
         } elseif ($cat === 'critical') {
             $logsQuery->where('severity', 'critical');
         }
@@ -1037,6 +1499,7 @@ class AccessMonitorService
                 'online_15m_users' => $online15mUsers,
                 'sharing_suspects' => $sharingSuspects,
                 'automated_script_users' => $automatedUsersCount,
+                'clone_web_users' => $cloneWebUsersCount,
                 'critical_events_24h' => $critical24h,
                 'whitelisted_users' => count($whitelistedSummaries),
                 'banned_users' => count($bannedSummaries),

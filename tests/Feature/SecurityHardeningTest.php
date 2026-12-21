@@ -3,8 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Models\UserAccessLog;
 use App\Models\UserNumber;
 use App\Models\UserOtp;
+use App\Services\AccessMonitorService;
+use App\Support\RealtimeBridge;
+use App\Support\SiteSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -21,6 +25,9 @@ class SecurityHardeningTest extends TestCase
         $response->assertHeader('X-Content-Type-Options', 'nosniff');
         $response->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
         $response->assertHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+        $response->assertHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+        $response->assertHeader('Cross-Origin-Resource-Policy', 'same-origin');
+        $this->assertStringContainsString("frame-ancestors 'none'", (string) $response->headers->get('Content-Security-Policy'));
     }
 
     public function test_non_admin_cannot_access_users_management(): void
@@ -186,5 +193,177 @@ class SecurityHardeningTest extends TestCase
                 ->where('stats.total_requests', 2)
                 ->where('stats.total_success', 2)
             );
+    }
+
+    public function test_realtime_bridge_rejects_empty_app_key_and_banned_users(): void
+    {
+        $user = User::factory()->create(['is_admin' => false, 'is_banned' => false]);
+        $this->assertNotEmpty(RealtimeBridge::issueToken($user));
+
+        $bannedUser = User::factory()->create(['is_admin' => false, 'is_banned' => true]);
+        $this->assertSame('', RealtimeBridge::issueToken($bannedUser));
+
+        $origKey = config('app.key');
+        try {
+            config(['app.key' => '']);
+            $this->assertSame('', RealtimeBridge::rawAppKey());
+            $this->assertSame('', RealtimeBridge::issueToken($user));
+        } finally {
+            config(['app.key' => $origKey]);
+        }
+    }
+
+    public function test_site_settings_rejects_javascript_and_data_uri_schemes(): void
+    {
+        $this->assertSame(
+            SiteSettings::DEFAULT_COMMUNITY_URL,
+            SiteSettings::normalizeCommunityUrl('javascript:alert(1)')
+        );
+        $this->assertSame(
+            SiteSettings::DEFAULT_COMMUNITY_URL,
+            SiteSettings::normalizeCommunityUrl('data:text/html,<script>alert(1)</script>')
+        );
+        $this->assertSame(
+            'https://t.me/v3rnet_group',
+            SiteSettings::normalizeCommunityUrl('@v3rnet_group')
+        );
+    }
+
+    public function test_access_monitor_detects_web_clone_webdriver_spoofing_and_hardware_account_sharing(): void
+    {
+        $cloneVictim = User::factory()->create(['is_admin' => false]);
+        $botUser = User::factory()->create(['is_admin' => false]);
+        $sharedUser = User::factory()->create(['is_admin' => false]);
+        $spoofUser = User::factory()->create(['is_admin' => false]);
+
+        // 1. Reverse-Proxy Web Clone / Foreign Origin detection
+        $this->actingAs($cloneVictim)
+            ->withHeaders([
+                'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36',
+                'Accept-Language' => 'id-ID,id;q=0.9',
+                'X-Requested-With' => 'XMLHttpRequest',
+                'Origin' => 'https://evil-v3rnet-clone.xyz',
+                'X-V3R-HW' => json_encode([
+                    'hw' => '11223344',
+                    'sc' => '1920x1080@1',
+                    'c' => 8,
+                    'm' => 16,
+                    'g' => 'RTX 3060',
+                    'tz' => 'Asia/Jakarta',
+                    'wd' => 0,
+                    'fr' => 0,
+                    'h' => 'evil-v3rnet-clone.xyz',
+                ]),
+            ])
+            ->getJson('/v3rnet/api/account-status')
+            ->assertOk();
+
+        $this->assertTrue(
+            UserAccessLog::where('user_id', $cloneVictim->id)
+                ->where('event_type', 'web_clone_detected')
+                ->exists()
+        );
+
+        // 2. Stealth WebDriver / Headless GPU bot detection
+        $this->flushHeaders();
+        $this->actingAs($botUser)
+            ->withHeaders([
+                'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36',
+                'Accept-Language' => 'en-US,en;q=0.9',
+                'X-Requested-With' => 'XMLHttpRequest',
+                'X-V3R-HW' => json_encode([
+                    'hw' => 'deadbeef',
+                    'sc' => '800x600@1',
+                    'c' => 4,
+                    'm' => 4,
+                    'g' => 'Google SwiftShader',
+                    'tz' => 'UTC',
+                    'wd' => 1,
+                    'fr' => 0,
+                    'h' => 'localhost',
+                ]),
+            ])
+            ->getJson('/v3rnet/api/account-status')
+            ->assertOk();
+
+        $this->assertTrue(
+            UserAccessLog::where('user_id', $botUser->id)
+                ->where('event_type', 'script_detected')
+                ->exists()
+        );
+
+        // 3. Proxy / IP Header Spoofing from untrusted direct public peer
+        $this->flushHeaders();
+        $this->actingAs($spoofUser)
+            ->withServerVariables(['REMOTE_ADDR' => '198.51.100.77'])
+            ->withHeaders([
+                'CF-Connecting-IP' => '36.70.10.20',
+                'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36',
+                'Accept-Language' => 'id-ID',
+                'X-Requested-With' => 'XMLHttpRequest',
+            ])
+            ->getJson('/v3rnet/api/account-status')
+            ->assertOk();
+
+        $this->assertTrue(
+            UserAccessLog::where('user_id', $spoofUser->id)
+                ->where('event_type', 'header_spoofing')
+                ->where('ip_address', '198.51.100.77')
+                ->exists()
+        );
+
+        // 4. Two distinct physical desktops (different hardware signatures & IPs) sharing 1 account
+        $this->flushHeaders();
+        $this->actingAs($sharedUser)
+            ->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])
+            ->withHeaders([
+                'CF-Connecting-IP' => '114.122.10.11',
+                'CF-IPCountry' => 'ID',
+                'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36',
+                'Accept-Language' => 'id-ID',
+                'X-Requested-With' => 'XMLHttpRequest',
+                'X-V3R-HW' => json_encode([
+                    'hw' => 'aaaa1111',
+                    'sc' => '1920x1080@1',
+                    'c' => 12,
+                    'm' => 16,
+                    'g' => 'RTX 4060',
+                    'tz' => 'Asia/Jakarta',
+                ]),
+            ])
+            ->getJson('/v3rnet/api/account-status')
+            ->assertOk();
+
+        // Flush session to simulate 2nd person logging into their own browser session on another PC
+        $this->app['session']->flush();
+        $this->flushHeaders();
+
+        $this->actingAs($sharedUser)
+            ->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])
+            ->withHeaders([
+                'CF-Connecting-IP' => '180.244.55.66',
+                'CF-IPCountry' => 'ID',
+                'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36',
+                'Accept-Language' => 'id-ID',
+                'X-Requested-With' => 'XMLHttpRequest',
+                'X-V3R-HW' => json_encode([
+                    'hw' => 'bbbb2222',
+                    'sc' => '1366x768@1.25',
+                    'c' => 4,
+                    'm' => 8,
+                    'g' => 'Intel UHD 620',
+                    'tz' => 'Asia/Jakarta',
+                ]),
+            ])
+            ->getJson('/v3rnet/api/account-status')
+            ->assertOk();
+
+        $snap = app(AccessMonitorService::class)->buildAdminSnapshot('Asia/Jakarta');
+        $byId = collect($snap['users'])->keyBy('id');
+
+        $this->assertSame('web_clone', $byId[$cloneVictim->id]['verdict_code']);
+        $this->assertSame('bot_forwarder', $byId[$botUser->id]['verdict_code']);
+        $this->assertSame('confirmed_share', $byId[$sharedUser->id]['verdict_code']);
+        $this->assertGreaterThanOrEqual(2, $snap['summary']['clone_web_users']);
     }
 }

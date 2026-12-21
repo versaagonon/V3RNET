@@ -79,12 +79,64 @@ function resolveRawAppKey() {
     const raw = String(getConf('APP_KEY', '')).trim();
     if (raw.startsWith('base64:')) {
         const buf = Buffer.from(raw.slice(7), 'base64');
-        if (buf.length > 0) return buf;
+        if (buf.length >= 16) return buf;
     }
-    return Buffer.from(raw || 'v3rnet-fallback-key', 'utf8');
+    const utf8Buf = Buffer.from(raw, 'utf8');
+    if (utf8Buf.length >= 16) return utf8Buf;
+
+    // Security hardening: NEVER fall back to a static predictable string!
+    // Generate an ephemeral 32-byte CSPRNG secret so token forgery is impossible if APP_KEY is missing.
+    console.error('[realtime.js][SECURITY] APP_KEY missing or <16 bytes! Using ephemeral random key.');
+    return crypto.randomBytes(32);
 }
 
 const RAW_APP_KEY = resolveRawAppKey();
+const APP_ENV = String(getConf('APP_ENV', 'production')).trim().toLowerCase();
+const CONFIGURED_APP_ORIGIN = (() => {
+    try {
+        const u = new URL(String(getConf('APP_URL', '')).trim());
+        return u.origin.toLowerCase();
+    } catch {
+        return '';
+    }
+})();
+
+// Live Revocation Ledger: immediately blocks banned/deleted/expired users before their 2h token expires
+const revokedUsersUntil = new Map(); // uid -> unixSec
+
+function revokeUserImmediately(uid, ttlSec = 7500) {
+    if (!uid || typeof uid !== 'number') return;
+    revokedUsersUntil.set(uid, Math.floor(Date.now() / 1000) + ttlSec);
+    for (const [cid, c] of clients.entries()) {
+        if (c.user?.uid === uid) {
+            sendSse(c.res, 'revoked', { ok: false, banned: true, ts: Date.now() });
+            try {
+                c.res.end();
+            } catch {}
+            clients.delete(cid);
+        }
+    }
+    for (const k of navRamStore.perUser.keys()) {
+        if (k.startsWith(`${uid}|`)) {
+            navRamStore.perUser.delete(k);
+        }
+    }
+}
+
+function unrevokeUser(uid) {
+    if (!uid || typeof uid !== 'number') return;
+    revokedUsersUntil.delete(uid);
+}
+
+function isUidRevoked(uid) {
+    const exp = revokedUsersUntil.get(uid);
+    if (!exp) return false;
+    if (exp < Math.floor(Date.now() / 1000)) {
+        revokedUsersUntil.delete(uid);
+        return false;
+    }
+    return true;
+}
 
 /**
  * Statelessly verifies HMAC-SHA256 token issued by App\Support\RealtimeBridge::issueToken().
@@ -116,6 +168,9 @@ function verifyRealtimeToken(tokenStr) {
         if (!payload || typeof payload.uid !== 'number') return null;
         const nowSec = Math.floor(Date.now() / 1000);
         if (typeof payload.exp === 'number' && payload.exp < nowSec) {
+            return null;
+        }
+        if (isUidRevoked(payload.uid)) {
             return null;
         }
         return {
@@ -1304,6 +1359,13 @@ async function refreshNavRamAndPush({
                 });
                 if (uRes?.ok && uRes.data) {
                     for (const [uKey, val] of Object.entries(uRes.data)) {
+                        if (val?.account?.is_banned) {
+                            const bannedUid = Number(uKey.split('|')[0]);
+                            if (bannedUid > 0) {
+                                revokeUserImmediately(bannedUid);
+                                continue;
+                            }
+                        }
                         navRamStore.perUser.set(uKey, { ...val, ts: Date.now() });
                     }
                 }
@@ -1420,17 +1482,43 @@ const VALID_CHANNELS = new Set([
     'console',
 ]);
 
+function isAllowedCorsOrigin(originHeader, req) {
+    if (!originHeader) return false;
+    try {
+        const parsed = new URL(originHeader);
+        const normOrigin = parsed.origin.toLowerCase();
+        if (CONFIGURED_APP_ORIGIN && normOrigin === CONFIGURED_APP_ORIGIN) {
+            return true;
+        }
+        const reqHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+            .split(',')[0]
+            .trim()
+            .toLowerCase()
+            .replace(/:\d+$/, '');
+        if (reqHost && parsed.hostname.toLowerCase() === reqHost) {
+            return true;
+        }
+        if (
+            APP_ENV === 'local' &&
+            (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+        ) {
+            return true;
+        }
+    } catch {}
+    return false;
+}
+
 function setCorsHeaders(req, res) {
     const origin = req.headers.origin;
-    if (origin) {
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    if (origin && isAllowedCorsOrigin(origin, req)) {
         res.setHeader('Access-Control-Allow-Origin', origin);
-        res.setHeader('Vary', 'Origin');
         res.setHeader('Access-Control-Allow-Credentials', 'true');
-    } else {
-        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Realtime-Signature, Cache-Control');
     }
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Realtime-Signature, Cache-Control');
 }
 
 const server = http.createServer((req, res) => {
@@ -1496,7 +1584,13 @@ const server = http.createServer((req, res) => {
             try {
                 const body = JSON.parse(rawBody);
                 const topic = String(body?.topic || '');
-                if (topic === 'monitoring') {
+                if (topic === 'user_revoked') {
+                    const uid = typeof body?.payload?.uid === 'number' ? body.payload.uid : 0;
+                    if (uid > 0) revokeUserImmediately(uid);
+                } else if (topic === 'user_unrevoked') {
+                    const uid = typeof body?.payload?.uid === 'number' ? body.payload.uid : 0;
+                    if (uid > 0) unrevokeUser(uid);
+                } else if (topic === 'monitoring') {
                     scheduleInstantMonitoringPush();
                     scheduleNavPush({ scopes: ['monitoring'], refreshUsers: false }, 220);
                 } else if (topic === 'otps') {

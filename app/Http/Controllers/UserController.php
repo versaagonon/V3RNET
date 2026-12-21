@@ -213,6 +213,9 @@ class UserController extends Controller
 
         if ($shouldRevokeSessions || $user->is_banned) {
             DB::table('sessions')->where('user_id', $user->id)->delete();
+            RealtimeBridge::notify('user_revoked', ['uid' => (int) $user->id]);
+        } else {
+            RealtimeBridge::notify('user_unrevoked', ['uid' => (int) $user->id]);
         }
         RealtimeBridge::notify('monitoring', ['uid' => (int) $user->id]);
         RealtimeBridge::notify('nav_refresh', ['scope' => 'users', 'uid' => (int) $user->id]);
@@ -228,7 +231,9 @@ class UserController extends Controller
         }
 
         DB::table('sessions')->where('user_id', $user->id)->delete();
+        $deletedUid = (int) $user->id;
         $user->delete();
+        RealtimeBridge::notify('user_revoked', ['uid' => $deletedUid]);
         RealtimeBridge::notify('monitoring');
         RealtimeBridge::notify('nav_refresh', ['scope' => 'users']);
         RealtimeBridge::notify('nav_refresh', ['scope' => 'monitoring']);

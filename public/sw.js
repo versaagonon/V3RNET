@@ -69,10 +69,11 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // Never cache live OTP/Tracker APIs, Inertia JSON payloads, or auth endpoints
+    // Never cache live OTP/Tracker APIs, realtime SSE streams, Inertia JSON payloads, or auth endpoints
     if (sameOrigin) {
         if (
             url.pathname.startsWith('/v3rnet/api/') ||
+            url.pathname.startsWith('/v3rnet/realtime/') ||
             url.pathname.startsWith('/sanctum/') ||
             url.pathname.startsWith('/login') ||
             url.pathname.startsWith('/logout') ||

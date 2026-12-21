@@ -79,6 +79,9 @@ interface MonitoredUserSummary {
     risk_level: 'critical' | 'warning' | 'normal';
     risk_score: number;
     risk_reasons: string[];
+    verdict_code?: 'web_clone' | 'bot_forwarder' | 'confirmed_share' | 'personal_2_device' | 'normal' | string;
+    verdict_label?: string;
+    clone_hits?: number;
     active_ips_15m: number;
     unique_ips_24h: number;
     unique_ips_total: number;
@@ -127,6 +130,7 @@ interface MonitoringSnapshot {
         online_15m_users: number;
         sharing_suspects: number;
         automated_script_users: number;
+        clone_web_users?: number;
         critical_events_24h: number;
         whitelisted_users?: number;
         banned_users?: number;
@@ -156,11 +160,16 @@ interface UserForensicDetail {
     logs: AccessLogEntry[];
 }
 
-type UserFilterTab = 'ALL' | 'CRITICAL' | 'SHARING' | 'AUTOMATED' | 'ONLINE';
-type LogCategoryTab = 'all' | 'critical' | 'automated' | 'sharing';
+type UserFilterTab = 'ALL' | 'CRITICAL' | 'SHARING' | 'AUTOMATED' | 'CLONE' | 'ONLINE';
+type LogCategoryTab = 'all' | 'critical' | 'automated' | 'clone' | 'sharing';
 
 function clientBadgeMeta(kind: string, deviceType: string): { tag: string; colorClass: string } {
     switch (kind) {
+        case 'web_clone':
+            return {
+                tag: 'CLONE WEB',
+                colorClass: 'bg-fuchsia-500/20 text-fuchsia-400 border-fuchsia-500/45',
+            };
         case 'python':
             return {
                 tag: 'PYTHON',
@@ -207,6 +216,9 @@ function clientBadgeMeta(kind: string, deviceType: string): { tag: string; color
 }
 
 function ClientIcon({ kind, deviceType, size = 14 }: { kind: string; deviceType: string; size?: number }) {
+    if (kind === 'web_clone') {
+        return <Globe size={size} className="text-fuchsia-400 flex-shrink-0" />;
+    }
     if (kind === 'python' || kind === 'nodejs' || kind === 'curl_cli') {
         return <Terminal size={size} className="text-red-400 flex-shrink-0" />;
     }
@@ -221,6 +233,21 @@ function ClientIcon({ kind, deviceType, size = 14 }: { kind: string; deviceType:
 
 function eventTypeBadge(eventType: string, t: (id: string, en: string) => string): { label: string; cls: string } {
     switch (eventType) {
+        case 'web_clone_detected':
+            return {
+                label: t('CLONE WEB / MIRROR', 'WEB CLONE / MIRROR'),
+                cls: 'bg-fuchsia-600 text-white',
+            };
+        case 'header_spoofing':
+            return {
+                label: t('SPOOF IP / PROXY', 'IP / PROXY SPOOF'),
+                cls: 'bg-pink-600 text-white',
+            };
+        case 'bot_velocity':
+            return {
+                label: t('BOT GACHA BURST', 'BOT GACHA BURST'),
+                cls: 'bg-red-600 text-white',
+            };
         case 'script_detected':
             return {
                 label: t('SCRIPT / BOT', 'SCRIPT / BOT'),
@@ -524,7 +551,8 @@ export default function AdminMonitoringPage() {
             ) {
                 return false;
             }
-            if (userFilter === 'AUTOMATED' && u.automated_hits <= 0) return false;
+            if (userFilter === 'AUTOMATED' && u.automated_hits <= 0 && u.verdict_code !== 'bot_forwarder') return false;
+            if (userFilter === 'CLONE' && (u.clone_hits || 0) <= 0 && u.verdict_code !== 'web_clone') return false;
             if (userFilter === 'ONLINE' && !u.is_online_15m) return false;
 
             if (!q) return true;
@@ -860,6 +888,23 @@ export default function AdminMonitoringPage() {
                             </button>
                             <button
                                 type="button"
+                                onClick={() => setUserFilter('CLONE')}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-black transition-all ${
+                                    userFilter === 'CLONE'
+                                        ? 'bg-fuchsia-500 text-white'
+                                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-fuchsia-400'
+                                }`}
+                            >
+                                <Globe size={12} className={userFilter === 'CLONE' ? 'text-white' : 'text-fuchsia-400'} />
+                                <span>
+                                    {t(
+                                        `Clone Web / Spoof (${data?.summary?.clone_web_users ?? 0})`,
+                                        `Web Clone / Spoof (${data?.summary?.clone_web_users ?? 0})`
+                                    )}
+                                </span>
+                            </button>
+                            <button
+                                type="button"
                                 onClick={() => setUserFilter('ONLINE')}
                                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-black transition-all ${
                                     userFilter === 'ONLINE'
@@ -958,8 +1003,23 @@ export default function AdminMonitoringPage() {
                                                 </div>
                                             </div>
 
-                                            {/* Risk Badge + Action Buttons */}
+                                            {/* Risk Badge + Clear Verdict Pill + Action Buttons */}
                                             <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
+                                                {u.verdict_code && u.verdict_code !== 'normal' && (
+                                                    <span
+                                                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-black uppercase border ${
+                                                            u.verdict_code === 'web_clone'
+                                                                ? 'bg-fuchsia-500/20 border-fuchsia-500/50 text-fuchsia-400'
+                                                                : u.verdict_code === 'bot_forwarder'
+                                                                ? 'bg-rose-500/20 border-rose-500/50 text-rose-400'
+                                                                : u.verdict_code === 'confirmed_share'
+                                                                ? 'bg-orange-500/20 border-orange-500/50 text-orange-400'
+                                                                : 'bg-amber-500/15 border-amber-500/40 text-amber-500'
+                                                        }`}
+                                                    >
+                                                        {u.verdict_label}
+                                                    </span>
+                                                )}
                                                 {u.risk_level === 'critical' ? (
                                                     <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-500/15 border border-red-500/40 text-red-500 dark:text-red-400 text-[10px] font-black uppercase">
                                                         <ShieldAlert size={12} />
@@ -1149,6 +1209,12 @@ export default function AdminMonitoringPage() {
                                                                     <span>• {dev.last_seen_local}</span>
                                                                 </div>
 
+                                                                {dev.header_signals?.hw_summary && (
+                                                                    <div className="text-[9.5px] font-mono text-cyan-500 dark:text-cyan-400 truncate">
+                                                                        HW: {dev.header_signals.hw_summary}
+                                                                    </div>
+                                                                )}
+
                                                                 {dev.forwarded_chain && dev.is_proxy_forwarded && (
                                                                     <div className="text-[9px] font-mono text-amber-500 truncate">
                                                                         Proxy: {dev.forwarded_chain}
@@ -1204,6 +1270,7 @@ export default function AdminMonitoringPage() {
                                 [
                                     { key: 'all' as LogCategoryTab, label: t('Semua Log Akses', 'All Access Logs'), Icon: null, iconCls: '' },
                                     { key: 'critical' as LogCategoryTab, label: t('Temuan Kritis Saja', 'Critical Findings Only'), Icon: ShieldAlert, iconCls: 'text-red-500' },
+                                    { key: 'clone' as LogCategoryTab, label: t('Clone Web / Spoof Proxy', 'Web Clone / Proxy Spoof'), Icon: Globe, iconCls: 'text-fuchsia-400' },
                                     { key: 'automated' as LogCategoryTab, label: t('Python / Node.js / Forwarder', 'Python / Node.js / Forwarder'), Icon: Bot, iconCls: 'text-rose-500' },
                                     { key: 'sharing' as LogCategoryTab, label: t('Share Akun / Perangkat & IP', 'Account Share / Device & IP'), Icon: Users, iconCls: 'text-amber-500' },
                                 ]
@@ -2119,6 +2186,13 @@ export default function AdminMonitoringPage() {
                                                                     </strong>
                                                                 </div>
                                                             </div>
+
+                                                            {d.header_signals?.hw_summary && (
+                                                                <div className="text-[10px] font-mono text-cyan-500 dark:text-cyan-400">
+                                                                    Hardware Signature:{' '}
+                                                                    <span className="font-bold">{d.header_signals.hw_summary}</span>
+                                                                </div>
+                                                            )}
 
                                                             {d.last_route && (
                                                                 <div className="text-[10px] font-mono text-neutral-400">

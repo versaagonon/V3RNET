@@ -20,15 +20,15 @@ class RealtimeBridge
 
     public static function rawAppKey(): string
     {
-        $key = (string) config('app.key', '');
+        $key = trim((string) config('app.key', ''));
         if (str_starts_with($key, 'base64:')) {
             $decoded = base64_decode(substr($key, 7), true);
-            if ($decoded !== false && $decoded !== '') {
+            if ($decoded !== false && strlen($decoded) >= 16) {
                 return $decoded;
             }
         }
 
-        return $key !== '' ? $key : 'v3rnet-fallback-key';
+        return strlen($key) >= 16 ? $key : '';
     }
 
     private static function base64UrlEncode(string $data): string
@@ -37,21 +37,28 @@ class RealtimeBridge
     }
 
     /**
-     * Issues a 24-hour HMAC-SHA256 signed token verified statelessly by realtime.js.
+     * Issues a 2-hour HMAC-SHA256 signed token verified statelessly by realtime.js.
+     * Refuses to issue a token if APP_KEY is missing or weak (never uses a hardcoded fallback key).
      */
     public static function issueToken(User $user): string
     {
+        $secret = self::rawAppKey();
+        if ($secret === '' || $user->isBanned() || $user->isExpired()) {
+            return '';
+        }
+
         $role = $user->is_admin ? 'admin' : strtolower((string) ($user->role ?: 'user'));
         $payload = json_encode([
             'uid' => (int) $user->id,
             'role' => $role,
             'adm' => (bool) $user->is_admin,
             'tz' => UserTimezone::normalize($user->timezone ?? null),
-            'exp' => time() + 86400,
+            'iat' => time(),
+            'exp' => time() + 7200,
         ], JSON_UNESCAPED_SLASHES);
 
         $b64 = self::base64UrlEncode((string) $payload);
-        $sig = hash_hmac('sha256', $b64, self::rawAppKey());
+        $sig = hash_hmac('sha256', $b64, $secret);
 
         return "{$b64}.{$sig}";
     }
@@ -65,13 +72,18 @@ class RealtimeBridge
     public static function notify(string $topic, array $payload = []): void
     {
         try {
+            $secret = self::rawAppKey();
+            if ($secret === '') {
+                return;
+            }
+
             $body = (string) json_encode([
                 'topic' => $topic,
                 'payload' => $payload,
                 'ts' => microtime(true),
             ], JSON_UNESCAPED_SLASHES);
 
-            $sig = hash_hmac('sha256', $body, self::rawAppKey());
+            $sig = hash_hmac('sha256', $body, $secret);
             $host = self::host();
             $port = self::port();
 
